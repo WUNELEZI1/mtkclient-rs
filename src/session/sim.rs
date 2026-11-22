@@ -3,7 +3,7 @@
 use super::{DeviceInfo, PartitionSpan, Session};
 use crate::core::capability::{Capability, CapabilitySet};
 use crate::core::device::{DeviceState, ProtocolVersion};
-use crate::da::engine::{DaEngine, EngineError};
+use crate::da::engine::{BootToResult, DaEngine, EngineError};
 use crate::transport::RetryPolicy;
 use crate::transport::vdev::VirtualDevice;
 
@@ -25,6 +25,10 @@ pub struct SimSession {
     storage: Option<crate::da::engine::StorageInfo>,
     /// Bounded transient-timeout retry policy (kept across reconnects and reloads)
     retry: RetryPolicy,
+    /// DA extensions 是否已启用（由真实 boot_to + CUSTOM_ACK 链路决定）
+    daext: bool,
+    /// 最近一次 boot_to 的协议结果（供诊断/测试断言）
+    boot_to: Option<BootToResult>,
 }
 
 impl SimSession {
@@ -40,7 +44,23 @@ impl SimSession {
             granted: CapabilitySet::EMPTY,
             storage: None,
             retry: RetryPolicy::default(),
+            daext: false,
+            boot_to: None,
         }
+    }
+
+    /// DA extensions 是否启用（仿真链路的真实状态，非硬编码）。
+    /// 诊断/测试 API：CLI 将来可据此提示 "extension 未启用 → 写性能受限"。
+    #[allow(dead_code)]
+    pub fn daext(&self) -> bool {
+        self.daext
+    }
+
+    /// 最近一次 `boot_to(addr=0x4FFF0000, ext_data)` 的协议结果。
+    /// 诊断/测试 API：用于复现和定位 status1 报错链路。
+    #[allow(dead_code)]
+    pub fn boot_to_result(&self) -> Option<BootToResult> {
+        self.boot_to
     }
 
     /// Set the transient-timeout retry policy (from `--max-retries`).
@@ -73,6 +93,8 @@ impl SimSession {
         self.gpt = None;
         self.info = None;
         self.storage = None;
+        self.daext = false;
+        self.boot_to = None;
         Ok(())
     }
 
@@ -84,6 +106,8 @@ impl SimSession {
         self.gpt = None;
         self.info = None;
         self.storage = None;
+        self.daext = false;
+        self.boot_to = None;
     }
 
     fn map_err(e: EngineError) -> String {
@@ -168,8 +192,37 @@ impl Session for SimSession {
         self.engine
             .load_da(&mut self.dev, &da)
             .map_err(SimSession::map_err)?;
-        // Run one extensions handshake after DA1 starts (a required post-patch step on real devices)
-        let _ = self.engine.load_da_extensions(&mut self.dev);
+        // 完整复现真机 DA extensions 加载链路：
+        //   boot_to(0x4FFF0000, ext_data) → 校验 status1 → CUSTOM_ACK → CUSTOM_SET_STORAGE。
+        // 此前仿真直接发 CUSTOM_ACK，绕过了 boot_to，导致真机 "boot to 报错" 无法复现。
+        let ext_data = b"SIM-DA-EXTENSIONS";
+        let boot = self
+            .engine
+            .boot_to_extension(
+                &mut self.dev,
+                crate::da::xflash::protocol::DA_EXT_BOOT_ADDR,
+                ext_data,
+            )
+            .map_err(SimSession::map_err)?;
+        self.boot_to = Some(boot);
+        self.daext = false;
+        if boot.accepted() {
+            // boot_to 成功后再走 CUSTOM_ACK，magic 匹配才算 extension 真正启用。
+            if let Ok(magic) = self.engine.load_da_extensions(&mut self.dev) {
+                if magic == crate::transport::wire::XFLASH_ACK_MAGIC {
+                    self.daext = true;
+                } else {
+                    log::warn!("[sim] DA extensions CUSTOM_ACK magic 不匹配: 0x{:08X}", magic);
+                }
+            } else {
+                log::warn!("[sim] DA extensions CUSTOM_ACK 失败");
+            }
+        } else {
+            log::warn!(
+                "[sim] boot_to(extensions) status1=0x{:08X} 非零 → DA extensions 未启用",
+                boot.status1
+            );
+        }
         Ok(())
     }
 
@@ -446,5 +499,49 @@ impl SimSession {
             .events
             .iter()
             .any(|e| e.contains("SIM exploit 接受"))
+    }
+}
+
+#[cfg(test)]
+mod da_ext_tests {
+    use super::*;
+    use crate::transport::vdev::VirtualDevice;
+
+    fn da_bytes() -> Vec<u8> {
+        let mut v = vec![0xAAu8; 256];
+        v[0..8].copy_from_slice(b"MTK_DA_v");
+        v
+    }
+
+    #[test]
+    fn clean_device_enables_da_extensions() {
+        let dev = VirtualDevice::from_preset("v5-clean").unwrap();
+        let mut s = SimSession::new(dev).with_da(da_bytes());
+        s.load_da().unwrap();
+        assert!(s.daext(), "干净设备应启用 DA extensions");
+        let r = s.boot_to_result().expect("boot_to 应被记录");
+        assert_eq!(r.status1, 0);
+    }
+
+    #[test]
+    fn boot_to_status1_error_disables_da_extensions() {
+        // 复现用户实机：boot to status1 报错 → extension 未启用（MT6768 无 SLA/DAA、eMMC）
+        let dev = VirtualDevice::from_preset("v5-daext-reject").unwrap();
+        let mut s = SimSession::new(dev).with_da(da_bytes());
+        s.load_da().unwrap();
+        assert!(!s.daext(), "status1 报错时 DA extensions 不应启用");
+        let r = s.boot_to_result().expect("boot_to 应被记录");
+        assert_eq!(r.status1, 0xC001_0004);
+        assert!(!r.accepted());
+    }
+
+    #[test]
+    fn custom_ack_reject_disables_da_extensions() {
+        let dev = VirtualDevice::from_preset("v5-daext-noack").unwrap();
+        let mut s = SimSession::new(dev).with_da(da_bytes());
+        s.load_da().unwrap();
+        assert!(!s.daext(), "CUSTOM_ACK 拒绝时 DA extensions 不应启用");
+        let r = s.boot_to_result().unwrap();
+        assert!(r.accepted(), "boot_to 本身成功");
     }
 }

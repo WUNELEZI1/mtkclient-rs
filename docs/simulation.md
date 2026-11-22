@@ -101,6 +101,22 @@ mtkclient-rs --sim v5-clean --sim-state /tmp/sim.state w boot_b /tmp/big.img --y
 | `no-emmc-info` | 不支持 eMMC 信息查询 | 查询返回不支持状态，走降级路径 |
 | `v5-eol-warning` | EXT_CSD：预留块 80%（PRE_EOL=0x02），寿命 50% | `printgpt` 显示老化警告，不阻断 |
 | `v5-eol-urgent` | EXT_CSD：预留块 90%（0x03），TYP_A 寿命超限（0x0B） | `printgpt` 显示严重老化 + 变砖风险，不阻断 |
+| `v5-daext-reject` | 复现实机 MT6768（无 DAA/SLA、eMMC）：`boot_to(0x4FFF0000,ext)` 第一次 status 返回 `0xC0010004` | `daext=false`（extension 未启用），`boot_to.status1=0xC0010004`；真机对应链路 HACC 回退 → 写超时 |
+| `v5-daext-noack` | boot_to 成功但 CUSTOM_ACK 被拒 | `daext=false`，`boot_to.status1=0`；用于区分 boot_to 与 ACK 两个失败点 |
+
+### DA extension 加载链路（Phase 2.1）
+
+仿真后端此前**直接发 CUSTOM_ACK**，绕过了 `boot_to(DA_EXT_BOOT_ADDR, ext_data)`，因此真机上
+"boot to status1 报错 → extension 未启用 → 写超时" 的链路无法复现。现在 `DaEngine::boot_to_extension()`
+完整走 `BOOT_TO → status1 → param(addr,len) → data → status2(SYNC)`，并由 `SimSession` 在 `load_da`
+时调用，真实计算 `daext`：
+
+- `status1 == 0`：接受，继续 CUSTOM_ACK；magic 匹配 → `daext=true`。
+- `status1 == SYNC(0x434E5953)`：**延迟到达的 DA 启动信号，良性**，继续（对齐
+  `exploit/carbonara/stage.rs` 的实测语义；真机 `env.rs::boot_to_status1_is_benign` 同口径）。
+- 其它非零（如 `0xC0010004`）：拒绝，`daext=false` —— 不猜、不放过。
+
+自定义画像可用 `daext.boot_to_status1=0xC0010004` 注入任意 status1，`daext.accept=false` 拒绝 ACK。
 
 ## 三、自定义画像格式
 

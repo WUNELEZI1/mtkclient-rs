@@ -20,6 +20,7 @@ mod sim;
 mod types;
 mod util;
 
+pub use protocol::BootToResult;
 pub use types::{BromInfo, EngineError, Phase, StorageInfo};
 pub use util::hexdump;
 

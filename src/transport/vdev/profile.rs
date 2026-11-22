@@ -91,6 +91,14 @@ pub struct DeviceProfile {
     pub cve_20069_affected: bool,
     /// Whether CVE-2022-20069 has been patched.
     pub cve_20069_patched: bool,
+    /// Host-side `boot_to(DA_EXT_BOOT_ADDR, ext_data)` 第一次 status 的返回值。
+    /// `None` = 设备正常响应 0（extension 被接受）；`Some(code)` = 返回该非零状态，
+    /// 用于复现实机"boot to status1 报错 → DA extensions 未启用 → HACC 回退 → 写超时"。
+    /// 真实设备上该值来自 DA/协议实现，仿真里显式注入，绝不猜测。
+    pub daext_boot_to_status1: Option<u32>,
+    /// 设备端是否接受 DA extensions（CUSTOM_ACK 返回 XFLASH_ACK_MAGIC）。
+    /// false 时 CUSTOM_ACK 返回不支持，extension 无法启用。
+    pub daext_accept: bool,
 }
 
 impl Default for DeviceProfile {
@@ -124,6 +132,8 @@ impl Default for DeviceProfile {
             da1_hardened: false,
             cve_20069_affected: false,
             cve_20069_patched: false,
+            daext_boot_to_status1: None,
+            daext_accept: true,
         }
     }
 }
@@ -257,6 +267,9 @@ impl DeviceProfile {
                 // CVE-2022-20069; `cve_20435.*` is a compatibility alias for the historical mistaken id.
                 "cve_20069.affected" | "cve_20435.affected" => p.cve_20069_affected = truthy(v),
                 "cve_20069.patched" | "cve_20435.patched" => p.cve_20069_patched = truthy(v),
+                // DA extensions boot_to status1 injection + acceptance toggle
+                "daext.boot_to_status1" => p.daext_boot_to_status1 = Some(num(v)?.as_num::<u32>(k)?),
+                "daext.accept" => p.daext_accept = truthy(v),
                 other => return Err(format!("未知配置项: {}", other)),
             }
         }
@@ -396,6 +409,19 @@ impl DeviceProfile {
                 p.ext_csd_life_a = Some(0x05);
                 p.ext_csd_life_b = Some(0x05);
                 p.exploits = vec!["kamakiri2".into()];
+            }
+            // 实机故障复现：MT6768 无 SLA/DAA、eMMC，DA extensions 的 boot_to 第一次 status
+            // 返回非零（模拟用户实机 "boot to 报错 → extension 未启用 → 写超时"）。
+            "v5-daext-reject" => {
+                p.name = "MT6768 (DA ext boot_to status1 error)".into();
+                p.daext_boot_to_status1 = Some(0xC001_0004); // UNSUPPORTED
+                p.exploits = vec!["kamakiri2".into(), "carbonara".into()];
+            }
+            // CUSTOM_ACK 拒绝：boot_to 成功但设备不返回 ACK magic → extension 无法启用
+            "v5-daext-noack" => {
+                p.name = "MT6768 (DA ext CUSTOM_ACK reject)".into();
+                p.daext_accept = false;
+                p.exploits = vec!["kamakiri2".into(), "carbonara".into()];
             }
             // Flash health: reserved blocks 90% (0x03), life estimate exceeded (0x0B) → Critical.
             "v5-eol-urgent" => {
