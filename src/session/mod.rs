@@ -17,6 +17,7 @@ pub use sim::SimSession;
 
 use crate::core::capability::CapabilitySet;
 use crate::core::device::DeviceState;
+use crate::core::safety::SafetyFlags;
 
 /// Device summary (used for table headers / logs).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -34,6 +35,9 @@ pub struct DeviceInfo {
     pub cid: Vec<u8>,
     /// Current active slot (A/B), filled by GPT slot probing.
     pub slot: Option<char>,
+    /// Security flags from GET_TARGET_CONFIG (0xD8), unified across real and simulated backends.
+    /// Single source of truth for the security summary shown by `printgpt`.
+    pub security: SafetyFlags,
 }
 
 /// Partition location result (the capability-driven path uses byte addresses only, hiding GPT details).

@@ -65,6 +65,8 @@ impl Op for PrintGptOp {
             info.user as f64 / 1_048_576.0,
             info.block
         );
+        // Phase 1.5.1: unified security summary from the single DeviceInfo.security field.
+        println!("{}", format_security_line(info.security));
 
         let gpt = ctx
             .session
@@ -112,5 +114,56 @@ impl Op for PrintGptOp {
         }
 
         Ok(outcome)
+    }
+}
+
+/// Phase 1.5.1: render the unified device security summary.
+///
+/// Kept as a pure function so the exact wording is assertable in tests (the whole point of a
+/// "single display entry" is that real and simulated backends produce the same text).
+fn format_security_line(security: crate::core::safety::SafetyFlags) -> String {
+    let names = security.names();
+    if names.is_empty() {
+        return "  安全状态: 无保护（SBC/SLA/DAA/CERT 全关）".to_string();
+    }
+    let bypass = if security.requires_da_bypass() {
+        " — 加载 DA 前需 bypass"
+    } else {
+        ""
+    };
+    format!(
+        "  安全状态: 0x{:03X} [{}]{}",
+        security.raw(),
+        names.join(" "),
+        bypass
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::safety::SafetyFlags;
+
+    #[test]
+    fn security_line_no_protection() {
+        let s = format_security_line(SafetyFlags::NONE);
+        assert!(s.contains("无保护"), "实际: {}", s);
+    }
+
+    #[test]
+    fn security_line_shows_sla_daa_and_bypass_hint() {
+        let f = SafetyFlags::from_raw(SafetyFlags::SLA | SafetyFlags::DAA);
+        let s = format_security_line(f);
+        assert!(s.contains("sla"), "实际: {}", s);
+        assert!(s.contains("daa"), "实际: {}", s);
+        assert!(s.contains("0x006"), "实际: {}", s);
+        assert!(s.contains("需 bypass"), "实际: {}", s);
+    }
+
+    #[test]
+    fn security_line_sbc_alone_has_no_bypass_hint() {
+        let s = format_security_line(SafetyFlags::from_raw(SafetyFlags::SBC));
+        assert!(s.contains("sbc"), "实际: {}", s);
+        assert!(!s.contains("需 bypass"), "实际: {}", s);
     }
 }

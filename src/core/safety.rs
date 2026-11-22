@@ -29,6 +29,11 @@ impl SafetyFlags {
         SafetyFlags(raw)
     }
 
+    /// Raw bitmask (for formatted display / auditing).
+    pub const fn raw(self) -> u32 {
+        self.0
+    }
+
     pub const fn has(self, bit: u32) -> bool {
         self.0 & bit != 0
     }
