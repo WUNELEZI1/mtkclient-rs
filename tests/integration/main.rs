@@ -30,7 +30,14 @@ fn version_matches_manifest() {
 
 #[test]
 fn plan_emits_structured_decision_log() {
-    let da = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/da_v5_6768.bin");
+    // 自包含合成 DA：避免依赖仓库里未提交的真实固件二进制。
+    // 只需带 MTK_DA_v5 标记 + 足够长度供 header 解析。
+    let da = std::env::temp_dir().join("mtkclient-rs-test-da-v5.bin");
+    let mut buf = vec![0xAAu8; 64 * 1024];
+    buf[0..8].copy_from_slice(b"MTK_DA_v");
+    buf[8..10].copy_from_slice(&0x6768u16.to_le_bytes());
+    std::fs::write(&da, &buf).expect("write synthetic DA fixture");
+    let da = da.to_str().unwrap();
     let out = run(&["--no_elevate", "plan", "printgpt", "--da", da]);
     assert!(out.status.success(), "plan failed: {}", text(&out));
     let s = text(&out);
