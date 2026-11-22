@@ -28,6 +28,8 @@
 | 2.1 | DA extension `boot_to` 报错复现与修复 | ✅ 完成 | `da/engine/protocol.rs`, `session/sim.rs` | `862f1e4` |
 | 2.2 | 整体框架骨架与 stub | 🟡 本轮 | `docs/ROADMAP.md`, `src/trace/`, `src/dynpart/` | — |
 | 2.3a | planner 风险感知 + 无解建议 + 漏洞元数据 | ✅ 完成 | `exploit/registry/`, `exploit/planner/`, `core/plan.rs` | 见下 |
+| 2.4 | 补齐 9 位安全标志 + 未知位绝对防御 | ✅ 完成 | `core/safety.rs`, `ops/printgpt.rs` | `53c4373` |
+| 2.5 | heapbait 纯算法层（按原理实现） | 🟡 本轮 | `exploit/heapbait/`, `docs/heapbait_algorithm.md` | — |
 | 2.3b | lunpack / lpack 动态分区命令 | ⬜ 待办 | `src/dynpart/`, `cmd/dynpart.rs` | — |
 | 3.1 | 5MB 环形日志缓冲 | ⬜ 待办 | `src/trace/ring.rs` | — |
 | 3.2 | fail_trace + `--replay` | ⬜ 待办 | `src/trace/fail_trace.rs` | — |
