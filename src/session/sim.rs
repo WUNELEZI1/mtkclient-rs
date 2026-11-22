@@ -203,6 +203,7 @@ impl Session for SimSession {
             emmc_type: storage.type_name().to_string(),
             cid: Vec::new(),
             slot: self.state.current_slot,
+            security: self.state.safety,
         });
         Ok(())
     }
