@@ -283,6 +283,35 @@ impl VirtualDevice {
     }
 
     fn on_da_payload(&mut self, payload: &[u8]) -> Result<(), PortError> {
+        // ── BOOT_TO (DA extensions / DA2 load) handshake ────────────────────────
+        // Host flow: CMD_BOOT_TO → status1 → param(addr+len) → status → data → status2(SYNC).
+        // Once the device accepted BOOT_TO (status1==0), the next two payloads are the
+        // parameter block and the extension/DA2 data; consume them here before the generic
+        // command dispatch, otherwise they would desync the state machine.
+        if self.boot_to_stage >= 1 {
+            match self.boot_to_stage {
+                1 => {
+                    // param packet: addr(u64 LE) + len(u64 LE). 真机 send_param 不单独读 status。
+                    if payload.len() >= 16 {
+                        self.boot_to_addr = u64::from_le_bytes(payload[0..8].try_into().unwrap());
+                        self.boot_to_len = u64::from_le_bytes(payload[8..16].try_into().unwrap());
+                    }
+                    self.ev(format!(
+                        "BOOT_TO param: addr=0x{:X} len={}",
+                        self.boot_to_addr, self.boot_to_len
+                    ));
+                    self.boot_to_stage = 2;
+                }
+                2 => {
+                    // data packet: extension image / DA2 bytes → 设备跳转后回一次 status2(SYNC)
+                    self.ev(format!("BOOT_TO data: {} 字节", payload.len()));
+                    self.push_status(wire::XFLASH_SYNC_SIGNAL);
+                    self.boot_to_stage = 0;
+                }
+                _ => self.boot_to_stage = 0,
+            }
+            return Ok(());
+        }
         // ── Write transaction: three parameter packets [0u32]`checksum``data` form one block, with one status at block end
         if self.write.is_some() {
             let done = self.on_write_param(payload)?;
@@ -313,6 +342,15 @@ impl VirtualDevice {
         let cmd = u32::from_le_bytes(payload[0..4].try_into().unwrap());
         self.ev(format!("DA cmd 0x{:06X}", cmd));
         match cmd {
+            wire::XFLASH_CMD_BOOT_TO => {
+                // First status is host-controllable via the profile (fault injection).
+                let st = self.profile.daext_boot_to_status1.unwrap_or(0);
+                self.ev(format!("BOOT_TO: status1=0x{:08X}", st));
+                self.push_status(st);
+                if st == 0 {
+                    self.boot_to_stage = 1;
+                }
+            }
             wire::XFLASH_CMD_READ_DATA => {
                 self.pending_cmd = Some(cmd);
                 self.push_status(0);
@@ -336,12 +374,17 @@ impl VirtualDevice {
                 self.push_status(0);
             }
             wire::XFLASH_DEVCTRL_ACK => {
-                self.push_status(0);
-                self.push_packet(
-                    wire::XFLASH_TYPE_FLOW,
-                    &wire::XFLASH_ACK_MAGIC.to_le_bytes(),
-                );
-                self.push_status(0);
+                if self.profile.daext_accept {
+                    self.push_status(0);
+                    self.push_packet(
+                        wire::XFLASH_TYPE_FLOW,
+                        &wire::XFLASH_ACK_MAGIC.to_le_bytes(),
+                    );
+                    self.push_status(0);
+                } else {
+                    self.ev("CUSTOM_ACK: 设备拒绝 DA extensions");
+                    self.push_status(wire::XFLASH_STATUS_UNSUPPORTED);
+                }
             }
             wire::XFLASH_DEVCTRL_SET_STORAGE => {
                 self.pending_cmd = Some(cmd);
@@ -447,7 +490,8 @@ fn is_command_word(payload: &[u8]) -> bool {
     let cmd = u32::from_le_bytes(payload[0..4].try_into().unwrap());
     matches!(
         cmd,
-        wire::XFLASH_CMD_READ_DATA
+        wire::XFLASH_CMD_BOOT_TO
+            | wire::XFLASH_CMD_READ_DATA
             | wire::XFLASH_CMD_DEVICE_CTRL
             | wire::XFLASH_CMD_EMMC_INFO
             | wire::XFLASH_CMD_GET_DA_VER

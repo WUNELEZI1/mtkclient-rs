@@ -96,6 +96,12 @@ pub struct VirtualDevice {
     bypassed: bool,
     /// DA command currently waiting for parameters
     pending_cmd: Option<u32>,
+    /// BOOT_TO handshake stage: 0=idle, 1=waiting param(addr+len), 2=waiting ext data
+    boot_to_stage: u8,
+    /// BOOT_TO target address from the param packet
+    boot_to_addr: u64,
+    /// BOOT_TO data length from the param packet
+    boot_to_len: u64,
     /// Most recent READ_DATA request
     pending_read: Option<(u64, u64)>,
     /// Storage image (GPT area)
@@ -157,6 +163,9 @@ impl VirtualDevice {
             da_buf: Vec::new(),
             bypassed: false,
             pending_cmd: None,
+            boot_to_stage: 0,
+            boot_to_addr: 0,
+            boot_to_len: 0,
             pending_read: None,
             pages,
             erased: Vec::new(),
@@ -305,6 +314,9 @@ impl VirtualDevice {
         self.da_stage = 0;
         self.da_buf.clear();
         self.pending_cmd = None;
+        self.boot_to_stage = 0;
+        self.boot_to_addr = 0;
+        self.boot_to_len = 0;
         self.pending_read = None;
         self.write = None;
         self.format_stage = 0;

@@ -60,6 +60,8 @@ pub const XFLASH_CMD_READ_DATA: u32 = 0x010005;
 pub const XFLASH_CMD_WRITE_DATA: u32 = 0x010004;
 /// Command: FORMAT (erase / format)
 pub const XFLASH_CMD_FORMAT: u32 = 0x010003;
+/// Command: BOOT_TO (jump to an address, used to load DA2 and DA extensions).
+pub const XFLASH_CMD_BOOT_TO: u32 = 0x010008;
 /// Command: DEVICE_CTRL prefix
 pub const XFLASH_CMD_DEVICE_CTRL: u32 = 0x010009;
 /// Command: GET_DA_VER
@@ -113,6 +115,7 @@ mod tests {
         assert_eq!(XFLASH_CMD_WRITE_DATA, p::CMD_WRITE_DATA);
         assert_eq!(XFLASH_CMD_FORMAT, p::CMD_FORMAT);
         assert_eq!(XFLASH_CMD_DEVICE_CTRL, 0x010009);
+        assert_eq!(XFLASH_CMD_BOOT_TO, p::CMD_BOOT_TO);
         assert_eq!(XFLASH_CMD_GET_DA_VER, p::GET_DA_VER_CMD);
         assert_eq!(XFLASH_SYNC_SIGNAL, p::CMD_SYNC_SIGNAL);
     }
