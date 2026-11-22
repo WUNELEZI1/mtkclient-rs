@@ -282,6 +282,8 @@ fn load_profile(spec: &str) -> Result<DeviceProfile, Box<dyn std::error::Error>>
         "unplug",
         "no-emmc-info",
         "ab-unknown-slot",
+        "v5-eol-warning",
+        "v5-eol-urgent",
     ];
     Err(format!(
         "未知仿真规格 '{}'（可用预设: {}；或给出 .sim 文件路径）",

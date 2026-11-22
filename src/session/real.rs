@@ -128,6 +128,15 @@ impl Session for RealSession<'_, '_> {
             cid: info.cid,
             slot: self.state.current_slot,
             security: self.state.safety,
+            // Phase 1.5.2: the current DA EMMC-info query (0x00040001) returns 104 bytes and
+            // carries no EXT_CSD health bytes. There is no verified standard CMD8 channel in
+            // the real backend yet, so health stays Unknown rather than being guessed healthy.
+            // The parser (core::flash_health) is already validated in simulation; wiring the
+            // real EXT_CSD read is a follow-up once a real device confirms the command path.
+            health: {
+                log::debug!("真机 EXT_CSD 健康数据未接入（0x00040001 不含该字段），健康状态为未知");
+                crate::core::flash_health::FlashHealth::default()
+            },
         })
     }
 

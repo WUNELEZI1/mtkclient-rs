@@ -66,6 +66,12 @@ pub struct DeviceProfile {
     pub faults: Vec<(usize, DeviceFault)>,
     /// Whether the device supports the eMMC info query
     pub emmc_info: bool,
+    /// EXT_CSD health bytes (byte 267 PRE_EOL_INFO / 268 LIFE_EST_A / 269 LIFE_EST_B).
+    /// `None` = the device does not report health data → `DeviceInfo.health` stays Unknown
+    /// (never guessed as healthy). Values are the raw standard byte encodings.
+    pub ext_csd_pre_eol: Option<u8>,
+    pub ext_csd_life_a: Option<u8>,
+    pub ext_csd_life_b: Option<u8>,
     /// Exploit names accepted by the device side (simulation only)
     pub exploits: Vec<String>,
     /// Current active A/B slot (None = non-A/B device)
@@ -106,6 +112,9 @@ impl Default for DeviceProfile {
             partitions: Vec::new(),
             faults: Vec::new(),
             emmc_info: true,
+            ext_csd_pre_eol: None,
+            ext_csd_life_a: None,
+            ext_csd_life_b: None,
             exploits: vec![],
             slot: Some('a'),
             bootctrl: true,
@@ -189,6 +198,10 @@ impl DeviceProfile {
                 "preloader_patched" => p.preloader_patched = truthy(v),
                 "da_sig_failed" => p.da_sig_failed = truthy(v),
                 "emmc_info" => p.emmc_info = truthy(v),
+                // EXT_CSD health bytes (JEDEC JESD84-B51). Raw encodings, e.g. 0x01/0x0B.
+                "ext_csd.pre_eol" => p.ext_csd_pre_eol = Some(num(v)?.as_num::<u8>(k)?),
+                "ext_csd.life_a" => p.ext_csd_life_a = Some(num(v)?.as_num::<u8>(k)?),
+                "ext_csd.life_b" => p.ext_csd_life_b = Some(num(v)?.as_num::<u8>(k)?),
                 "storage.boot1" => p.storage.boot1 = num(v)?.0,
                 "storage.boot2" => p.storage.boot2 = num(v)?.0,
                 "storage.user" => p.storage.user = num(v)?.0,
@@ -374,6 +387,22 @@ impl DeviceProfile {
             "no-emmc-info" => {
                 p.name = "MT6768 (no emmc info)".into();
                 p.emmc_info = false;
+                p.exploits = vec!["kamakiri2".into()];
+            }
+            // Flash health: reserved blocks 80% consumed (PRE_EOL 0x02), life 50% (0x05) → Warning.
+            "v5-eol-warning" => {
+                p.name = "MT6768 (eMMC aging warning)".into();
+                p.ext_csd_pre_eol = Some(0x02);
+                p.ext_csd_life_a = Some(0x05);
+                p.ext_csd_life_b = Some(0x05);
+                p.exploits = vec!["kamakiri2".into()];
+            }
+            // Flash health: reserved blocks 90% (0x03), life estimate exceeded (0x0B) → Critical.
+            "v5-eol-urgent" => {
+                p.name = "MT6768 (eMMC near EOL)".into();
+                p.ext_csd_pre_eol = Some(0x03);
+                p.ext_csd_life_a = Some(0x0B);
+                p.ext_csd_life_b = Some(0x0A);
                 p.exploits = vec!["kamakiri2".into()];
             }
             _ => return None,
