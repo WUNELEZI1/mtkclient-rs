@@ -22,7 +22,10 @@ rustflags = [
 
 # Same for the GNU toolchain; the last two entries also hide cargo registry paths
 # that third-party crates embed through file!().
+# Cross-linker: use mingw-w64 when building Windows GNU target from Linux.
+# Install: apt-get install gcc-mingw-w64-x86-64
 [target.x86_64-pc-windows-gnu]
+linker = "x86_64-w64-mingw32-gcc"
 rustflags = [
     "--remap-path-prefix=C:\\Users\\wqy=",
     "--remap-path-prefix=D:\\test\\ZybClient=",
