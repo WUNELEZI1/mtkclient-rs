@@ -4,9 +4,12 @@
 > 1. **一次一 Phase，一步一 Commit**；
 > 2. **仿真先行**——高危动作必须先在 SimSession 通过测试才准进真机；
 > 3. **绝对防御**——大小 / 哈希 / CRC / 长度不符一律报错中止，严禁静默截断或猜测；
-> 4. **保持解耦**——TUI 只调 Executor，不直接碰 Session / DA；
+> 4. **保持解耦**——展示层只调 Executor，不直接碰 Session / DA；
 > 5. **默认参数最稳**，兼顾小白与开发者；日志与多语言翻译同步加强；
 > 6. **用户说法需查证**——不盲信任何外部材料（含 CVE 编号、地址常量）。
+>
+> 注：原 Phase 4 的 ratatui TUI 计划已由用户取消（2026-11-22，"有更好的打算"），
+> `src/tui/` 骨架已移除；`--serial` / `helpall` 等非 TUI 项保留。
 
 版本号全程锁定 **0.1.6**（0.1.6 为 QQ 群内测版，未公开发布；0.5.1 是 ZYBClient 阶段、Gitee 描述为"错误道路"，不与之混淆）。
 
@@ -28,8 +31,6 @@
 | 2.3b | lunpack / lpack 动态分区命令 | ⬜ 待办 | `src/dynpart/`, `cmd/dynpart.rs` | — |
 | 3.1 | 5MB 环形日志缓冲 | ⬜ 待办 | `src/trace/ring.rs` | — |
 | 3.2 | fail_trace + `--replay` | ⬜ 待办 | `src/trace/fail_trace.rs` | — |
-| 4.1 | ratatui TUI（只调 Executor） | ⬜ 待办 | `src/tui/` | — |
-| 4.2 | SN 后 4 位弹窗确认 | ⬜ 待办 | `src/tui/` + `confirm/` | — |
 | 4.3 | `--serial` / `helpall` | ⬜ 待办 | `cmd/cli.rs` | — |
 | M | vdev 三模块矩阵（brom/preloader/da） | ⬜ 待办 | `transport/vdev/{brom,preloader,da}.rs` | — |
 | S1 | carbonara-hardened 场景 | ✅ 完成 | `exploit/registry/` | `c2219fd` |
@@ -76,17 +77,14 @@
 
 **验收**：ring 缓冲写满 10× 容量后只保留最近 N 条、序号连续、无内存增长；fail_trace 能导出可解析的 JSON 行。
 
-## Phase 4：TUI 与运维增强
+## Phase 4：运维增强（TUI 已取消）
 
-**目标**：ratatui 交互界面（SN 后 4 位确认高危操作）、`--serial`、`helpall`。
+**目标**：`--serial` 设备选择、`helpall` 完整帮助。
 
-**解耦铁律**：TUI **只调用 Executor 的公开 API**，不得直接持有 `Session` / `DAXFlash` / USB 句柄。
+> ratatui TUI 与 SN 后 4 位弹窗确认已由用户取消（2026-11-22），`src/tui/` 骨架已删除。
+> SN 后 4 位确认若未来需要，可作为 `confirm/` 的第三种模式扩展（现有两种模式保留）。
 
-**骨架落点**：
-- `src/tui/mod.rs` — 运行入口与 `App` 状态（Phase 4 才启用，暂不引入 ratatui 依赖）。
-- `confirm/` 已有两种确认模式，SN 后 4 位确认作为第三种模式扩展点。
-
-**验收**：TUI 模块编译期不引用 `transport` / `usb` / `da` 内部类型（用 `cargo tree` / grep 校验依赖方向）。
+**落点**：`cmd/cli.rs`。
 
 ## vdev 三模块矩阵重构（M）
 
