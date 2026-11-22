@@ -268,7 +268,9 @@ impl DeviceProfile {
                 "cve_20069.affected" | "cve_20435.affected" => p.cve_20069_affected = truthy(v),
                 "cve_20069.patched" | "cve_20435.patched" => p.cve_20069_patched = truthy(v),
                 // DA extensions boot_to status1 injection + acceptance toggle
-                "daext.boot_to_status1" => p.daext_boot_to_status1 = Some(num(v)?.as_num::<u32>(k)?),
+                "daext.boot_to_status1" => {
+                    p.daext_boot_to_status1 = Some(num(v)?.as_num::<u32>(k)?)
+                }
                 "daext.accept" => p.daext_accept = truthy(v),
                 other => return Err(format!("未知配置项: {}", other)),
             }
