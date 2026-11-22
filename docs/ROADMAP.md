@@ -24,7 +24,8 @@
 | 1.5.3 | 断点自愈（Panic Hook + `.resume` 扫描） | ✅ 完成 | `ops/self_heal.rs` | `878f0d4` |
 | 2.1 | DA extension `boot_to` 报错复现与修复 | ✅ 完成 | `da/engine/protocol.rs`, `session/sim.rs` | `862f1e4` |
 | 2.2 | 整体框架骨架与 stub | 🟡 本轮 | `docs/ROADMAP.md`, `src/trace/`, `src/dynpart/` | — |
-| 2.3 | lunpack / lpack 动态分区命令 | ⬜ 待办 | `src/dynpart/`, `cmd/dynpart.rs` | — |
+| 2.3a | planner 风险感知 + 无解建议 + 漏洞元数据 | ✅ 完成 | `exploit/registry/`, `exploit/planner/`, `core/plan.rs` | 见下 |
+| 2.3b | lunpack / lpack 动态分区命令 | ⬜ 待办 | `src/dynpart/`, `cmd/dynpart.rs` | — |
 | 3.1 | 5MB 环形日志缓冲 | ⬜ 待办 | `src/trace/ring.rs` | — |
 | 3.2 | fail_trace + `--replay` | ⬜ 待办 | `src/trace/fail_trace.rs` | — |
 | 4.1 | ratatui TUI（只调 Executor） | ⬜ 待办 | `src/tui/` | — |
@@ -33,6 +34,22 @@
 | M | vdev 三模块矩阵（brom/preloader/da） | ⬜ 待办 | `transport/vdev/{brom,preloader,da}.rs` | — |
 | S1 | carbonara-hardened 场景 | ✅ 完成 | `exploit/registry/` | `c2219fd` |
 | S2 | CVE-2022-20069 场景 | ✅ 完成 | `exploit/registry/` | `8d6be40` |
+
+## Phase 2.3a：planner 智能化与漏洞元数据（2026-11-22）
+
+用户反馈"planner 太傻、漏洞太少"。查证后按绝对防御口径做了**有据可依**的改进，没有编造 CVE：
+
+- **风险维度**：`ExploitRisk::{Low,Medium,High}` 标注每条路径的稳健程度（与 `Confidence` 的
+  "当前设备是否可打"是两个维度）；`Plan.risk` 记录路径上所有 exploit 的最高风险。
+- **排序更稳**：成本差超过一个 `STEP_W` 时仍按成本；**同一量级内低风险优先**，
+  避免"2 步高危"压过"3 步稳妥"，落实"默认参数最稳"。
+- **无解可操作**：`NoSolution` 新增 `suggestions`，根据被排除原因给出"提供 --da / 换 --mode /
+  显式 --exploit"等下一步，不再是死胡同。决策日志的 reason 也带上风险说明。
+- **漏洞广度（诚实口径）**：查证到 CVE-2022-20055/20058/20059 与已实现的 20069 同族
+  （MediaTek preloader USB OOB write），但**只有补丁 ID、无公开利用代码**，按
+  `docs/preloader_cve_status.md` 的判定规则标 `DeadCode`，仅登记知识库、不进 registry、不进
+  自动规划。真正的可用路径仍以 registry 的 `Adapted` 项为准（kamakiri2 / carbonara / cve-20069）。
+  上游 mtkclient 的全部 7 个 exploit 基类此前已全部登记，没有可正当新增的"第 10 个已实现漏洞"。
 
 ## Phase 2：动态分区（lunpack / lpack）
 
