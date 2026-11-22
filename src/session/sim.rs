@@ -212,7 +212,10 @@ impl Session for SimSession {
                 if magic == crate::transport::wire::XFLASH_ACK_MAGIC {
                     self.daext = true;
                 } else {
-                    log::warn!("[sim] DA extensions CUSTOM_ACK magic 不匹配: 0x{:08X}", magic);
+                    log::warn!(
+                        "[sim] DA extensions CUSTOM_ACK magic 不匹配: 0x{:08X}",
+                        magic
+                    );
                 }
             } else {
                 log::warn!("[sim] DA extensions CUSTOM_ACK 失败");

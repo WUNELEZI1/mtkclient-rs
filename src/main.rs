@@ -53,6 +53,7 @@ mod connection;
 mod core;
 #[path = "da/mod.rs"]
 mod da;
+mod dynpart;
 mod error;
 mod exec;
 #[path = "exploit/mod.rs"]
@@ -73,7 +74,9 @@ mod session;
 mod sha;
 mod slot;
 mod system;
+mod trace;
 mod transport;
+mod tui;
 #[path = "usb/mod.rs"]
 mod usb;
 mod util;
