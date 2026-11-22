@@ -17,6 +17,7 @@ pub use sim::SimSession;
 
 use crate::core::capability::CapabilitySet;
 use crate::core::device::DeviceState;
+use crate::core::flash_health::FlashHealth;
 use crate::core::safety::SafetyFlags;
 
 /// Device summary (used for table headers / logs).
@@ -38,6 +39,9 @@ pub struct DeviceInfo {
     /// Security flags from GET_TARGET_CONFIG (0xD8), unified across real and simulated backends.
     /// Single source of truth for the security summary shown by `printgpt`.
     pub security: SafetyFlags,
+    /// Flash health from EXT_CSD (JEDEC JESD84-B51). `Unknown` when the backend cannot
+    /// read the health bytes — never fabricated as healthy. Advisory only.
+    pub health: FlashHealth,
 }
 
 /// Partition location result (the capability-driven path uses byte addresses only, hiding GPT details).

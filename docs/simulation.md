@@ -99,6 +99,8 @@ mtkclient-rs --sim v5-clean --sim-state /tmp/sim.state w boot_b /tmp/big.img --y
 | `unplug` | 第 120 主机字节起断开 | 报"设备已断开" |
 | `ab-unknown-slot` | A/B 混合布局且 bootctrl 不可读 | `vbmeta` 必须报错中止，**不猜槽位** |
 | `no-emmc-info` | 不支持 eMMC 信息查询 | 查询返回不支持状态，走降级路径 |
+| `v5-eol-warning` | EXT_CSD：预留块 80%（PRE_EOL=0x02），寿命 50% | `printgpt` 显示老化警告，不阻断 |
+| `v5-eol-urgent` | EXT_CSD：预留块 90%（0x03），TYP_A 寿命超限（0x0B） | `printgpt` 显示严重老化 + 变砖风险，不阻断 |
 
 ## 三、自定义画像格式
 
@@ -131,6 +133,9 @@ slot=a                             # 活动槽：a / b / none（none = 不可判
 bootctrl=true                      # misc 里是否有可读 bootctrl
 seccfg.lock_state=1                # 0x0C：1=locked，3=unlocked
 seccfg.dm_verity=0                 # 0x10：0=正常，1=DM_VERITY_GENERAL_ERROR
+ext_csd.pre_eol=0x1                # EXT_CSD[267] PRE_EOL_INFO：1=正常 2=警告(80%) 3=紧急(90%)
+ext_csd.life_a=0x1                 # EXT_CSD[268] TYP_A：0x1..0xA=0-10%..90-100%，0xB=超限
+ext_csd.life_b=0x1                 # EXT_CSD[269] TYP_B：同上；不写=该字段未知，不猜为健康
 ```
 
 未写 `partition=` 时使用默认 8 分区布局。`storage.user` 会自动放大到覆盖最后一个分区

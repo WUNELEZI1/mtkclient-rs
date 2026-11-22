@@ -166,7 +166,7 @@ pub struct Cli {
         long = "sim",
         visible_alias = "port",
         value_name = "SPEC",
-        help = "离线仿真：内置预设名（v5-clean/v5-sla/v5-daa/v6/ufs-ab/flaky/unplug/no-emmc-info）或 .sim 画像文件\
+        help = "离线仿真：内置预设名（v5-clean/v5-sla/v5-daa/v6/ufs-ab/flaky/unplug/no-emmc-info/v5-eol-warning/v5-eol-urgent）或 .sim 画像文件\
                 ；也接受 --port mock://<SPEC> 写法"
     )]
     pub sim: Option<String>,
