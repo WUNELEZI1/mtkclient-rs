@@ -127,6 +127,7 @@ impl Session for RealSession<'_, '_> {
             emmc_type: info.emmc_type,
             cid: info.cid,
             slot: self.state.current_slot,
+            security: self.state.safety,
         })
     }
 

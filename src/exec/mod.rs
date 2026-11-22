@@ -300,6 +300,32 @@ mod tests {
     }
 
     #[test]
+    fn device_info_security_reflects_profile_safety_flags() {
+        // Phase 1.5.1: security flags must flow from the vdev profile all the way to DeviceInfo.
+        let mut s = sim("v5-sla"); // safety=0x2 (SLA)
+        // Security flags are known before DA load; v5-sla refuses DA without a bypass,
+        // so open storage directly to test the info path.
+        s.open_storage().unwrap();
+        let info = s.device_info().unwrap();
+        assert!(
+            info.security.sla(),
+            "SLA 标志未传入 DeviceInfo: {:?}",
+            info.security
+        );
+        assert!(!info.security.daa(), "不应有 DAA 标志");
+        assert!(info.security.requires_da_bypass());
+    }
+
+    #[test]
+    fn device_info_security_is_none_on_clean_device() {
+        let mut s = sim("v5-clean");
+        s.load_da().unwrap();
+        s.open_storage().unwrap();
+        let info = s.device_info().unwrap();
+        assert_eq!(info.security.raw(), 0, "干净设备不应有安全标志");
+    }
+
+    #[test]
     fn printgpt_closes_the_loop_on_clean_device() {
         let mut s = sim("v5-clean");
         let r = Executor::new(Mode::Auto)
