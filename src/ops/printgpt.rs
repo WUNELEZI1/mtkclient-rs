@@ -125,19 +125,31 @@ impl Op for PrintGptOp {
 /// "single display entry" is that real and simulated backends produce the same text).
 fn format_security_line(security: crate::core::safety::SafetyFlags) -> String {
     let names = security.names();
-    if names.is_empty() {
-        return "  安全状态: 无保护（SBC/SLA/DAA/CERT 全关）".to_string();
+    let unknown = security.unknown_bits();
+    if !security.any() {
+        return "  安全状态: 无保护（所有已知安全位全关）".to_string();
     }
+    // Absolute defence: never present an unrecognised security bit as "no protection".
+    let mut parts = names;
+    if unknown != 0 {
+        parts.push("unknown");
+    }
+    let unknown_note = if unknown != 0 {
+        format!(" ⚠ 未知安全位 0x{:X}（按需 bypass 保守处理）", unknown)
+    } else {
+        String::new()
+    };
     let bypass = if security.requires_da_bypass() {
         " — 加载 DA 前需 bypass"
     } else {
         ""
     };
     format!(
-        "  安全状态: 0x{:03X} [{}]{}",
+        "  安全状态: 0x{:03X} [{}]{}{}",
         security.raw(),
-        names.join(" "),
-        bypass
+        parts.join(" "),
+        bypass,
+        unknown_note
     )
 }
 
@@ -202,6 +214,22 @@ mod tests {
         let s = format_security_line(SafetyFlags::from_raw(SafetyFlags::SBC));
         assert!(s.contains("sbc"), "实际: {}", s);
         assert!(!s.contains("需 bypass"), "实际: {}", s);
+    }
+
+    #[test]
+    fn security_line_unknown_bit_never_claims_no_protection() {
+        let s = format_security_line(SafetyFlags::from_raw(0x200));
+        assert!(!s.contains("无保护"), "实际: {}", s);
+        assert!(s.contains("unknown"), "实际: {}", s);
+        assert!(s.contains("0x200"), "实际: {}", s);
+    }
+
+    #[test]
+    fn security_line_shows_newly_supported_bits() {
+        let f = SafetyFlags::from_raw(SafetyFlags::EPP_PARAM | SafetyFlags::SCTRL_CERT);
+        let s = format_security_line(f);
+        assert!(s.contains("epp_param"), "实际: {}", s);
+        assert!(s.contains("sctrl_cert"), "实际: {}", s);
     }
 
     #[test]
