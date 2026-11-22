@@ -10,7 +10,10 @@
 
 pub mod cmd;
 pub mod flash;
+/// HeapBait 五阶段设备侧执行链（V6/XML DA，Phase C 接线；设备效果需真机验证）。
+pub mod heapbait;
 pub mod protocol;
 pub mod session;
 
+pub use heapbait::run_heapbait;
 pub use session::XmlSession;

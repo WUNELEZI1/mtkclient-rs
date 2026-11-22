@@ -332,3 +332,33 @@ pub fn security_set_allinone_signature(source_file: &str) -> String {
         &[(None, "source_file", source_file.to_string())],
     )
 }
+
+// =============================================================================
+// HeapBait 利用专用命令（V6/XML DA，Phase C 接线）
+// =============================================================================
+
+/// `EXP-PATCH-MEM`：把补丁字节写入设备内存（HeapBait 阶段 4）。
+///
+/// 地址与长度均以十六进制字符串传给 DA（对齐 penumbra `cmd_exp_patch_mem`）。
+/// 由 heapbait 执行链消费（`da::xml::heapbait`），单独使用时为公共构造器。
+#[allow(dead_code)]
+pub fn exp_patch_mem(address: u32, length: usize) -> String {
+    create_cmd(
+        &obf!("EXP-PATCH-MEM"),
+        "1.0",
+        &[
+            (None, "address", format!("0x{:X}", address)),
+            (None, "length", format!("0x{:X}", length)),
+        ],
+    )
+}
+
+/// `EXP-CALL-FUNC`：调用设备内存中的函数（HeapBait 阶段 5，重注册命令）。
+#[allow(dead_code)]
+pub fn exp_call_func(address: u32) -> String {
+    create_cmd(
+        &obf!("EXP-CALL-FUNC"),
+        "1.0",
+        &[(None, "address", format!("0x{:X}", address))],
+    )
+}
