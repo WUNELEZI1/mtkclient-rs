@@ -19,6 +19,8 @@ pub mod lp;
 #[path = "partition_table.rs"]
 pub mod partition_table;
 pub(crate) mod render;
+/// Android sparse 镜像解析与流式展开（写入 sparse 镜像前展开为原始线性镜像）。
+pub mod sparse;
 pub(crate) mod write;
 
 pub use gpt::GptInfo;
