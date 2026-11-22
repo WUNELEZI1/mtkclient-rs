@@ -67,6 +67,8 @@ impl Op for PrintGptOp {
         );
         // Phase 1.5.1: unified security summary from the single DeviceInfo.security field.
         println!("{}", format_security_line(info.security));
+        // Phase 1.5.2: flash health summary (advisory; adds a warning on aging).
+        println!("{}", format_health_line(info.health));
 
         let gpt = ctx
             .session
@@ -139,9 +141,44 @@ fn format_security_line(security: crate::core::safety::SafetyFlags) -> String {
     )
 }
 
+/// Phase 1.5.2: render the flash health summary (advisory only, never gates an op).
+///
+/// Pure function so the exact wording is assertable. The bricking-risk warning is only
+/// emitted for warning/critical grades — an `Unknown` snapshot is explicitly labelled
+/// as "not assessed" and never misrepresented as healthy.
+fn format_health_line(health: crate::core::flash_health::FlashHealth) -> String {
+    use crate::core::flash_health::HealthGrade;
+
+    let life = |v: Option<u8>| match v {
+        Some(b) => format!("0x{:02X}", b),
+        None => "--".to_string(),
+    };
+    let detail = format!(
+        "eol={} life_a={} life_b={}",
+        health.pre_eol.label(),
+        life(health.life_a),
+        life(health.life_b)
+    );
+    if health.grade == HealthGrade::Unknown {
+        format!(
+            "  闪存健康: 未知（{}；未读取到标准健康字节，不判定为健康）",
+            detail
+        )
+    } else if health.needs_warning() {
+        format!(
+            "  闪存健康: {}（{}） ⚠ 硬件老化，有变砖风险",
+            health.grade.label(),
+            detail
+        )
+    } else {
+        format!("  闪存健康: 正常（{}）", detail)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::flash_health::{EolInfo, FlashHealth, HealthGrade};
     use crate::core::safety::SafetyFlags;
 
     #[test]
@@ -165,5 +202,38 @@ mod tests {
         let s = format_security_line(SafetyFlags::from_raw(SafetyFlags::SBC));
         assert!(s.contains("sbc"), "实际: {}", s);
         assert!(!s.contains("需 bypass"), "实际: {}", s);
+    }
+
+    #[test]
+    fn health_line_unknown_never_claims_healthy() {
+        let s = format_health_line(FlashHealth::default());
+        assert!(s.contains("未知"), "实际: {}", s);
+        assert!(!s.contains("正常"), "实际: {}", s);
+        assert!(!s.contains("变砖"), "实际: {}", s);
+    }
+
+    #[test]
+    fn health_line_healthy_has_no_warning() {
+        let h = FlashHealth::from_fields(EolInfo::Normal, Some(0x01), Some(0x01));
+        assert_eq!(h.grade, HealthGrade::Healthy);
+        let s = format_health_line(h);
+        assert!(s.contains("正常"), "实际: {}", s);
+        assert!(!s.contains("变砖"), "实际: {}", s);
+    }
+
+    #[test]
+    fn health_line_aging_emits_bricking_warning() {
+        let h = FlashHealth::from_fields(EolInfo::Warning, Some(0x05), Some(0x05));
+        let s = format_health_line(h);
+        assert!(s.contains("变砖"), "实际: {}", s);
+        assert!(s.contains("老化警告"), "实际: {}", s);
+    }
+
+    #[test]
+    fn health_line_critical_emits_bricking_warning() {
+        let h = FlashHealth::from_fields(EolInfo::Urgent, Some(0x0B), Some(0x0A));
+        let s = format_health_line(h);
+        assert!(s.contains("变砖"), "实际: {}", s);
+        assert!(s.contains("严重老化"), "实际: {}", s);
     }
 }

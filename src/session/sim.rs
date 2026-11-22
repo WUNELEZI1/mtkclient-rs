@@ -191,6 +191,24 @@ impl Session for SimSession {
             .open_storage(&mut self.dev)
             .map_err(SimSession::map_err)?;
         self.storage = Some(storage);
+        // Phase 1.5.2: assemble a JEDEC EXT_CSD block from the injected fields and feed it
+        // through the SAME parser the real CMD8 path will use. Simulation therefore validates
+        // the exact production parsing path. Unreported fields stay 0x00 (undefined) — never
+        // fabricated as healthy.
+        let health = {
+            use crate::core::flash_health::FlashHealth;
+            let mut ext_csd = vec![0u8; 512];
+            if let Some(v) = self.dev.profile.ext_csd_pre_eol {
+                ext_csd[267] = v;
+            }
+            if let Some(v) = self.dev.profile.ext_csd_life_a {
+                ext_csd[268] = v;
+            }
+            if let Some(v) = self.dev.profile.ext_csd_life_b {
+                ext_csd[269] = v;
+            }
+            FlashHealth::from_ext_csd(&ext_csd)
+        };
         self.info = Some(DeviceInfo {
             name: self.state.name.clone(),
             hw_code: self.state.hw_code,
@@ -204,6 +222,7 @@ impl Session for SimSession {
             cid: Vec::new(),
             slot: self.state.current_slot,
             security: self.state.safety,
+            health,
         });
         Ok(())
     }

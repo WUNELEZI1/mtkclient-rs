@@ -326,6 +326,50 @@ mod tests {
     }
 
     #[test]
+    fn device_info_health_reflects_profile_ext_csd() {
+        // Phase 1.5.2: EXT_CSD health bytes must flow from the vdev profile to DeviceInfo,
+        // and an aging device must carry a warning-grade health snapshot.
+        let mut s = sim("v5-eol-warning"); // PRE_EOL=0x02 → Warning
+        s.load_da().unwrap();
+        s.open_storage().unwrap();
+        let info = s.device_info().unwrap();
+        assert!(
+            info.health.needs_warning(),
+            "老化画像应触发健康告警: {:?}",
+            info.health
+        );
+        assert_eq!(
+            info.health.grade,
+            crate::core::flash_health::HealthGrade::Warning
+        );
+    }
+
+    #[test]
+    fn device_info_health_urgent_is_critical() {
+        let mut s = sim("v5-eol-urgent"); // PRE_EOL=0x03, life=0x0B → Critical
+        s.load_da().unwrap();
+        s.open_storage().unwrap();
+        let info = s.device_info().unwrap();
+        assert_eq!(
+            info.health.grade,
+            crate::core::flash_health::HealthGrade::Critical
+        );
+    }
+
+    #[test]
+    fn device_info_health_unknown_on_clean_device() {
+        // A profile that does not inject EXT_CSD health bytes must be Unknown, not healthy.
+        let mut s = sim("v5-clean");
+        s.load_da().unwrap();
+        s.open_storage().unwrap();
+        let info = s.device_info().unwrap();
+        assert_eq!(
+            info.health.grade,
+            crate::core::flash_health::HealthGrade::Unknown
+        );
+    }
+
+    #[test]
     fn printgpt_closes_the_loop_on_clean_device() {
         let mut s = sim("v5-clean");
         let r = Executor::new(Mode::Auto)
