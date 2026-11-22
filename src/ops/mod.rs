@@ -17,6 +17,7 @@ pub mod fsshell;
 pub mod printgpt;
 pub mod read;
 pub mod seccfg;
+pub mod self_heal;
 pub mod unlock;
 pub mod vbmeta;
 pub mod write;
