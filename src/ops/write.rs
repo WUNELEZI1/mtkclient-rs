@@ -143,8 +143,13 @@ impl Op for WriteOp {
                             chunk_size,
                             chunks,
                         };
-                        if let Err(e) = c.save(&file) {
-                            warn!("保存续传状态失败: {}", e);
+                        match c.save(&file) {
+                            Ok(()) => {
+                                // Phase 1.5.3: register the just-persisted snapshot so a panic hook
+                                // can re-save it; only fully-persisted data is ever registered.
+                                super::self_heal::register_checkpoint(&c, &file);
+                            }
+                            Err(e) => warn!("保存续传状态失败: {}", e),
                         }
                         last_persisted = written;
                     }
@@ -166,7 +171,9 @@ impl Op for WriteOp {
                     chunk_size,
                     chunks: tracker.borrow().snapshot(),
                 };
-                let _ = c.save(&self.file);
+                if c.save(&self.file).is_ok() {
+                    super::self_heal::register_checkpoint(&c, &self.file);
+                }
             }
             return Err(format!(
                 "{}\n已保存断点：重跑同一条命令即可从断点继续（{}）",
@@ -188,6 +195,7 @@ impl Op for WriteOp {
             info!("回读校验 {} 字节...", total);
             if let Err(e) = self.verify_range(ctx, span.addr, total) {
                 WriteCheckpoint::clear(&self.file);
+                super::self_heal::clear_checkpoint();
                 return Err(format!("{}\n已作废本次断点，请重跑同一条命令从头写入", e));
             }
             verified = total;
@@ -195,6 +203,7 @@ impl Op for WriteOp {
         }
 
         WriteCheckpoint::clear(&self.file);
+        super::self_heal::clear_checkpoint();
 
         // Phase 1.3: after writing an AVB-protected partition run a forced check; warn in red if verify is on (non-blocking).
         super::avb_guard::warn_after_write(ctx.session, &self.part);

@@ -118,6 +118,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     cancel::install_ctrlc_handler();
+    // Phase 1.5.3: on an abnormal panic, re-save the last confirmed write checkpoint so the
+    // crash point survives and print a one-line resume hint. Never resumes automatically.
+    ops::self_heal::install_panic_hook();
 
     // Print the version (bump cargo.toml version +0.0.1 on every code update)
     println!(
@@ -243,6 +246,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if cmd.is_empty() {
         print!("{}", i18n::help());
         return Ok(());
+    }
+
+    // Phase 1.5.3: startup self-heal discovery. Advisory only — list unfinished breakpoints
+    // found in the working directory and show the exact re-run hint. Never resumes by itself,
+    // and stays silent under --quiet so scripts are unaffected.
+    if !cli.quiet {
+        let hints = ops::self_heal::scan_all_resume_cwd();
+        if !hints.is_empty() {
+            eprintln!("{}", "检测到未完成的断点（可续传）:".yellow().bold());
+            for h in &hints {
+                eprintln!("{}", ops::self_heal::format_resume_hint(h).dimmed());
+            }
+        }
     }
 
     // zyb detect needs no device connection; go straight to Preloader serial probing
