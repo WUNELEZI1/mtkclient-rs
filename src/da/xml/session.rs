@@ -231,4 +231,19 @@ impl<'a> XmlSession<'a> {
     ) -> Result<(), XmlProtoError> {
         self.send(&cmd::set_boot_mode(mode, connect_type, mobile_log, adb))
     }
+
+    /// 执行 HeapBait 五阶段利用链（V6/XML DA，需先 [`Self::initialize`]）。
+    ///
+    /// 前提：`plan` 由 [`crate::exploit::heapbait::HeapBait::plan`] 从真实 DA1/DA2
+    /// 静态分析得出；本方法只负责把 plan 里的字节通过 XML 会话发给设备。
+    /// 设备侧堆溢出是否成功仍需真机验证（见 `heapbait` 模块文档）。
+    ///
+    /// 端到端主命令链接线前对 dead_code 显式放行（诚实标注，非遗漏）。
+    #[allow(dead_code)]
+    pub fn run_heapbait(
+        &mut self,
+        plan: &crate::exploit::heapbait::HeapBaitPlan,
+    ) -> Result<(), XmlProtoError> {
+        super::run_heapbait(&mut self.xml, plan)
+    }
 }
