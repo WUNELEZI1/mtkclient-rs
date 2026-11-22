@@ -1,5 +1,46 @@
 use clap::Parser;
 
+/// 用户选择的 BROM/DA 漏洞利用方式（`--exploit`）。
+///
+/// CLI 已解析该参数（`Cli::exploit`）；`ExploitKind` 供后续 dispatch 决策消费，
+/// 在此之前作为已单测的公共解析 API 保留，故对 dead_code 显式放行（诚实标注）。
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExploitKind {
+    /// BROM 阶段默认漏洞（kamakiri2）。
+    Kamakiri2,
+    /// DA2 hash 欺骗（Carbonara）。
+    Carbonara,
+    /// V6/XML DA 堆溢出（heapbait / heapb8）。
+    HeapB8,
+}
+
+#[allow(dead_code)]
+impl ExploitKind {
+    /// 归一化解析：仅保留 ASCII 字母数字并转小写，与常见别名兼容。
+    pub fn from_cli(s: &str) -> Option<Self> {
+        let key: String = s
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .collect::<String>()
+            .to_ascii_lowercase();
+        match key.as_str() {
+            "kamakiri2" | "kamakiri" | "kamakiri1" | "kami" => Some(Self::Kamakiri2),
+            "carbonara" | "carbon" => Some(Self::Carbonara),
+            "heapb8" | "heapbait" | "heap8" | "heap" => Some(Self::HeapB8),
+            _ => None,
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Kamakiri2 => "kamakiri2",
+            Self::Carbonara => "carbonara",
+            Self::HeapB8 => "heapb8",
+        }
+    }
+}
+
 #[derive(Parser, Debug)]
 #[command(name = "mtkclient-rs")]
 #[command(about = "MTK 设备底层刷机工具 - 支持 87 种芯片 | Windows 10/11 x64", long_about = None)]
@@ -87,6 +128,14 @@ pub struct Cli {
         help = "工作模式：brom（默认，完整BROM流程）、preloader（Preloader VCOM，跳过bypass）、auto（自动检测，预留）"
     )]
     pub mode: String,
+
+    #[arg(
+        long = "exploit",
+        value_name = "KIND",
+        value_parser = ["kamakiri2", "carbonara", "heapb8"],
+        help = "漏洞利用方式：kamakiri2（默认）| carbonara（DA2 hash 覆写）| heapb8（V6/XML 堆溢出，需 XML 链路）"
+    )]
+    pub exploit: Option<String>,
 
     #[arg(
         long = "da_x_speed",
@@ -202,4 +251,36 @@ pub struct Cli {
 
     #[arg(allow_hyphen_values = true, help = "命令参数")]
     pub args: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ExploitKind;
+
+    #[test]
+    fn exploit_kind_normalizes_aliases() {
+        assert_eq!(ExploitKind::from_cli("heapb8"), Some(ExploitKind::HeapB8));
+        assert_eq!(ExploitKind::from_cli("Heap-B8"), Some(ExploitKind::HeapB8));
+        assert_eq!(
+            ExploitKind::from_cli("heap_bait"),
+            Some(ExploitKind::HeapB8)
+        );
+        assert_eq!(
+            ExploitKind::from_cli("KAMAKIRI2"),
+            Some(ExploitKind::Kamakiri2)
+        );
+        assert_eq!(ExploitKind::from_cli("kami"), Some(ExploitKind::Kamakiri2));
+        assert_eq!(
+            ExploitKind::from_cli("carbon"),
+            Some(ExploitKind::Carbonara)
+        );
+        assert_eq!(ExploitKind::from_cli("unknown"), None);
+    }
+
+    #[test]
+    fn exploit_kind_names() {
+        assert_eq!(ExploitKind::Kamakiri2.name(), "kamakiri2");
+        assert_eq!(ExploitKind::Carbonara.name(), "carbonara");
+        assert_eq!(ExploitKind::HeapB8.name(), "heapb8");
+    }
 }
