@@ -76,7 +76,6 @@ mod slot;
 mod system;
 mod trace;
 mod transport;
-mod tui;
 #[path = "usb/mod.rs"]
 mod usb;
 mod util;
