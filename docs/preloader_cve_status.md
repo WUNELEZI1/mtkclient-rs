@@ -9,6 +9,14 @@
 | CVE-2023-20694 | VulDB 标注无 POC；`mouseos` 有 MT8365 的 `sec_region.c` 退化分析（博客），无可运行代码 | **DeadCode**：无公开 POC |
 | CVE-2024-20056 | 仅 `mouseos` 分析提到 `g_dakey` 可被覆盖，未给出完整利用链 | **DeadCode**：无公开 POC |
 | pwnage24mtk 通用性 | README 自述 “vibe coded”、“架构检测有问题，需要修” | **不作为可信基础**：仅作参考实现，不移植 |
+| CVE-2022-20069 | NVD：preloader(usb) 整数溢出 OOB write，Patch ALPS06160425，影响含 MT6768/MT6877/MT6983；有公开控制流（见 `docs/cve-2022-20069.md`） | **Adapted**：仿真实现完整，真机执行明确报不支持；保留 `cve_20435.*` 兼容别名 |
+| CVE-2022-20055 / 20058 / 20059 | NVD：同为 preloader(usb) OOB write（缺边界检查），Patch ALPS06160806，MediaTek 2022-03 公告，影响芯片与 20069 重叠 | **DeadCode**：仅补丁 ID、无公开 POC/利用代码；与 20069 同族但不能据此声称已实现，不进 Planner（2026-11-22 查证） |
+
+> 2026-11-22 查证补充：CVE-2022-20055/20058/20059 与 20069 是同一批 MediaTek preloader USB 漏洞
+> （CWE-190 整数溢出 / CWE-787 OOB write），影响芯片列表高度重叠。但 NVD 只给出补丁 ID，
+> 没有公开的利用代码或寄存器级细节。**按本文件顶部的判定规则（无可运行参考代码 = DeadCode）**，
+> 仅登记为知识库覆盖，不做 probe、不进 registry、不进自动规划。这避免给出"支持 N 个漏洞"的虚假印象——
+> 真正的可用路径仍以 registry 中 `Adapted` 项为准。
 
 ## 结论对规划的影响
 
