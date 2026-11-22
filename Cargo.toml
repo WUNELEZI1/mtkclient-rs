@@ -1,6 +1,6 @@
 [package]
 name = "mtkclient-rs"
-version = "0.1.7"
+version = "0.1.6"
 authors = ["wunelezi <https://github.com/WUNELEZI1>"]
 license = "GPL-3.0-or-later"
 repository = "https://github.com/WUNELEZI1/mtkclient-rs"
