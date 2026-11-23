@@ -26,10 +26,14 @@
 | 1.5.2 | 闪存健康（EXT_CSD 寿命/坏块） | ✅ 完成 | `core/flash_health.rs` | `a7a45d2` |
 | 1.5.3 | 断点自愈（Panic Hook + `.resume` 扫描） | ✅ 完成 | `ops/self_heal.rs` | `878f0d4` |
 | 2.1 | DA extension `boot_to` 报错复现与修复 | ✅ 完成 | `da/engine/protocol.rs`, `session/sim.rs` | `862f1e4` |
-| 2.2 | 整体框架骨架与 stub | 🟡 本轮 | `docs/ROADMAP.md`, `src/trace/`, `src/dynpart/` | — |
+| 2.2 | 整体框架骨架与 stub | ✅ 完成 | `docs/ROADMAP.md`, `src/trace/ring.rs`, `src/dynpart/` | — |
 | 2.3a | planner 风险感知 + 无解建议 + 漏洞元数据 | ✅ 完成 | `exploit/registry/`, `exploit/planner/`, `core/plan.rs` | 见下 |
 | 2.4 | 补齐 9 位安全标志 + 未知位绝对防御 | ✅ 完成 | `core/safety.rs`, `ops/printgpt.rs` | `53c4373` |
-| 2.5 | heapbait 纯算法层（按原理实现） | 🟡 本轮 | `exploit/heapbait/`, `docs/heapbait_algorithm.md` | — |
+| 2.5 | heapbait 纯算法层（按原理实现） | ✅ 完成 | `exploit/heapbait/`, `docs/heapbait_algorithm.md` | `e9e8e01` |
+| **T-A** | **移植 ARM32/AArch64/Thumb2 反汇编器** | ✅ 完成 | `exploit/analysis/` | `b9a5587` |
+| **T-B** | **heapb8 真实 payload + DA2 补丁 + 计划** | ✅ 完成 | `exploit/heapbait/ext.rs`, `blobs/` | `7297a31` |
+| **T-C** | **heapb8 五阶段执行链接入 XML DA 会话** | ✅ 完成 | `da/xml/heapbait.rs`, `cmd/cli.rs` | `d241480` |
+| **T-D** | **Android sparse 镜像解析/展开** | ✅ 完成 | `partition/sparse.rs` | `7a88fa6` |
 | 2.3b | lunpack / lpack 动态分区命令 | ⬜ 待办 | `src/dynpart/`, `cmd/dynpart.rs` | — |
 | 3.1 | 5MB 环形日志缓冲 | ⬜ 待办 | `src/trace/ring.rs` | — |
 | 3.2 | fail_trace + `--replay` | ⬜ 待办 | `src/trace/fail_trace.rs` | — |
@@ -99,3 +103,33 @@
 - **CVE 编号纠正**：CVE-2022-20435 实为 Android 系统服务漏洞；真正对应的是 **CVE-2022-20069**（Preloader USB 整数溢出 OOB write），保留 `cve_20435.*` 兼容别名（见 `docs/cve-2022-20069.md`）。
 - **Carbonara 加固地址**：`da2address` 取自 loader region 而非硬编码 `0x40000000`；该启发式只降为 `Confidence::Low`（见 `docs/carbonara_probe_logic.md`）。
 - **DA extension boot_to**：sim 此前绕过 `boot_to`，无法复现实机报错；Phase 2.1 补全链路并修复 status1 误判（见 `docs/simulation.md`）。
+
+## Phase T（2026-11-22）：Trae 旧版对照解码与择优移植
+
+用户提供早期用 Trae 独立重构、从未 PR 的工程（6 分卷 → `MtkClient-rs_Trae.zip`，
+已解压至 `/workspace/Trae重构版-对照/`，含完整 .git）。对照结论：两条线**互补而非包含**——
+Trae 版强在漏洞利用实现深度（真实 payload + 反汇编器 + XML 链路），当前版强在架构分层与
+绝对防御。按"一次一 Phase、一步一 Commit、仿真先行、避免双轨"完成四期移植：
+
+| Phase | 内容 | 关键决策 |
+|---|---|---|
+| T-A `b9a5587` | ARM32/Thumb2/AArch64 静态反汇编器（1607 行规模，17 单测） | 按公开指令编码**独立重写**；Trae 原文件带 AGPL-3.0，本仓 GPL-3.0 不兼容，故只取技术事实、不复制源码文本 |
+| T-B `7297a31` | V6 封装解析、3 个真实 payload blob、DA2 补丁集、`HeapBait::plan()` | blob 是预编译机器码、无法重写，作为资源保留并在文档头**明确标注 penumbra/Chimera AGPL 背景**；商业分发前需用户评估许可证 |
+| T-C `d241480` | heapb8 五阶段执行链 + EXP 命令 + `--exploit` 参数 | 依托现有 XmlProtocol 原语；用脚本化 MockPort **仿真先行**验证时序不死锁；设备侧堆溢出效果明确标注需真机验证，绝不伪造 POC |
+| T-D `7a88fa6` | Android sparse 镜像流式展开 | 按 AOSP libsparse 公开格式独立重写；按"避免双轨"跳过与当前版重复的 sdata/avb/pmt/explorer-erofs |
+
+测试 411 → **448**（+37），clippy `-D warnings` 干净，Windows x64 交叉编译通过。
+
+### ⚠️ 未完成的诚实边界（下一步优先级）
+
+1. **端到端主命令链路未打通**：`--exploit heapb8` 参数已解析、`HeapBait::plan()` 与
+   `XmlSession::run_heapbait()` 已可用且各自单测，但 **DA1/DA2 加载 → plan → run** 的
+   编排尚未接入 dispatch。缺真机 DA2 样本做集成验证。
+2. **heapb8 设备效果需真机验证**：XML 帧级时序已仿真，但堆整形/越界写是设备侧行为，
+   只能由用户在 MT6768 等真机上对拍。这符合"不伪造 POC"铁律。
+3. **sparse 写入链路未接线**：`partition::sparse` 可展开镜像，但"写分区时自动检测 sparse
+   并展开"尚未接入 `ops::write`。
+4. **explorer erofs 支持未移植**：Trae 版有 656 行 erofs 解析器，与当前 shell 架构冲突，
+   风险高，暂缓；如需要应单独开 Phase 并先在仿真验证。
+5. **许可证合规**：`blobs/*.bin` 带 AGPL 背景，若闭源/商业分发需用户法律评估。
+
