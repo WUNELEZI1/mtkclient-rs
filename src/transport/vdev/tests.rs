@@ -463,3 +463,21 @@ fn chaos_bitflip_corrupts_after_checksum_accepted() {
     assert_ne!(back, data.to_vec(), "位翻转必须让落盘数据与写入不一致");
     assert_eq!(dev.chaos_counts().0, 1, "应恰好翻转一次");
 }
+
+#[test]
+fn all_presets_are_loadable_and_unique() {
+    // T2: the exported preset list is the single source of truth for CLI hints.
+    // Every name must actually resolve, and there must be no duplicates.
+    let mut seen = std::collections::HashSet::new();
+    assert!(DeviceProfile::ALL_PRESETS.len() >= 15, "preset list looks truncated");
+    for name in DeviceProfile::ALL_PRESETS {
+        assert!(seen.insert(*name), "duplicate preset name: {name}");
+        let p = DeviceProfile::preset(name)
+            .unwrap_or_else(|| panic!("listed preset '{name}' failed to load"));
+        assert!(!p.name.is_empty(), "preset '{name}' has no display name");
+    }
+    // The boot_to fault presets must be advertised (they reproduce the user's
+    // real "boot to error -> extension not enabled" chain).
+    assert!(DeviceProfile::ALL_PRESETS.contains(&"v5-daext-reject"));
+    assert!(DeviceProfile::ALL_PRESETS.contains(&"v5-daext-noack"));
+}
