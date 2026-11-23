@@ -276,6 +276,7 @@ fn load_profile(spec: &str) -> Result<DeviceProfile, Box<dyn std::error::Error>>
         "v5-sla",
         "v5-daa",
         "v6",
+        "v6-heapb8",
         "ufs-ab",
         "flaky",
         "flaky-write",
