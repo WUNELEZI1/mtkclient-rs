@@ -291,7 +291,7 @@ impl VirtualDevice {
         if self.boot_to_stage >= 1 {
             match self.boot_to_stage {
                 1 => {
-                    // param packet: addr(u64 LE) + len(u64 LE). 真机 send_param 不单独读 status。
+                    // param packet: addr(u64 LE) + len(u64 LE). Real send_param does not read status separately.
                     if payload.len() >= 16 {
                         self.boot_to_addr = u64::from_le_bytes(payload[0..8].try_into().unwrap());
                         self.boot_to_len = u64::from_le_bytes(payload[8..16].try_into().unwrap());
@@ -303,7 +303,7 @@ impl VirtualDevice {
                     self.boot_to_stage = 2;
                 }
                 2 => {
-                    // data packet: extension image / DA2 bytes → 设备跳转后回一次 status2(SYNC)
+                    // data packet: extension image / DA2 bytes -> device returns one status2 (SYNC) after jumping
                     self.ev(format!("BOOT_TO data: {} 字节", payload.len()));
                     self.push_status(wire::XFLASH_SYNC_SIGNAL);
                     self.boot_to_stage = 0;

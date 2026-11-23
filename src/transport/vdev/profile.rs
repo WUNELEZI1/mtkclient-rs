@@ -91,13 +91,13 @@ pub struct DeviceProfile {
     pub cve_20069_affected: bool,
     /// Whether CVE-2022-20069 has been patched.
     pub cve_20069_patched: bool,
-    /// Host-side `boot_to(DA_EXT_BOOT_ADDR, ext_data)` 第一次 status 的返回值。
-    /// `None` = 设备正常响应 0（extension 被接受）；`Some(code)` = 返回该非零状态，
-    /// 用于复现实机"boot to status1 报错 → DA extensions 未启用 → HACC 回退 → 写超时"。
-    /// 真实设备上该值来自 DA/协议实现，仿真里显式注入，绝不猜测。
+    /// Return value of the first status of host-side `boot_to(DA_EXT_BOOT_ADDR, ext_data)`.
+    /// `None` = device normally responds 0 (extension accepted); `Some(code)` = return that non-zero status,
+    /// to reproduce the real "boot to status1 error -> DA extensions not enabled -> HACC fallback -> write timeout".
+    /// On real devices this comes from the DA/protocol implementation; in simulation it is injected explicitly, never guessed.
     pub daext_boot_to_status1: Option<u32>,
-    /// 设备端是否接受 DA extensions（CUSTOM_ACK 返回 XFLASH_ACK_MAGIC）。
-    /// false 时 CUSTOM_ACK 返回不支持，extension 无法启用。
+    /// Whether the device accepts DA extensions (CUSTOM_ACK returns XFLASH_ACK_MAGIC).
+    /// When false, CUSTOM_ACK returns unsupported and extensions cannot be enabled.
     pub daext_accept: bool,
 }
 
@@ -425,14 +425,14 @@ impl DeviceProfile {
                 p.ext_csd_life_b = Some(0x05);
                 p.exploits = vec!["kamakiri2".into()];
             }
-            // 实机故障复现：MT6768 无 SLA/DAA、eMMC，DA extensions 的 boot_to 第一次 status
-            // 返回非零（模拟用户实机 "boot to 报错 → extension 未启用 → 写超时"）。
+            // Real-device failure reproduction: MT6768, no SLA/DAA, eMMC; first status of DA extensions boot_to
+            // returns non-zero (simulates the user's "boot to error -> extension not enabled -> write timeout").
             "v5-daext-reject" => {
                 p.name = "MT6768 (DA ext boot_to status1 error)".into();
                 p.daext_boot_to_status1 = Some(0xC001_0004); // UNSUPPORTED
                 p.exploits = vec!["kamakiri2".into(), "carbonara".into()];
             }
-            // CUSTOM_ACK 拒绝：boot_to 成功但设备不返回 ACK magic → extension 无法启用
+            // CUSTOM_ACK rejection: boot_to succeeds but the device returns no ACK magic -> extension cannot be enabled
             "v5-daext-noack" => {
                 p.name = "MT6768 (DA ext CUSTOM_ACK reject)".into();
                 p.daext_accept = false;
