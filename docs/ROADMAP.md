@@ -34,11 +34,13 @@
 | **T-B** | **heapb8 真实 payload + DA2 补丁 + 计划** | ✅ 完成 | `exploit/heapbait/ext.rs`, `blobs/` | `7297a31` |
 | **T-C** | **heapb8 五阶段执行链接入 XML DA 会话** | ✅ 完成 | `da/xml/heapbait.rs`, `cmd/cli.rs` | `d241480` |
 | **T-D** | **Android sparse 镜像解析/展开** | ✅ 完成 | `partition/sparse.rs` | `7a88fa6` |
-| 2.3b | lunpack / lpack 动态分区命令 | ⬜ 待办 | `src/dynpart/`, `cmd/dynpart.rs` | — |
-| 3.1 | 5MB 环形日志缓冲 | ⬜ 待办 | `src/trace/ring.rs` | — |
-| 3.2 | fail_trace + `--replay` | ⬜ 待办 | `src/trace/fail_trace.rs` | — |
-| 4.3 | `--serial` / `helpall` | ⬜ 待办 | `cmd/cli.rs` | — |
-| M | vdev 三模块矩阵（brom/preloader/da） | ⬜ 待办 | `transport/vdev/{brom,preloader,da}.rs` | — |
+| 2.3b | lunpack / lpack 动态分区命令 | ⬜ 待办（fs 冻结） | `src/dynpart/`, `cmd/dynpart.rs` | — |
+| **3.1** | **5MB 环形日志接线 + JSONL 导出** | ✅ 完成 | `trace/log_entry.rs`, `app/log_ring.rs` | `3653991` |
+| **3.2** | **`--replay` 离线轨迹分析** | ✅ 完成 | `trace/replay.rs` | `c9e5683` |
+| **4.3** | **`--serial` / `helpall`** | ✅ 完成 | `cmd/serial.rs`, `cmd/help.rs` | `3695f76` |
+| **U1** | **上游能力对齐 genkey 离线化** | ✅ 完成 | `cmd/genkey.rs` | `7e696d5` |
+| **E1** | **heapb8 端到端编排接线（离线）** | ✅ 完成 | `exploit/heapbait/orchestrate.rs`, `cmd/heapb8.rs` | `a44cf6a` |
+| M | vdev 三模块矩阵（brom/preloader/da） | ⏸ 评估后暂缓 | `transport/vdev/`（已多文件拆分，再拆风险>收益） | — |
 | S1 | carbonara-hardened 场景 | ✅ 完成 | `exploit/registry/` | `c2219fd` |
 | S2 | CVE-2022-20069 场景 | ✅ 完成 | `exploit/registry/` | `8d6be40` |
 
@@ -122,9 +124,10 @@ Trae 版强在漏洞利用实现深度（真实 payload + 反汇编器 + XML 链
 
 ### ⚠️ 未完成的诚实边界（下一步优先级）
 
-1. **端到端主命令链路未打通**：`--exploit heapb8` 参数已解析、`HeapBait::plan()` 与
-   `XmlSession::run_heapbait()` 已可用且各自单测，但 **DA1/DA2 加载 → plan → run** 的
-   编排尚未接入 dispatch。缺真机 DA2 样本做集成验证。
+1. **heapb8 编排已接线但成功路径需真机（E1 部分完成）**：`--exploit heapb8` 已真正被
+   `AppConfig` 消费，`heapb8 <da1> <da2>` 离线命令 + `orchestrate()` 决策链已可用；
+   但 `plan()` 成功路径依赖真实 DA2（字符串 xref/寄存器值），无真机样本只能验证防御拒绝
+   与编排决策。`XmlSession::run_heapbait()` 的设备侧下发仍需在有设备环境触发。
 2. **heapb8 设备效果需真机验证**：XML 帧级时序已仿真，但堆整形/越界写是设备侧行为，
    只能由用户在 MT6768 等真机上对拍。这符合"不伪造 POC"铁律。
 3. **sparse 写入链路未接线**：`partition::sparse` 可展开镜像，但"写分区时自动检测 sparse
@@ -133,3 +136,33 @@ Trae 版强在漏洞利用实现深度（真实 payload + 反汇编器 + XML 链
    风险高，暂缓；如需要应单独开 Phase 并先在仿真验证。
 5. **许可证合规**：`blobs/*.bin` 带 AGPL 背景，若闭源/商业分发需用户法律评估。
 
+
+## Phase 3/4/U/E（2026-11-23 第二轮：不依赖真机的能力补齐）
+
+用户要求"不碰 fs、无实机照样把其他活干完"。按一次一 Phase / 一步一 Commit / 仿真先行完成五期：
+
+| Phase | 提交 | 内容 | 关键决策 |
+|---|---|---|---|
+| 3.1 | `3653991` | 进程级固定容量环形日志（默认 20000 条≈5MB）+ `--dump-trace` JSONL 导出 | LogEntry + 手写严格 JSON 转义（零 serde）；RAII guard 覆盖正常退出；辅助可观测性不得影响主流程 |
+| 3.2 | `c9e5683` | `--replay <file>` 离线轨迹分析：级别统计/序号缺口/错误定位/过滤 | 复用 3.1 的序列化；不重放设备动作（那是仿真器职责） |
+| 4.3 | `3695f76` | `--serial` 串口列举（VID:PID/MTK 标识）+ `helpall` 扩展选项速查 | 映射/格式化纯函数可单测；覆盖 help 原先缺失的 trace/exploit/sim 等参数 |
+| U1 | `7e696d5` | `genkey` 离线化 + `--seed` 可复现（对齐上游 generatekeys） | 修复"纯离线逻辑被错误绑在设备流程"；按不编造数据铁律放弃凭空造 devices 芯片全表 |
+| E1 | `a44cf6a` | `--exploit` 真正进 AppConfig；离线 `heapb8 <da1> <da2>` + orchestrate 决策链；v6-heapb8 vdev 预设 | 加固 DA2/空 DA/exploit 不匹配一律结构化拒绝；成功路径需真机 DA2，Registry 保持 InProgress |
+
+测试 448 → **478**（+30），clippy `-D warnings` 干净，Windows x64 交叉编译通过。
+
+### vdev 三模块矩阵（M）评估结论：暂缓
+
+勘察发现 `transport/vdev/` **已经是多文件结构**（chaos/storage/protocol/profile/image/port，
+共 2413 行），并非架构文档早先描述的"单文件状态机"。真正的 brom/preloader/da 三阶段协议
+拆分会触及 380+ 依赖测试，属高风险的纯组织性重构；在无真机验证兜底的当前时点，**收益小于
+风险**，按"绝对防御 + 不过度重构"原则暂缓，待有真机回归能力后再做。
+
+### 剩余待办（fs 冻结期间的真实边界）
+
+- **P0 真机对拍（用户侧）**：MT6768/eMMC 重跑，确认 boot_to 报错消失、9 位安全标志正确。
+- **P1 heapb8 成功路径**：用真机 DA2 样本跑 `heapb8 <da1> <da2>`，验证分析器动态定位；
+  真机执行 `XmlSession::run_heapbait` 后把 Registry 状态升 Adapted。
+- **P2 消双轨债务**：DA 引导纳入 Planner；抽 `Exploit` trait 统一 apply 接口。
+- **fs 相关（用户整合大 fs crate 中，本项目冻结）**：sparse 写入链路、lunpack/lpack、
+  explorer erofs —— 待用户的 fs 大 crate 完成后统一接线。
