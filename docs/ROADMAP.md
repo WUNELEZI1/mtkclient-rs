@@ -166,3 +166,28 @@ Trae 版强在漏洞利用实现深度（真实 payload + 反汇编器 + XML 链
 - **P2 消双轨债务**：DA 引导纳入 Planner；抽 `Exploit` trait 统一 apply 接口。
 - **fs 相关（用户整合大 fs crate 中，本项目冻结）**：sparse 写入链路、lunpack/lpack、
   explorer erofs —— 待用户的 fs 大 crate 完成后统一接线。
+
+## Phase C/E/T（2026-11-23 Round 11：CLI 分层与稳定性 review）
+
+用户要求：参考已实践验证的工具（mtkclient / penumbra / GeekFlashCore），从头整理代码、
+注释英文化、CLI 分层（面向小白+开发者、简短好记、符合社区共识）、不删功能只做 review
++ 测试点 + 虚拟化模拟；不再提问、稳步 commit。查证结论：mtkclient 用 `add_subparsers`
++ base parser 继承、短命令 `r/w/e/printgpt` 是社区共识；penumbra/heapb8 五阶段与本仓
+实现一致；GeekFlashCore 的 auto 默认/manual 覆盖与"损坏 GPT 不降级"呼应绝对防御。
+
+| Phase | 提交 | 内容 | 关键决策 |
+|---|---|---|---|
+| C1 | `a687b0c` | CLI 命令规范层 `cmd/spec.rs`（canonical + 别名 + 分组 + 风险 + 受众） | 单一事实来源，短名对齐 mtkclient、长别名面向小白；纯数据不改行为 |
+| C2 | `244c095` | 别名归一化接入 `AppConfig::from_cli` + `dispatch_cmd` | 覆盖 main/handle/validate 主路径与 multi/run 子命令；未知命令原样保留报精确错 |
+| C3 | `2f54ee2` | `help <group>` 分层帮助 + `commands [--group][--json]` 开发者接口 | 复用 spec 防帮助漂移；修复 help/helpall 仅匹配 argv[1] 导致 `--no_elevate help X` 挂起的真 bug |
+| E1-a~e | `7b363c2`..`5e65a05` | 537 行中文代码注释全部英文化（analysis/heapbait/trace/da/session/transport/cmd/partition/dynpart/planner/registry/main） | 按内容精确匹配只改注释 token；面向用户的中文 help/i18n 字符串保留 |
+| T1 | `0068d0f` | 命令路由覆盖不变量 + 绝对防御边界测试 | spec 每个命令必须可达（offline/validate/dispatch）；唯一允许重叠是历史 genkey |
+| T2 | `26c52db` | `DeviceProfile::ALL_PRESETS` 单一数据源 + 仿真预设提示同步 | 修复 `--sim` 提示漏列 boot_to 故障预设(seccfg/CVE/daext)的漂移 bug |
+
+测试 478 → **498**（+20：spec 10 + help 3 + 路由/边界 7 + 仿真预设 2，注释英文化无新增测试）。
+clippy `-D warnings` 干净、fmt 干净、Windows x64 交叉编译通过。
+
+### 本轮诚实边界（未变）
+- 无真机：heapb8 成功路径、boot_to 修复、9 位安全标志仍需 MT6768/eMMC 实机对拍。
+- fs 依旧冻结：sparse 写入链路、lunpack/lpack、erofs 等用户大 fs crate 完成后统一接线。
+- CLI 别名只是命令名归一化，不改任何参数语义/执行行为；原有短命令 100% 兼容。

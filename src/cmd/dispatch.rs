@@ -14,9 +14,27 @@ use crate::system::config::AppConfig;
 /// registry (no "zombie" commands that are registered but unreachable).
 #[cfg(test)]
 pub(crate) const DISPATCHED_TOKENS: &[&str] = &[
-    "printgpt", "r", "rl", "w", "wl", "e", "unlock", "zyb", "xml", "frp", "rpmb",
-    "genkey", "dumppreloader", "dumpbrom", "chain", "reboot", "slot", "adb", "peek",
-    "poke", "fs_shell",
+    "printgpt",
+    "r",
+    "rl",
+    "w",
+    "wl",
+    "e",
+    "unlock",
+    "zyb",
+    "xml",
+    "frp",
+    "rpmb",
+    "genkey",
+    "dumppreloader",
+    "dumpbrom",
+    "chain",
+    "reboot",
+    "slot",
+    "adb",
+    "peek",
+    "poke",
+    "fs_shell",
 ];
 
 /// Unified command dispatch function (the single source of all command match logic)

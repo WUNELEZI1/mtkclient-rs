@@ -469,7 +469,10 @@ fn all_presets_are_loadable_and_unique() {
     // T2: the exported preset list is the single source of truth for CLI hints.
     // Every name must actually resolve, and there must be no duplicates.
     let mut seen = std::collections::HashSet::new();
-    assert!(DeviceProfile::ALL_PRESETS.len() >= 15, "preset list looks truncated");
+    assert!(
+        DeviceProfile::ALL_PRESETS.len() >= 15,
+        "preset list looks truncated"
+    );
     for name in DeviceProfile::ALL_PRESETS {
         assert!(seen.insert(*name), "duplicate preset name: {name}");
         let p = DeviceProfile::preset(name)
