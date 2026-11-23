@@ -243,6 +243,60 @@ pub fn print_help_all() {
     }
 }
 
+/// C3: `commands [--group G] [--json]` — developer-facing command inventory.
+/// `group_token` is an optional group name; `json` selects machine-readable output.
+/// Returns Err with the list of valid group tokens when the group is unknown.
+pub fn cmd_commands(group_token: Option<&str>, json: bool) -> Result<(), String> {
+    use crate::cmd::spec::{self, CommandGroup};
+    let group = match group_token {
+        Some(t) => Some(
+            CommandGroup::parse(t).ok_or_else(|| {
+                format!(
+                    "unknown group '{}' (valid: {})",
+                    t,
+                    CommandGroup::ALL
+                        .iter()
+                        .map(|g| g.token())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            })?,
+        ),
+        None => None,
+    };
+    if json {
+        print!("{}", spec::to_json(group));
+    } else {
+        print!("{}", spec::format_table(group, true));
+    }
+    Ok(())
+}
+
+/// C3: `help <group>` — layered, beginner-friendly help for one command group.
+/// Returns Err when the group token is unknown (with the valid list).
+pub fn print_group_help(group_token: &str) -> Result<(), String> {
+    use crate::cmd::spec::{self, CommandGroup};
+    let group = CommandGroup::parse(group_token).ok_or_else(|| {
+        format!(
+            "unknown group '{}' (valid: {})",
+            group_token,
+            CommandGroup::ALL
+                .iter()
+                .map(|g| g.token())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    })?;
+    println!(
+        "{}",
+        format!("命令分组: {} — {}", group.token(), group.label())
+    );
+    println!();
+    print!("{}", spec::format_table(Some(group), false));
+    println!("{}", "提示: (!) 标记为不可逆/高危操作，执行前请确认备份。");
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

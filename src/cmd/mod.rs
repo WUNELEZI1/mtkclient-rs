@@ -48,7 +48,7 @@ mod validate;
 // Re-export pub items moved from submodules so `crate::cmd::<name>` paths stay stable
 pub use dispatch::{dispatch_cmd, execute_single_command};
 pub use handle::handle_command;
-pub use help::{print_help, print_help_all};
+pub use help::{cmd_commands as print_commands, print_group_help, print_help, print_help_all};
 #[cfg(test)]
 pub use resume::pending_read_resume_in_dir;
 pub use resume::{is_transport_error, pending_read_resume_cwd};
