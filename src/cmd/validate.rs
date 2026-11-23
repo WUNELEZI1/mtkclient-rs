@@ -4,6 +4,15 @@ use super::{io, print_help};
 use crate::color::Colorize;
 use log::error;
 
+/// Top-level commands handled directly in `main.rs` before any DA/handshake;
+/// they never reach `validate_command` or `dispatch_cmd`. Kept as data so the
+/// routing-coverage test can prove every registered command is reachable.
+#[cfg(test)]
+pub(crate) const OFFLINE_TOKENS: &[&str] = &[
+    "heapb8", "genkey", "serial", "commands", "boot", "proinfo", "plan", "avb",
+    "replay", "helpall",
+];
+
 /// Validate a command before DA is loaded.
 /// Returns Ok(()) when the command format is valid, Err when the command is unknown or its arguments are invalid
 pub(crate) fn validate_command(
@@ -163,4 +172,97 @@ pub(crate) fn validate_command(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    // --- Routing coverage: no registered command is unreachable ----------------
+
+    #[test]
+    fn every_registered_command_is_reachable() {
+        let offline = OFFLINE_TOKENS;
+        let dispatched = super::super::dispatch::DISPATCHED_TOKENS;
+        for spec in crate::cmd::spec::COMMANDS {
+            let name = spec.name;
+            let reachable = offline.contains(&name)
+                || dispatched.contains(&name)
+                || validate_command(name, &[]).is_ok()
+                // commands that require args still count as "known" if the
+                // error is a usage error rather than "unknown command"
+                || {
+                    let e = validate_command(name, &[]).unwrap_err().to_string();
+                    !e.contains("未知命令")
+                };
+            assert!(
+                reachable,
+                "registered command '{name}' has no routing entry"
+            );
+        }
+    }
+
+    #[test]
+    fn offline_and_dispatched_overlap_is_only_known_legacy() {
+        // `genkey` is the one intentional legacy overlap: main.rs intercepts it
+        // (offline, no device), while dispatch_cmd keeps a DA-session variant
+        // for compatibility. Any *new* overlap would be ambiguous routing and
+        // must fail this test.
+        const KNOWN_OVERLAP: &[&str] = &["genkey"];
+        for t in OFFLINE_TOKENS {
+            if super::super::dispatch::DISPATCHED_TOKENS.contains(t) {
+                assert!(
+                    KNOWN_OVERLAP.contains(t),
+                    "new ambiguous routing: token '{t}' is both offline and dispatched"
+                );
+            }
+        }
+    }
+
+    // --- Absolute-defense argument boundaries ----------------------------------
+
+    #[test]
+    fn peek_rejects_bad_addr_and_zero_or_huge_size() {
+        assert!(validate_command("peek", &args(&["zzz"])).is_err());
+        assert!(validate_command("peek", &args(&["0x1000", "0"])).is_err()); // size 0
+        assert!(validate_command("peek", &args(&["0x1000", "0x100001"])).is_err()); // >1MB
+        assert!(validate_command("peek", &args(&["0x1000", "0x10"])).is_ok());
+    }
+
+    #[test]
+    fn poke_rejects_missing_or_invalid_hex() {
+        assert!(validate_command("poke", &args(&["0x1000"])).is_err()); // missing data
+        assert!(validate_command("poke", &args(&["bad", "AABB"])).is_err()); // bad addr
+        assert!(validate_command("poke", &args(&["0x1000", "ZZZZ"])).is_err()); // bad hex
+        assert!(validate_command("poke", &args(&["0x1000", "AABBCCDD"])).is_ok());
+    }
+
+    #[test]
+    fn slot_and_zyb_reject_unknown_subcommands() {
+        assert!(validate_command("slot", &args(&["shwo"])).is_err());
+        assert!(validate_command("slot", &args(&["show"])).is_ok());
+        assert!(validate_command("zyb", &args(&["bogus"])).is_err());
+        assert!(validate_command("zyb", &args(&["seccfg"])).is_err()); // missing action
+        assert!(validate_command("zyb", &args(&["seccfg", "unlock"])).is_ok());
+    }
+
+    #[test]
+    fn rpmb_key_prevalidated_before_da_load() {
+        assert!(validate_command("rpmb", &args(&[])).is_err());
+        assert!(validate_command("rpmb", &args(&["set-key", "nothex"])).is_err());
+        assert!(validate_command("rpmb", &args(&["set-key", "random"])).is_ok());
+    }
+
+    #[test]
+    fn numeric_parsers_reject_overflow_and_accept_hex() {
+        assert!(io::parse_addr("0x1000").is_ok());
+        assert!(io::parse_addr("4096").is_ok());
+        assert!(io::parse_addr("0xFFFFFFFFFFFFFFFFF").is_err()); // u64 overflow
+        assert!(io::parse_size("0xFFFFFFFF").is_ok());
+        assert!(io::parse_size("0x100000000").is_err()); // u32 overflow
+    }
 }
