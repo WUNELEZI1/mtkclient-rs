@@ -30,6 +30,8 @@ pub mod preloader_boot_mode;
 pub mod rpmb;
 pub mod script;
 pub mod serial;
+/// Command name/alias/group registry (single source of truth for CLI metadata).
+pub mod spec;
 pub mod sim;
 pub mod xml;
 
