@@ -83,6 +83,29 @@ mod util;
 use connection::ConnectionManager;
 use usb::UsbContext;
 
+/// Phase 3.1：RAII 守卫，在 main 正常退出（含 `?` 错误传播）时把进程内环形日志导出为 JSONL。
+/// `std::process::exit` 路径不会触发 Drop，属预期（那类分支通常是主动失败退出）。
+struct TraceDumpGuard {
+    path: Option<std::path::PathBuf>,
+}
+
+impl Drop for TraceDumpGuard {
+    fn drop(&mut self) {
+        let Some(ref path) = self.path else {
+            return;
+        };
+        let jsonl = crate::app::log_ring::to_jsonl();
+        match std::fs::write(path, jsonl.as_bytes()) {
+            Ok(()) => eprintln!(
+                "[trace] 环形日志已导出: {}（{} 条）",
+                path.display(),
+                jsonl.lines().count()
+            ),
+            Err(e) => eprintln!("[trace] 环形日志导出失败: {}", e),
+        }
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Language selection takes priority over all output: `--language <LANG>` may appear anywhere
     // (e.g. `mtkclient-rs help --language zh-CN`); falls back to the environment variable when unspecified.
@@ -209,6 +232,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app_config.log_level
     };
 
+    // Phase 3.1: 初始化进程级环形日志（首次生效，容量固定）。默认约 5MB。
+    crate::app::log_ring::init(
+        cli.trace_capacity
+            .unwrap_or(crate::app::log_ring::DEFAULT_RING_CAPACITY),
+    );
+
     let terminal_logger = TerminalLogger { level: log_level };
 
     if effective_usb_log || cli.log_file.is_some() {
@@ -242,6 +271,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     // The global max level takes the maximum of the per-module filter directives (nusb=Warn may exceed the default)
     log::set_max_level(std::cmp::max(log_level, log::LevelFilter::Warn));
+
+    // Phase 3.1: 持有到函数结束（含 `?` 错误传播），正常退出时导出环形日志。
+    let _trace_dump_guard = TraceDumpGuard {
+        path: cli.dump_trace.as_ref().map(std::path::PathBuf::from),
+    };
 
     let cmd = app_config.command.as_deref().unwrap_or("");
 

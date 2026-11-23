@@ -5,6 +5,7 @@
 //! the binary crate, so `pub(crate)` visibility is sufficient.
 
 pub(crate) mod avb;
+pub(crate) mod log_ring;
 pub(crate) mod logger;
 pub(crate) mod platform;
 

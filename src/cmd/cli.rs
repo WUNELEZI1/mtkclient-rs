@@ -109,6 +109,20 @@ pub struct Cli {
     pub log_file: Option<String>,
 
     #[arg(
+        long = "trace_capacity",
+        value_name = "N",
+        help = "进程内环形日志容量（条数，默认 20000 ≈ 5MB）。容量固定，覆盖最旧记录，序号连续"
+    )]
+    pub trace_capacity: Option<usize>,
+
+    #[arg(
+        long = "dump_trace",
+        value_name = "FILE",
+        help = "运行结束后把进程内环形日志导出为 JSONL 文件（失败诊断/回放用）"
+    )]
+    pub dump_trace: Option<String>,
+
+    #[arg(
         long = "patch_da",
         default_value_t = true,
         help = "是否 patch DA（默认开启）"
