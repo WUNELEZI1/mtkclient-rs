@@ -7,20 +7,20 @@ use crate::transport::wire;
 
 use super::{BromInfo, DA1_SRAM_ADDR, DaEngine, EngineError, Phase};
 
-/// `boot_to` 协议结果与真机 `DAXFlash::boot_to` 对齐。
+/// `boot_to` protocol result aligned with real `DAXFlash::boot_to`.
 ///
-/// 真机在 xsend(BOOT_TO) 后读取的第一次 status 非 0 会被判为错误；本结构把两次
-/// status 原样暴露给调用方，避免"status 语义"被埋在引擎内部（详见 env.rs::boot_to）。
+/// On real hardware a non-zero first status after xsend(BOOT_TO) is treated as an error; this struct exposes both
+/// statuses verbatim to the caller, avoiding "status semantics" being buried in the engine (see env.rs::boot_to).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BootToResult {
-    /// xsend(CMD_BOOT_TO) 之后读取的第一次 status。
+    /// First status read after xsend(CMD_BOOT_TO).
     pub status1: u32,
-    /// 发送完参数和数据之后读取的第二次 status（0 / SYNC 视为成功）。
+    /// Second status read after sending params and data (0 / SYNC means success).
     pub status2: u32,
 }
 
 impl BootToResult {
-    /// 与真机一致：第一次 status 必须为 0（Carbonara 场景除外，那里显式容忍）。
+    /// Like real hardware: first status must be 0 (except Carbonara, which explicitly tolerates it).
     pub fn accepted(&self) -> bool {
         self.status1 == 0
     }
@@ -199,15 +199,15 @@ impl DaEngine {
         Ok(magic)
     }
 
-    /// DA extensions / DA2 加载的 `boot_to(addr, data)` 链路（对齐真机 env.rs::boot_to）。
+    /// `boot_to(addr, data)` chain for DA extensions / DA2 loading (aligned with real env.rs::boot_to).
     ///
     /// 1. xsend(CMD_BOOT_TO) → status1
     /// 2. param = pack("<QQ", addr, len) → send_payload
     /// 3. data → send_payload
-    /// 4. 读取 status2（0 / SYNC 视为设备已跳转）
+    /// 4. read status2 (0 / SYNC means the device jumped)
     ///
-    /// 第一次 status 非 0 时不在此处报错，而是原样返回 `status1`，由调用方按策略处理，
-    /// 从而可以在仿真中复现"boot to status1 报错 → extension 未启用"的真实失败链。
+    /// A non-zero first status is not an error here; return `status1` verbatim for the caller to handle by policy,
+    /// so the simulation can reproduce the real "boot to status1 error -> extension not enabled" failure chain.
     pub fn boot_to_extension(
         &mut self,
         port: &mut dyn StreamPort,
@@ -219,7 +219,7 @@ impl DaEngine {
         Self::send_cmd(port, wire::XFLASH_CMD_BOOT_TO)?;
         let status1 = Self::status(port)?;
         if status1 != 0 {
-            // 真机在 status1 非 0 时不会继续发送参数/数据；返回原样结果供上层判定。
+            // Real hardware does not send params/data when status1 is non-zero; return the raw result for the upper layer.
             self.ev_boot_to(status1, None);
             return Ok(BootToResult {
                 status1,
@@ -230,7 +230,7 @@ impl DaEngine {
         param.extend_from_slice(&(addr as u64).to_le_bytes());
         param.extend_from_slice(&(data.len() as u64).to_le_bytes());
         Self::send_payload(port, &param)?;
-        // 对齐真机：param 之后不单独读 status，send_data(data) 之后才读一次 status2。
+        // Aligned with real hardware: no separate status read after param; status2 is read only after send_data(data).
         Self::send_payload(port, data)?;
         let status2 = Self::status(port)?;
         self.ev_boot_to(status1, Some(status2));
@@ -280,7 +280,7 @@ mod boot_to_tests {
 
     #[test]
     fn boot_to_extension_reports_status1_error() {
-        // 复现实机 "boot to status1 报错 → extension 未启用"
+        // Reproduce the real "boot to status1 error -> extension not enabled"
         let mut dev = VirtualDevice::from_preset("v5-daext-reject").unwrap();
         let mut e = DaEngine::new();
         e.connect(&mut dev).unwrap();
@@ -295,7 +295,7 @@ mod boot_to_tests {
 
     #[test]
     fn boot_to_extension_returns_status2_verbatim() {
-        // status2 由设备原样返回（这里是 SYNC），引擎不把它误判为 accepted 的失败
+        // status2 is returned verbatim by the device (here SYNC); the engine does not misjudge it as an accepted failure
         let (mut e, mut dev) = ready();
         let r = e
             .boot_to_extension(&mut dev, 0x4FFF0000, b"SIM-EXT-NONEMPTY")

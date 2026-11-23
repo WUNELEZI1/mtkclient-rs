@@ -15,16 +15,16 @@ use crate::da::xflash::protocol::{
     CMD_SYNC_SIGNAL, pack3,
 };
 
-/// 判断 `boot_to` 的第一次 status 是否为可继续的良性值。
+/// Determine whether the first `boot_to` status is a benign, continuable value.
 ///
-/// 真机实测（见 `exploit/carbonara/stage.rs`）表明：部分 DA 在 `boot_to` 的第一次
-/// status 会返回非零——最常见的是上一步 DA2 启动后**延迟到达的 SYNC 信号**
-/// (`0x434E5953`)，它代表"DA 已运行"而非"BOOT_TO 被拒绝"。此前这里对所有非零
-/// 一律 `Err`，会把这种良性延迟误判为 extension 加载失败，进而 `daext=false` →
-/// HACC 软件回退 → DA 状态机 desync → 写超时（用户实机反馈的链路）。
+/// Real-device tests (see `exploit/carbonara/stage.rs`) show some DAs return a non-zero
+/// first `boot_to` status — most commonly a **delayed SYNC signal** from the previous
+/// DA2 startup (`0x434E5953`), meaning "DA is running", not "BOOT_TO rejected". Previously all non-zero
+/// returned `Err`, misjudging this benign delay as an extension load failure, then `daext=false` ->
+/// HACC software fallback -> DA state-machine desync -> write timeout (the user's reported failure chain).
 ///
-/// 绝对防御口径：**只放行有明确定义、语义为良性的值**（0 与 SYNC）。其余未知/错误
-/// 状态一律拒绝，不猜、不放过，与原版 mtkclient "第一次 status 非 0 即失败"一致。
+/// Absolute defense: **only allow well-defined, semantically benign values** (0 and SYNC). All other unknown/error
+/// statuses are rejected — no guesses, no exceptions — consistent with upstream mtkclient "non-zero first status = failure".
 pub(crate) fn boot_to_status1_is_benign(status: u32) -> bool {
     status == 0 || status == CMD_SYNC_SIGNAL
 }
@@ -239,7 +239,7 @@ impl<'a> DAXFlash<'a> {
         let st = self.status()?;
         trace!("[BOOT_TO DEBUG] status1=0x{:08X} (after xsend BOOT_TO)", st);
         if !boot_to_status1_is_benign(st) {
-            // 带上地址，对齐原版 "Error on boot to, addr: ..."，便于定位是 extension 还是 DA2 阶段
+            // include the address, matching upstream "Error on boot to, addr: ...", to identify extension vs DA2 stage
             return Err(format!(
                 "boot_to status1 error: 0x{:08X}, addr=0x{:08X}",
                 st, addr

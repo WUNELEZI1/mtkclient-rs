@@ -232,13 +232,13 @@ impl<'a> XmlSession<'a> {
         self.send(&cmd::set_boot_mode(mode, connect_type, mobile_log, adb))
     }
 
-    /// 执行 HeapBait 五阶段利用链（V6/XML DA，需先 [`Self::initialize`]）。
+    /// Run the HeapBait five-stage chain (V6/XML DA, requires [`Self::initialize`] first).
     ///
-    /// 前提：`plan` 由 [`crate::exploit::heapbait::HeapBait::plan`] 从真实 DA1/DA2
-    /// 静态分析得出；本方法只负责把 plan 里的字节通过 XML 会话发给设备。
-    /// 设备侧堆溢出是否成功仍需真机验证（见 `heapbait` 模块文档）。
+    /// Prerequisite: `plan` is derived by [`crate::exploit::heapbait::HeapBait::plan`] from static analysis
+    /// of real DA1/DA2; this method only sends the plan bytes to the device via the XML session.
+    /// Whether the device-side heap overflow succeeds still needs hardware verification (see `heapbait` module docs).
     ///
-    /// 端到端主命令链接线前对 dead_code 显式放行（诚实标注，非遗漏）。
+    /// dead_code explicitly allowed until end-to-end main-command wiring (honest annotation, not an omission).
     #[allow(dead_code)]
     pub fn run_heapbait(
         &mut self,
