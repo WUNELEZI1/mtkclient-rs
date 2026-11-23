@@ -167,9 +167,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("{}", i18n::t("free_tool_notice").red().dimmed());
     println!();
 
+    // Help tokens are searched anywhere in argv, not just argv[1]: global flags
+    // such as `--no_elevate` or `--language` may precede them. A fixed argv[1]
+    // check silently fell through into the device-connect path and hung.
+    let help_pos = argv.iter().position(|a| a == "help");
+    let helpall_pos = argv.iter().position(|a| a == "helpall");
+
     // Phase 4.3: helpall prints the full help plus the extended-options cheat sheet.
-    if argv.get(1).map(|a| a == "helpall").unwrap_or(false) {
+    if helpall_pos.is_some() {
         cmd::print_help_all();
+        return Ok(());
+    }
+
+    // C3: `help <group>` prints layered help for one group; bare `help` still
+    // falls through to the full multilingual help below.
+    if let Some(pos) = help_pos
+        && let Some(group) = argv.get(pos + 1)
+        && !group.starts_with('-')
+    {
+        if let Err(e) = cmd::print_group_help(group) {
+            eprintln!("{}", e);
+            std::process::exit(2);
+        }
         return Ok(());
     }
 
@@ -317,6 +336,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Phase 4.3: serial — enumerate local COM ports (offline, no device handshake).
     if cmd == "serial" {
         return cmd::serial::cmd_serial().map_err(|e| e.to_string().into());
+    }
+
+    // C3: commands — developer-facing command inventory, optionally JSON/grouped.
+    if cmd == "commands" {
+        let a = &app_config.cmd_args;
+        let group = a
+            .iter()
+            .position(|x| x == "--group")
+            .and_then(|p| a.get(p + 1))
+            .map(|s| s.as_str());
+        let json = a.iter().any(|x| x == "--json");
+        return cmd::print_commands(group, json).map_err(|e| e.to_string().into());
     }
 
     // zyb detect needs no device connection; go straight to Preloader serial probing
