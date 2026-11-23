@@ -209,7 +209,7 @@ pub fn run_sim(
         }
         other => {
             return Err(format!(
-                "仿真模式不支持命令 '{}'（支持: printgpt/r/w/e/seccfg/vbmeta/unlock）",
+                "仿真模式不支持命令 '{}'（支持: printgpt/r/w/e/seccfg/vbmeta/unlock/fs_shell）",
                 other
             )
             .into());
@@ -271,25 +271,13 @@ fn load_profile(spec: &str) -> Result<DeviceProfile, Box<dyn std::error::Error>>
             .map_err(|e| format!("读取画像 '{}' 失败: {}", name, e))?;
         return DeviceProfile::from_text(&text).map_err(|e| format!("画像解析失败: {}", e).into());
     }
-    let presets = [
-        "v5-clean",
-        "v5-sla",
-        "v5-daa",
-        "v6",
-        "v6-heapb8",
-        "ufs-ab",
-        "flaky",
-        "flaky-write",
-        "unplug",
-        "no-emmc-info",
-        "ab-unknown-slot",
-        "v5-eol-warning",
-        "v5-eol-urgent",
-    ];
+    // T2: use the single source of truth from DeviceProfile so the hint never
+    // drifts from the presets actually implemented (earlier it omitted the
+    // boot_to fault presets and the seccfg/CVE scenarios).
     Err(format!(
         "未知仿真规格 '{}'（可用预设: {}；或给出 .sim 文件路径）",
         name,
-        presets.join(", ")
+        DeviceProfile::ALL_PRESETS.join(", ")
     )
     .into())
 }
@@ -334,5 +322,15 @@ mod tests {
         assert!(load_profile("mock://flaky-write").is_ok());
         let err = load_profile("mock://no-such").unwrap_err().to_string();
         assert!(err.contains("可用预设"));
+    }
+
+    #[test]
+    fn unknown_hint_lists_every_exported_preset() {
+        // T2: the hint must be generated from DeviceProfile::ALL_PRESETS, so no
+        // preset is silently missing from `--sim` discovery.
+        let err = load_profile("no-such-preset").unwrap_err().to_string();
+        for name in DeviceProfile::ALL_PRESETS {
+            assert!(err.contains(name), "hint omitted preset '{name}': {err}");
+        }
     }
 }
