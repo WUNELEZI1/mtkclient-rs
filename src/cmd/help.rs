@@ -179,3 +179,80 @@ pub fn print_help() {
         "本项目代码为独立 Rust 实现，与上述项目无代码复用关系。".dimmed()
     );
 }
+
+/// 扩展选项速查表（Phase 4.3 helpall）。
+///
+/// 集中列出 `print_help()` 未覆盖的较新/诊断类参数，纯数据表驱动，便于单测完整性。
+pub(crate) const EXTENDED_OPTIONS: &[(&str, &str)] = &[
+    (
+        "--exploit <KIND>",
+        "漏洞方式：kamakiri2|carbonara|heapb8（默认 kamakiri2）",
+    ),
+    (
+        "--trace_capacity <N>",
+        "进程内环形日志容量（默认 20000 条≈5MB）",
+    ),
+    (
+        "--dump_trace <FILE>",
+        "运行结束导出环形日志为 JSONL（配合 replay 命令）",
+    ),
+    (
+        "replay <FILE> [--filter <K>]",
+        "离线分析 JSONL 轨迹：级别统计/序号缺口/错误定位",
+    ),
+    ("serial", "列举本机 COM/串口设备（VID:PID + MTK 标识）"),
+    ("helpall", "打印本扩展选项速查表"),
+    ("--log_file <FILE>", "全部日志 tee 到文件（追加模式）"),
+    ("--usb_log", "USB 通信追踪日志（usb_debug.log）"),
+    (
+        "--sim <SPEC>",
+        "离线仿真：预设名或 .sim 画像或 mock://<SPEC>",
+    ),
+    (
+        "--sim-state <FILE>",
+        "仿真 flash 状态文件（跨进程保留写入/擦除）",
+    ),
+    ("--sim-chaos", "混沌仿真：随机丢包/超时/位翻转（默认关闭）"),
+    (
+        "--sim-chaos-seed <N>",
+        "固定混沌随机种子，复现同一次故障序列",
+    ),
+    (
+        "--max-retries <N>",
+        "瞬时超时有界重试次数（默认 3，仅读方向）",
+    ),
+    (
+        "--da_x_speed <1-3>",
+        "DA 加载速度：1=完整 2=快速 3=极速（默认 3）",
+    ),
+    (
+        "--data-dir <DIR>",
+        "数据目录（含 payload/ 与 bin/，GUI 传入）",
+    ),
+    ("--yes", "危险操作直接放行，跳过交互确认（脚本调用）"),
+];
+
+/// `helpall`：打印基础帮助 + 扩展选项速查表。
+pub fn print_help_all() {
+    print_help();
+    use crate::color::Colorize;
+    println!();
+    println!("{}", "扩展选项速查 (helpall)".bold().cyan());
+    for (flag, desc) in EXTENDED_OPTIONS {
+        println!("  {:<30} {}", flag.cyan(), desc.dimmed());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extended_options_cover_new_flags() {
+        let flags: Vec<&str> = EXTENDED_OPTIONS.iter().map(|(f, _)| *f).collect();
+        assert!(flags.contains(&"--dump_trace <FILE>"));
+        assert!(flags.contains(&"replay <FILE> [--filter <K>]"));
+        assert!(flags.contains(&"serial"));
+        assert!(flags.contains(&"--exploit <KIND>"));
+    }
+}
