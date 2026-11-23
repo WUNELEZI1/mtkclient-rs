@@ -1,20 +1,20 @@
-//! 固定容量环形缓冲（Phase 3 fail_trace 的基础数据结构）。
+//! Fixed-capacity ring buffer (base data structure for Phase 3 fail_trace).
 //!
-//! 设计约束（来自总蓝图 Phase 3）：
-//! - **内存上限固定**：5MB 预算下，缓冲在构造时一次性分配，运行中不再增长；
-//! - **序号连续**：即使被覆盖，序号仍单调递增，便于检测"漏记/回放缺口"；
-//! - **绝不截断静默**：写入失败（容量 0）返回错误，不假装成功。
+//! Design constraints (from the Phase 3 roadmap):
+//! - **Fixed memory ceiling**: under a 5MB budget, allocated once at construction, never grows;
+//! - **Continuous sequence**: even when overwritten, seq keeps increasing (detects missed/replay gaps);
+//! - **Never truncate silently**: a failed write (capacity 0) returns an error, never fakes success.
 
-/// 环形缓冲中的一条带序号记录。
+/// A sequence-numbered record in the ring buffer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sequenced<T> {
     pub seq: u64,
     pub value: T,
 }
 
-/// 固定容量环形缓冲。
+/// Fixed-capacity ring buffer.
 ///
-/// `capacity == 0` 是合法配置（表示"不记录"），此时 `push` 返回错误而不会静默丢弃。
+/// `capacity == 0` is valid (means "no recording"); `push` returns an error instead of silently dropping.
 #[derive(Debug, Clone)]
 pub struct RingBuffer<T> {
     slots: Vec<Option<T>>,
@@ -26,7 +26,7 @@ pub struct RingBuffer<T> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RingError {
-    /// 容量为零，无法写入
+    /// Zero capacity, cannot write
     ZeroCapacity,
 }
 
@@ -38,9 +38,9 @@ impl std::fmt::Display for RingError {
     }
 }
 
-#[allow(dead_code)] // Phase 3 骨架 API：fail_trace/回放命令尚未接线，接口先行
+#[allow(dead_code)] // Phase 3 skeleton API: fail_trace/replay not wired yet, interface first
 impl<T> RingBuffer<T> {
-    /// 创建一个容量为 `capacity` 的环形缓冲（一次性分配）。
+    /// Create a ring buffer of `capacity` (single allocation).
     pub fn new(capacity: usize) -> Self {
         Self {
             slots: (0..capacity).map(|_| None).collect(),
@@ -63,7 +63,7 @@ impl<T> RingBuffer<T> {
         self.len == 0
     }
 
-    /// 写入一条记录，返回其序号。写满后覆盖最旧的一条。
+    /// Push a record, returning its sequence number; overwrites the oldest when full.
     pub fn push(&mut self, value: T) -> Result<u64, RingError> {
         if self.capacity == 0 {
             return Err(RingError::ZeroCapacity);
@@ -78,17 +78,17 @@ impl<T> RingBuffer<T> {
         Ok(seq)
     }
 
-    /// 按写入顺序导出当前保留的记录（最旧 → 最新），每条带原始序号。
+    /// Export retained records in write order (oldest -> newest), each with its original seq.
     pub fn drain_ordered(&self) -> Vec<Sequenced<&T>> {
         if self.len == 0 {
             return Vec::new();
         }
         let start = if self.len == self.capacity {
-            self.write_pos // 写满时最旧的就是 write_pos
+            self.write_pos // when full, the oldest is at write_pos
         } else {
             0
         };
-        // 序号 = next_seq - len + i，覆盖后仍连续
+        // seq = next_seq - len + i, still continuous after overwrite
         let base = self.next_seq - self.len as u64;
         (0..self.len)
             .filter_map(|i| {

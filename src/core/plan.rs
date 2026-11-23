@@ -132,10 +132,10 @@ impl Cost {
     }
 }
 
-/// 路径风险等级（core 层纯数值，避免 core 依赖 exploit 层）。
+/// Path risk level (core-layer plain number, avoids core depending on exploit layer).
 ///
-/// 数值越大风险越高；Planner 在成本接近时优先低风险，落实"默认参数最稳"。
-/// 由 exploit 层的 `ExploitRisk` 映射而来（Low→0 / Medium→1 / High→2）。
+/// Higher value means higher risk; Planner prefers lower risk at similar cost ("safest default").
+/// Mapped from the exploit layer's `ExploitRisk` (Low->0 / Medium->1 / High->2).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RiskLevel(pub u8);
 
@@ -146,7 +146,7 @@ pub struct Plan {
     pub cost: Cost,
     /// All capabilities gained after execution (including direct bits before partial-order expansion)
     pub acquired: CapabilitySet,
-    /// 该路径上所有 exploit 的最高风险（0=低 1=中 2=高）；无 exploit 则为默认 0
+    /// Highest risk among all exploits on the path (0=low 1=med 2=high); 0 if none
     pub risk: RiskLevel,
     /// Why this plan was chosen (human-readable, goes into the decision log)
     pub reason: String,

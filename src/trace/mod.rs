@@ -1,16 +1,16 @@
-//! 可观测性与失败回放（Phase 3 骨架）。
+//! Observability and failure replay (Phase 3 skeleton).
 //!
-//! 依赖方向：`trace` 是纯数据结构层，不引用 `da` / `transport` / `usb`，
-//! 因此可被 Executor 记录、也可被日志/回放读取，不破坏分层。
+//! Dependency direction: `trace` is a pure data layer, referencing no `da` / `transport` / `usb`,
+//! so it can be written by Executor and read by log/replay without breaking layering.
 //!
-//! 当前落地：`ring`（固定容量环形缓冲，完整实现 + 单测）。
-//! 后续 Phase 3.2 在此加入 `fail_trace` / `replay`。
+//! Currently landed: `ring` (fixed-capacity ring buffer, full implementation + tests).
+//! Phase 3.2 adds `fail_trace` / `replay` here.
 
 pub mod log_entry;
 pub mod replay;
 pub mod ring;
 
-#[allow(unused_imports)] // Phase 3.2 replay 与诊断导出使用
+#[allow(unused_imports)] // used by Phase 3.2 replay and diagnostic export
 pub use log_entry::{EntryLevel, EntryParseError, LogEntry};
-#[allow(unused_imports)] // Phase 3 骨架 API，供后续 fail_trace/Replay 与诊断命令使用
+#[allow(unused_imports)] // Phase 3 skeleton API, for later fail_trace/Replay and diagnostic commands
 pub use ring::{RingBuffer, RingError, Sequenced};
