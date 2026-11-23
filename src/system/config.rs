@@ -108,6 +108,9 @@ pub struct AppConfig {
     pub sim_chaos_seed: Option<u64>,
     /// Transient-timeout retry count (`--max-retries`, default 3; read direction only)
     pub max_retries: u32,
+    /// Explicit exploit choice (`--exploit`), parsed once here so dispatch/orchestration
+    /// consume the same normalized value instead of each re-parsing CLI strings.
+    pub exploit: Option<crate::cmd::cli::ExploitKind>,
 }
 
 /// Look up a boolean switch (`--flag`) among the positional arguments.
@@ -167,6 +170,14 @@ impl AppConfig {
             max_retries: arg_value(&cli.args, "--max-retries")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(cli.max_retries),
+            // `--exploit` may be swallowed by the `args` positional too; accept both positions.
+            exploit: {
+                let from_args = arg_value(&cli.args, "--exploit");
+                cli.exploit
+                    .as_deref()
+                    .or(from_args.as_deref())
+                    .and_then(crate::cmd::cli::ExploitKind::from_cli)
+            },
         }
     }
 }

@@ -19,6 +19,7 @@ pub mod cli;
 pub mod detect;
 pub mod dump;
 pub mod genkey;
+pub mod heapb8;
 pub mod proinfo;
 // Removed: fastboot is now a separate binary, fastboot-rs
 pub mod io;

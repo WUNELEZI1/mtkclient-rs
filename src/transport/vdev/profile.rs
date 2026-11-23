@@ -357,6 +357,19 @@ impl DeviceProfile {
                 p.partitions = v6_partitions();
                 p.exploits = vec!["carbonara".into()];
             }
+            // V6 XML + heapb8 scenario (Phase E1): for exercising the heapb8 orchestration
+            // path in simulation. Device-side heap overflow is NOT simulated — only the
+            // XML DA session and extension handshake are available for timing validation.
+            "v6-heapb8" => {
+                p.name = "MT6983 (V6 XML + heapb8)".into();
+                p.hw_code = 0x0A0A;
+                p.da_code = 0x6983;
+                p.v6 = true;
+                p.partitions = v6_partitions();
+                p.exploits = vec!["heapb8".into(), "carbonara".into()];
+                p.daext_accept = true;
+                p.daext_boot_to_status1 = None;
+            }
             // UFS + A/B layout
             "ufs-ab" => {
                 p.name = "MT6877 (UFS, A/B)".into();

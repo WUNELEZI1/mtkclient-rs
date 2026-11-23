@@ -303,6 +303,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    // Phase E1: heapb8 — offline exploit planning from DA1/DA2 files (no device connection).
+    if cmd == "heapb8" {
+        return cmd::heapb8::cmd_heapb8(&app_config.cmd_args, app_config.exploit)
+            .map_err(|e| e.to_string().into());
+    }
+
     // Phase U1: genkey — offline RPMB key generation (no device connection needed).
     if cmd == "genkey" {
         return cmd::genkey::cmd_genkey(&app_config.cmd_args).map_err(|e| e.to_string().into());
