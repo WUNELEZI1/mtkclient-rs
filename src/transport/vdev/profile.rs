@@ -282,6 +282,30 @@ impl DeviceProfile {
         Ok(p)
     }
 
+    /// All built-in preset names (single source of truth for CLI hints and
+    /// routing tests). Keep in sync with the `match` in [`Self::preset`].
+    pub const ALL_PRESETS: &'static [&'static str] = &[
+        "v5-clean",
+        "v5-seccfg-v3",
+        "v5-sla",
+        "carbonara-hardened",
+        "cve-20069-vulnerable",
+        "cve-20069-patched",
+        "v5-daa",
+        "v6",
+        "v6-heapb8",
+        "ufs-ab",
+        "flaky",
+        "unplug",
+        "flaky-write",
+        "ab-unknown-slot",
+        "no-emmc-info",
+        "v5-eol-warning",
+        "v5-daext-reject",
+        "v5-daext-noack",
+        "v5-eol-urgent",
+    ];
+
     /// Built-in presets (`--port mock://<preset-name>`).
     pub fn preset(name: &str) -> Option<Self> {
         let mut p = DeviceProfile {
