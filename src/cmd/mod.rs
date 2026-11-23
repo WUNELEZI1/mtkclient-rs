@@ -30,9 +30,9 @@ pub mod preloader_boot_mode;
 pub mod rpmb;
 pub mod script;
 pub mod serial;
+pub mod sim;
 /// Command name/alias/group registry (single source of truth for CLI metadata).
 pub mod spec;
-pub mod sim;
 pub mod xml;
 
 // Heavy entry functions live in submodules to keep this file under 500 lines

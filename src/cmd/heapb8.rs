@@ -1,14 +1,14 @@
 //! `heapb8 <da1> <da2> [--addr 0x...] [--uart 0x...] [--hw-code 0x...]`：
-//! 离线构建 heapb8 利用计划并打印决策摘要（Phase E1）。
+//! Build a heapb8 exploit plan offline and print the decision summary (Phase E1).
 //!
-//! 无需连接设备：读取本地 DA1/DA2 文件 → orchestrate → 摘要 / 结构化错误。
-//! 真机执行（`XmlSession::run_heapbait`）需另行在有设备的环境触发；本命令只做规划与诊断。
-//! 成功路径依赖真实 DA2 二进制（分析器需字符串 xref / 寄存器值），合成 DA2 会被正确拒绝。
+//! No device needed: read local DA1/DA2 files -> orchestrate -> summary / structured error.
+//! Hardware execution (`XmlSession::run_heapbait`) must be triggered in a device environment; this command only plans and diagnoses.
+//! The success path needs a real DA2 binary (analyzer requires string xref / register values); synthetic DA2 is correctly rejected.
 
 use crate::cmd::cli::ExploitKind;
 use crate::exploit::heapbait::orchestrate::{OrchestrateError, orchestrate};
 
-/// 解析 `--flag value` / `--flag=value`（纯函数，可单测）。
+/// Parse `--flag value` / `--flag=value` (pure function, unit-testable).
 fn arg_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
     let eq = format!("{}=", flag);
     let mut it = args.iter();
@@ -23,7 +23,7 @@ fn arg_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
     None
 }
 
-/// 解析十六进制或十进制 u32（纯函数，可单测）。
+/// Parse hex or decimal u32 (pure function, unit-testable).
 fn parse_u32(s: &str) -> Option<u32> {
     let t = s.trim();
     if let Some(h) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
@@ -33,7 +33,7 @@ fn parse_u32(s: &str) -> Option<u32> {
     }
 }
 
-/// 命令入口。
+/// Command entry.
 pub fn cmd_heapb8(args: &[String], exploit_hint: Option<ExploitKind>) -> Result<(), String> {
     let da1_path = args.first().ok_or(
         "用法: heapb8 <da1文件> <da2文件> [--addr 0x...] [--uart 0x...] [--hw-code 0x...]",
@@ -43,7 +43,7 @@ pub fn cmd_heapb8(args: &[String], exploit_hint: Option<ExploitKind>) -> Result<
     let da1 = std::fs::read(da1_path).map_err(|e| format!("读取 DA1 {} 失败: {}", da1_path, e))?;
     let da2 = std::fs::read(da2_path).map_err(|e| format!("读取 DA2 {} 失败: {}", da2_path, e))?;
 
-    // 默认 DA2 加载地址 0x40000000（MT6768 常见）；可由 --addr 覆盖。
+    // Default DA2 load address 0x40000000 (common on MT6768); overridable via --addr.
     let da2_addr = arg_value(args, "--addr")
         .and_then(parse_u32)
         .unwrap_or(0x4000_0000);

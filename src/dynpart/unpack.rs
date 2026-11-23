@@ -1,16 +1,16 @@
-//! `lunpack` — 从 super / metadata 镜像解出各动态分区（Phase 2.3 实现）。
+//! `lunpack` — extract dynamic partitions from a super/metadata image (implemented in Phase 2.3).
 //!
-//! 接口已定稿，实现保持 stub。设计契约（供 Phase 2.3 落地时遵循）：
-//! 1. 先用 `crate::partition::lp::SuperMetadata::parse()` 解析元数据；
-//! 2. 对每个分区的每个 extent，调用 `super::validate_extent_bounds()` 校验边界；
-//! 3. 按 extent 顺序拼接字节；任一校验失败即整体报错，绝不产出半个镜像。
+//! Interface finalized, implementation stays a stub. Design contract (for Phase 2.3):
+//! 1. First parse metadata with `crate::partition::lp::SuperMetadata::parse()`;
+//! 2. For each extent of each partition, check bounds with `super::validate_extent_bounds()`;
+//! 3. Stitch bytes in extent order; any check failure aborts the whole op, never a half image.
 
 use super::DynPartError;
 
-/// 从 `super` 镜像解出名为 `partition` 的动态分区连续字节。
+/// Extract contiguous bytes of the dynamic partition named `partition` from a `super` image.
 ///
-/// Phase 2.3 实现；当前返回 `NotImplemented`，不伪造任何数据。
+/// Implemented in Phase 2.3; currently returns `NotImplemented`, fabricating no data.
 pub fn unpack(image: &[u8], partition_offset: u64) -> Result<Vec<u8>, DynPartError> {
-    let _ = (image, partition_offset); // 明确标注：参数尚未消费
+    let _ = (image, partition_offset); // explicit note: parameters not yet consumed
     Err(DynPartError::NotImplemented("lunpack 动态分区解包"))
 }

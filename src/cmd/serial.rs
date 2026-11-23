@@ -1,9 +1,9 @@
-//! `serial`：列举本机串口/COM 设备（离线命令，无需连接手机）。
+//! `serial`: enumerate local serial/COM ports (offline command, no phone connection).
 //!
-//! 用途：排查"设备没进 BROM/Preloader 模式"、"COM 口被占用"、"幽灵口"等问题。
-//! 数据映射与格式化是纯函数，可单测；真正的 serialport 枚举只在 `list_ports()` 触达系统。
+//! Useful for diagnosing "device not in BROM/Preloader mode", "COM port in use", "ghost ports", etc.
+//! Data mapping and formatting are pure functions (unit-testable); real serialport enumeration touches the system only in `list_ports()`.
 
-/// 串口类型（与 serialport 的枚举对齐，但独立定义以便单测）。
+/// Serial port type (aligned with the serialport enum, defined independently for unit tests).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PortKind {
     Usb,
@@ -23,7 +23,7 @@ impl PortKind {
     }
 }
 
-/// 一个串口的可展示信息。
+/// Displayable information for one serial port.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PortInfo {
     pub name: String,
@@ -34,18 +34,18 @@ pub struct PortInfo {
 }
 
 impl PortInfo {
-    /// 是否为 MTK BROM/Preloader 设备（VID=0x0E8D）。
+    /// Whether it is an MTK BROM/Preloader device (VID=0x0E8D).
     pub fn is_mtk(&self) -> bool {
         self.vid == Some(0x0E8D)
     }
 
-    /// 是否为 MTK Preloader VCOM（VID=0x0E8D, PID=0x2000）。
+    /// Whether it is an MTK Preloader VCOM (VID=0x0E8D, PID=0x2000).
     pub fn is_mtk_preloader(&self) -> bool {
         self.vid == Some(0x0E8D) && self.pid == Some(0x2000)
     }
 }
 
-/// 从 serialport 的枚举结果映射到可测试结构（纯函数）。
+/// Map from serialport enumeration results to a testable structure (pure function).
 pub fn map_serialport_ports(ports: &[serialport::SerialPortInfo]) -> Vec<PortInfo> {
     ports
         .iter()
@@ -82,13 +82,13 @@ pub fn map_serialport_ports(ports: &[serialport::SerialPortInfo]) -> Vec<PortInf
         .collect()
 }
 
-/// 真正枚举系统串口。
+/// Actually enumerate system serial ports.
 pub fn list_ports() -> Result<Vec<PortInfo>, String> {
     let ports = serialport::available_ports().map_err(|e| format!("枚举串口失败: {}", e))?;
     Ok(map_serialport_ports(&ports))
 }
 
-/// 格式化为表格文本（纯函数，单测可验证）。
+/// Format as table text (pure function, unit-testable).
 pub fn format_port_table(ports: &[PortInfo]) -> String {
     let mut out = String::new();
     if ports.is_empty() {
@@ -123,7 +123,7 @@ pub fn format_port_table(ports: &[PortInfo]) -> String {
     out
 }
 
-/// 命令入口。
+/// Command entry.
 pub fn cmd_serial() -> Result<(), Box<dyn std::error::Error>> {
     let ports = list_ports()?;
     print!("{}", format_port_table(&ports));
