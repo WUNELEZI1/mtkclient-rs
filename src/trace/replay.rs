@@ -1,17 +1,17 @@
-//! `--replay`：离线回放/分析 JSONL 轨迹（Phase 3.2）。
+//! `--replay`: offline replay/analysis of JSONL traces (Phase 3.2).
 //!
-//! 输入：`--dump-trace` 导出的 JSONL（每行一条 `LogEntry`），或手工构造的轨迹。
-//! 能力（全部纯函数、零设备依赖）：
-//! - 严格解析：任何非法行即结构化报错，不静默跳过（绝对防御）；
-//! - 序号缺口检测：覆盖后仍应连续，检测"漏记/拼接错误"；
-//! - 级别统计 + 错误事件提取：失败现场定位；
-//! - 关键字/阶段过滤：按 target 或消息子串筛选。
+//! Input: JSONL exported by `--dump-trace` (one `LogEntry` per line), or a hand-built trace.
+//! Capabilities (all pure functions, zero device dependency):
+//! - Strict parsing: any invalid line is a structured error, never silently skipped (absolute defense);
+//! - Sequence-gap detection: seq should stay continuous, detects missed/spliced records;
+//! - Level statistics + error-event extraction: locate failure scenes;
+//! - Keyword/stage filter: select by target or message substring.
 //!
-//! 不重放设备动作（那是仿真器的职责），只回放"日志现场"用于诊断。
+//! Does not replay device actions (that is the simulator's job), only replays the "log scene" for diagnosis.
 
 use crate::trace::log_entry::{EntryLevel, EntryParseError, LogEntry};
 
-/// 单行解析失败的位置信息。
+/// Location info for a single-line parse failure.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReplayLineError {
     pub line_no: usize,
@@ -24,7 +24,7 @@ impl std::fmt::Display for ReplayLineError {
     }
 }
 
-/// 序号缺口：期望 seq 与实际 seq 不符。
+/// Sequence gap: expected seq differs from actual seq.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SeqGap {
     pub after_seq: u64,
@@ -32,7 +32,7 @@ pub struct SeqGap {
     pub actual: u64,
 }
 
-/// 回放分析结果。
+/// Replay analysis result.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ReplayReport {
     pub total: usize,
@@ -41,15 +41,15 @@ pub struct ReplayReport {
     pub infos: usize,
     pub debugs: usize,
     pub traces: usize,
-    /// 序号缺口（空表示连续）。
+    /// Sequence gaps (empty means continuous).
     pub gaps: Vec<SeqGap>,
-    /// 所有 ERROR 事件（按轨迹顺序）。
+    /// All ERROR events (in trace order).
     pub error_events: Vec<LogEntry>,
-    /// 所有 WARN 事件。
+    /// All WARN events.
     pub warn_events: Vec<LogEntry>,
 }
 
-/// 严格解析整个 JSONL 文本。空白行跳过；任何非空非法行返回带行号的错误。
+/// Strictly parse the whole JSONL text. Blank lines skipped; any non-blank invalid line returns an error with line number.
 pub fn parse_jsonl(text: &str) -> Result<Vec<LogEntry>, ReplayLineError> {
     let mut out = Vec::new();
     for (idx, raw) in text.lines().enumerate() {
@@ -66,7 +66,7 @@ pub fn parse_jsonl(text: &str) -> Result<Vec<LogEntry>, ReplayLineError> {
     Ok(out)
 }
 
-/// 基于已解析条目生成分析报告（序号缺口 + 级别统计 + 错误事件）。
+/// Build an analysis report from parsed entries (seq gaps + level stats + error events).
 pub fn analyze(entries: &[LogEntry]) -> ReplayReport {
     let mut report = ReplayReport {
         total: entries.len(),
@@ -103,12 +103,12 @@ pub fn analyze(entries: &[LogEntry]) -> ReplayReport {
     report
 }
 
-/// 一步到位：解析 + 分析。
+/// One step: parse + analyze.
 pub fn replay(text: &str) -> Result<ReplayReport, ReplayLineError> {
     Ok(analyze(&parse_jsonl(text)?))
 }
 
-/// 按 target 或消息子串过滤（任一命中即保留），大小写敏感。
+/// Filter by target or message substring (keep on any hit), case-sensitive.
 pub fn filter<'a>(entries: &'a [LogEntry], needle: &str) -> Vec<&'a LogEntry> {
     entries
         .iter()
@@ -116,7 +116,7 @@ pub fn filter<'a>(entries: &'a [LogEntry], needle: &str) -> Vec<&'a LogEntry> {
         .collect()
 }
 
-/// 生成人类可读摘要（用于 CLI 输出，不带颜色，便于脚本解析）。
+/// Generate a human-readable summary (for CLI output, no color, easy to script-parse).
 pub fn format_report(report: &ReplayReport) -> String {
     let mut out = String::new();
     out.push_str(&format!("轨迹回放分析：共 {} 条事件\n", report.total));

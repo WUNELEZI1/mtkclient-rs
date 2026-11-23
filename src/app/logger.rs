@@ -87,8 +87,8 @@ impl log::Log for TerminalLogger {
         };
         let timestamp = get_local_timestamp();
 
-        // Phase 3.1: 写入进程级环形日志（失败诊断/回放用）。
-        // 仅在这里记一次：TeeLogger::log 会调用 terminal.log，故不会重复记录。
+        // Phase 3.1: write to the process-wide ring log (for failure diagnosis/replay).
+        // Record only here: TeeLogger::log calls terminal.log, so no duplicate recording.
         let entry_level = match record.level() {
             log::Level::Error => crate::trace::EntryLevel::Error,
             log::Level::Warn => crate::trace::EntryLevel::Warn,
