@@ -303,6 +303,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    // Phase U1: genkey — offline RPMB key generation (no device connection needed).
+    if cmd == "genkey" {
+        return cmd::genkey::cmd_genkey(&app_config.cmd_args).map_err(|e| e.to_string().into());
+    }
+
     // Phase 4.3: serial — enumerate local COM ports (offline, no device handshake).
     if cmd == "serial" {
         return cmd::serial::cmd_serial().map_err(|e| e.to_string().into());
