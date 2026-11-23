@@ -339,6 +339,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return cmd_avb_offline(&app_config.cmd_args);
     }
 
+    // Phase 3.2: replay <file.jsonl> — 离线分析 --dump-trace 导出的轨迹（无需设备）。
+    if cmd == "replay" {
+        let path = app_config
+            .cmd_args
+            .first()
+            .ok_or_else(|| "用法: replay <轨迹文件.jsonl>".to_string())?;
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| format!("读取轨迹文件 {} 失败: {}", path, e))?;
+        let report =
+            crate::trace::replay::replay(&text).map_err(|e| format!("轨迹解析失败: {}", e))?;
+        print!("{}", crate::trace::replay::format_report(&report));
+        // 可选关键字过滤：replay <file> --filter <needle>
+        if let Some(pos) = app_config.cmd_args.iter().position(|a| a == "--filter")
+            && let Some(needle) = app_config.cmd_args.get(pos + 1)
+        {
+            let entries = crate::trace::replay::parse_jsonl(&text)
+                .map_err(|e| format!("轨迹解析失败: {}", e))?;
+            let matched = crate::trace::replay::filter(&entries, needle);
+            println!("\n过滤 '{}' 命中 {} 条：", needle, matched.len());
+            for e in matched.iter().take(50) {
+                println!(
+                    "  [{}] [{}] {}: {}",
+                    e.seq, e.timestamp, e.target, e.message
+                );
+            }
+        }
+        return Ok(());
+    }
+
     // Offline simulation (--sim / --port mock://...): no USB, goes through Executor → Orchestrator
     if let Some(spec) = cli.sim.clone() {
         if let Err(e) = cmd::sim::run_sim(&app_config, &spec, cli.log_level) {
