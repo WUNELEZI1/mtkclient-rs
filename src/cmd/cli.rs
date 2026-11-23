@@ -208,6 +208,11 @@ pub struct Cli {
     fs_shell                    交互式浏览 super 分区文件系统\n\
     multi \"<cmd1>;<cmd2>...\"   一次 DA 会话执行多个命令\n\
     plan <op>                   离线查看规划（≥2 条路径 + 选择理由，不连接设备）
+    heapb8 <da1> <da2>          离线构建 heapb8 利用计划（--addr/--uart/--hw-code）
+    replay <file.jsonl>         离线分析 --dump-trace 导出的 JSONL 轨迹
+    serial                      列举本机 COM/串口设备
+    genkey [N] [--seed N]       离线生成 RPMB 密钥（上游 generatekeys）
+    helpall                     打印全部命令 + 扩展选项速查表
     run <script.json>           从 JSON 脚本文件批量执行命令"
     )]
     pub command: Option<String>,
@@ -229,7 +234,7 @@ pub struct Cli {
         long = "sim",
         visible_alias = "port",
         value_name = "SPEC",
-        help = "离线仿真：内置预设名（v5-clean/v5-sla/v5-daa/v6/ufs-ab/flaky/unplug/no-emmc-info/v5-eol-warning/v5-eol-urgent）或 .sim 画像文件\
+        help = "离线仿真：内置预设名（v5-clean/v5-sla/v5-daa/v6/v6-heapb8/ufs-ab/flaky/unplug/no-emmc-info/v5-eol-warning/v5-eol-urgent）或 .sim 画像文件\
                 ；也接受 --port mock://<SPEC> 写法"
     )]
     pub sim: Option<String>,
