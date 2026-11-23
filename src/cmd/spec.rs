@@ -434,6 +434,13 @@ pub fn canonicalize(token: &str) -> Option<&'static str> {
     lookup(token).map(|spec| spec.name)
 }
 
+/// Borrow-friendly wrapper: maps a known alias to its canonical token while
+/// preserving the caller's lifetime, and returns unknown tokens unchanged.
+/// This lets command-entry code normalize in place without allocating.
+pub fn canonicalize_ref(token: &str) -> &str {
+    canonicalize(token).unwrap_or(token)
+}
+
 /// Whether the token names a known top-level command or alias.
 pub fn is_known(token: &str) -> bool {
     lookup(token).is_some()
@@ -559,5 +566,14 @@ mod tests {
         assert!(suggest("red").contains(&"r"));
         assert!(suggest("genkeys").contains(&"genkey"));
         assert!(suggest("zzzzzzzz").is_empty());
+    }
+
+    #[test]
+    fn canonicalize_ref_preserves_lifetime_and_unknowns() {
+        let owned = String::from("WRITE");
+        let resolved = canonicalize_ref(&owned);
+        assert_eq!(resolved, "w");
+        let unknown = String::from("totally-unknown");
+        assert_eq!(canonicalize_ref(&unknown), "totally-unknown");
     }
 }
