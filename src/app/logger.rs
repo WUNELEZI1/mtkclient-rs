@@ -86,6 +86,23 @@ impl log::Log for TerminalLogger {
             log::Level::Trace => "TRACE",
         };
         let timestamp = get_local_timestamp();
+
+        // Phase 3.1: 写入进程级环形日志（失败诊断/回放用）。
+        // 仅在这里记一次：TeeLogger::log 会调用 terminal.log，故不会重复记录。
+        let entry_level = match record.level() {
+            log::Level::Error => crate::trace::EntryLevel::Error,
+            log::Level::Warn => crate::trace::EntryLevel::Warn,
+            log::Level::Info => crate::trace::EntryLevel::Info,
+            log::Level::Debug => crate::trace::EntryLevel::Debug,
+            log::Level::Trace => crate::trace::EntryLevel::Trace,
+        };
+        crate::app::log_ring::record(
+            timestamp.clone(),
+            entry_level,
+            record.target().to_string(),
+            record.args().to_string(),
+        );
+
         let _ = writeln!(
             std::io::stderr(),
             "[{}] [{}] {}",
