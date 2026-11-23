@@ -7,6 +7,7 @@
 //! 后续 Phase 3.2 在此加入 `fail_trace` / `replay`。
 
 pub mod log_entry;
+pub mod replay;
 pub mod ring;
 
 #[allow(unused_imports)] // Phase 3.2 replay 与诊断导出使用
