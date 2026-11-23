@@ -41,6 +41,10 @@ pub fn dispatch_cmd(
     log_level: u8,
     app_config: &AppConfig,
 ) -> Result<(), crate::error::AppError> {
+    // C2: normalize aliases here too. `multi` and `run` pass subcommands straight
+    // to this function without going through AppConfig::from_cli, so this is the
+    // single choke point that covers every dispatch path. Idempotent for canonical names.
+    let cmd = crate::cmd::spec::canonicalize_ref(cmd);
     match cmd {
         "printgpt" => dispatch_printgpt(da, log_level, app_config)?,
         "r" | "rl" => dispatch_read(da, cmd, args, log_level, app_config)?,

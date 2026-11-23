@@ -57,3 +57,18 @@ fn simulated_printgpt_uses_fixture_profile() {
     assert!(s.contains("GPT 已解析"), "missing GPT summary: {s}");
     assert!(s.contains("boot"), "fixture partition missing: {s}");
 }
+
+#[test]
+fn long_alias_resolves_to_canonical_command() {
+    // C2: a novice-friendly long alias must reach the same executor as the
+    // canonical short token. `partitions` -> `printgpt` through AppConfig.
+    let profile = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/integration-clean.sim"
+    );
+    let out = run(&["--no_elevate", "--sim", profile, "partitions"]);
+    assert!(out.status.success(), "alias run failed: {}", text(&out));
+    let s = text(&out);
+    assert!(s.contains("GPT 已解析"), "alias did not reach printgpt: {s}");
+    assert!(!s.contains("未知命令"), "alias was rejected as unknown: {s}");
+}

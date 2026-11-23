@@ -151,7 +151,13 @@ impl AppConfig {
             da_x_speed: cli.da_x_speed,
             skip_partitions: cli.skip_partitions.clone(),
             verify: cli.verify,
-            command: cli.command.clone(),
+            // C2: normalize the top-level command alias to its canonical dispatcher token.
+            // Unknown tokens are preserved verbatim so the existing validator reports a
+            // precise "unknown command" error instead of silently turning it into help.
+            command: cli
+                .command
+                .as_deref()
+                .map(|c| crate::cmd::spec::canonicalize_ref(c).to_string()),
             cmd_args: cli.args.clone(),
             // `args` is an `allow_hyphen_values` positional argument, so a `--yes` written
             // after the command is swallowed by it; accept both positions here.
