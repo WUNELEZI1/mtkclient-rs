@@ -9,6 +9,16 @@ use log::{error, info};
 use crate::da::DAXFlash;
 use crate::system::config::AppConfig;
 
+/// Tokens accepted by `dispatch_cmd`, kept as data so routing tests can verify
+/// the dispatcher, validator and offline entry points together cover the spec
+/// registry (no "zombie" commands that are registered but unreachable).
+#[cfg(test)]
+pub(crate) const DISPATCHED_TOKENS: &[&str] = &[
+    "printgpt", "r", "rl", "w", "wl", "e", "unlock", "zyb", "xml", "frp", "rpmb",
+    "genkey", "dumppreloader", "dumpbrom", "chain", "reboot", "slot", "adb", "peek",
+    "poke", "fs_shell",
+];
+
 /// Unified command dispatch function (the single source of all command match logic)
 ///
 /// Called by `execute_single_command`, `multi::cmd_multi` and `script::dispatch_command`
