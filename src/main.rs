@@ -167,6 +167,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("{}", i18n::t("free_tool_notice").red().dimmed());
     println!();
 
+    // Phase 4.3: helpall prints the full help plus the extended-options cheat sheet.
+    if argv.get(1).map(|a| a == "helpall").unwrap_or(false) {
+        cmd::print_help_all();
+        return Ok(());
+    }
+
     let is_help = argv.iter().skip(1).any(|a| a == "-h" || a == "--help")
         || argv.get(1).map(|a| a == "help").unwrap_or(false);
     if is_help {
@@ -295,6 +301,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 eprintln!("{}", ops::self_heal::format_resume_hint(h).dimmed());
             }
         }
+    }
+
+    // Phase 4.3: serial — enumerate local COM ports (offline, no device handshake).
+    if cmd == "serial" {
+        return cmd::serial::cmd_serial().map_err(|e| e.to_string().into());
     }
 
     // zyb detect needs no device connection; go straight to Preloader serial probing
