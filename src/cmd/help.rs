@@ -180,9 +180,9 @@ pub fn print_help() {
     );
 }
 
-/// 扩展选项速查表（Phase 4.3 helpall）。
+/// Extended options cheat sheet (Phase 4.3 helpall).
 ///
-/// 集中列出 `print_help()` 未覆盖的较新/诊断类参数，纯数据表驱动，便于单测完整性。
+/// Lists newer/diagnostic flags not covered by `print_help()`; pure data table, easy to test for completeness.
 pub(crate) const EXTENDED_OPTIONS: &[(&str, &str)] = &[
     (
         "--exploit <KIND>",
@@ -232,7 +232,7 @@ pub(crate) const EXTENDED_OPTIONS: &[(&str, &str)] = &[
     ("--yes", "危险操作直接放行，跳过交互确认（脚本调用）"),
 ];
 
-/// `helpall`：打印基础帮助 + 扩展选项速查表。
+/// `helpall`: print basic help + extended-options cheat sheet.
 pub fn print_help_all() {
     print_help();
     use crate::color::Colorize;
@@ -249,19 +249,17 @@ pub fn print_help_all() {
 pub fn cmd_commands(group_token: Option<&str>, json: bool) -> Result<(), String> {
     use crate::cmd::spec::{self, CommandGroup};
     let group = match group_token {
-        Some(t) => Some(
-            CommandGroup::parse(t).ok_or_else(|| {
-                format!(
-                    "unknown group '{}' (valid: {})",
-                    t,
-                    CommandGroup::ALL
-                        .iter()
-                        .map(|g| g.token())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                )
-            })?,
-        ),
+        Some(t) => Some(CommandGroup::parse(t).ok_or_else(|| {
+            format!(
+                "unknown group '{}' (valid: {})",
+                t,
+                CommandGroup::ALL
+                    .iter()
+                    .map(|g| g.token())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })?),
         None => None,
     };
     if json {

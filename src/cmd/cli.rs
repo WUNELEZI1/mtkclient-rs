@@ -1,23 +1,23 @@
 use clap::Parser;
 
-/// 用户选择的 BROM/DA 漏洞利用方式（`--exploit`）。
+/// User-selected BROM/DA exploit (`--exploit`).
 ///
-/// CLI 已解析该参数（`Cli::exploit`）；`ExploitKind` 供后续 dispatch 决策消费，
-/// 在此之前作为已单测的公共解析 API 保留，故对 dead_code 显式放行（诚实标注）。
+/// The CLI parses this (`Cli::exploit`); `ExploitKind` is consumed by later dispatch decisions,
+/// until then it stays a well-tested public parse API, so dead_code is explicitly allowed (honest annotation).
 #[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExploitKind {
-    /// BROM 阶段默认漏洞（kamakiri2）。
+    /// Default BROM-stage exploit (kamakiri2).
     Kamakiri2,
-    /// DA2 hash 欺骗（Carbonara）。
+    /// DA2 hash spoofing (Carbonara).
     Carbonara,
-    /// V6/XML DA 堆溢出（heapbait / heapb8）。
+    /// V6/XML DA heap overflow (heapbait / heapb8).
     HeapB8,
 }
 
 #[allow(dead_code)]
 impl ExploitKind {
-    /// 归一化解析：仅保留 ASCII 字母数字并转小写，与常见别名兼容。
+    /// Normalized parse: keep ASCII alphanumerics, lowercase, compatible with common aliases.
     pub fn from_cli(s: &str) -> Option<Self> {
         let key: String = s
             .chars()

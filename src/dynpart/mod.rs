@@ -1,16 +1,16 @@
-//! Android 动态分区解包/打包（Phase 2 骨架）。
+//! Android dynamic partition unpack/pack (Phase 2 skeleton).
 //!
-//! 依赖方向：`dynpart` 只依赖 `partition::lp`（元数据解析），不碰 DA / USB / Session，
-//! 因此既可做离线 CLI（`lunpack` / `lpack`），也可被 Executor 调用。
+//! Dependency direction: `dynpart` depends only on `partition::lp` (metadata parsing), not DA / USB / Session,
+//! so it works as an offline CLI (`lunpack` / `lpack`) and can be called by Executor.
 //!
-//! 落地状态：
-//! - `validate_extent_bounds()` —— **完整实现**（绝对防御的边界校验原语）；
-//! - `unpack()` —— stub，Phase 2.3 实现（把 extent 拼成连续镜像）；
-//! - `pack()`  —— stub，Phase 2.3 实现（镜像切回 extent + 重建元数据）。
+//! Landing status:
+//! - `validate_extent_bounds()` — **fully implemented** (absolute-defense bounds-check primitive);
+//! - `unpack()` — stub, implemented in Phase 2.3 (stitch extents into a contiguous image);
+//! - `pack()`  — stub, implemented in Phase 2.3 (split image into extents + rebuild metadata).
 //!
-//! stub 一律返回 [`DynPartError::NotImplemented`]，绝不返回伪造的成功数据。
+//! Stubs always return [`DynPartError::NotImplemented`], never fabricated success data.
 
-// Phase 2 骨架：命令层（cmd/dynpart.rs）在 Phase 2.3 才接线，接口与防御原语先行。
+// Phase 2 skeleton: the command layer (cmd/dynpart.rs) is wired in Phase 2.3; interfaces and defense primitives come first.
 #![allow(dead_code)]
 
 pub mod pack;
@@ -18,9 +18,9 @@ pub mod unpack;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DynPartError {
-    /// 该能力尚未在本 Phase 实现（Phase 2.3）
+    /// This capability is not implemented in this Phase (Phase 2.3)
     NotImplemented(&'static str),
-    /// extent 越界 / 长度非法（绝对防御：中止，不截断）
+    /// Extent out of bounds / invalid length (absolute defense: abort, no truncation)
     InvalidExtent {
         partition: String,
         offset: u64,
@@ -47,10 +47,10 @@ impl std::fmt::Display for DynPartError {
     }
 }
 
-/// 绝对防御原语：校验一个 extent 的 [offset, offset+length) 是否完全落在镜像内。
+/// Absolute-defense primitive: check that an extent [offset, offset+length) lies fully within the image.
 ///
-/// 使用 checked_add 防止 u64 溢出绕过校验；任何越界返回 Err，调用方必须中止，
-/// 严禁静默截断长度。
+/// Uses checked_add to prevent u64 overflow from bypassing the check; any out-of-range returns Err and the caller must abort,
+/// never silently truncate the length.
 pub fn validate_extent_bounds(
     partition: &str,
     offset: u64,

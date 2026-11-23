@@ -12,5 +12,6 @@ pub mod ring;
 
 #[allow(unused_imports)] // used by Phase 3.2 replay and diagnostic export
 pub use log_entry::{EntryLevel, EntryParseError, LogEntry};
-#[allow(unused_imports)] // Phase 3 skeleton API, for later fail_trace/Replay and diagnostic commands
+#[allow(unused_imports)]
+// Phase 3 skeleton API, for later fail_trace/Replay and diagnostic commands
 pub use ring::{RingBuffer, RingError, Sequenced};

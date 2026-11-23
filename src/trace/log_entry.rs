@@ -3,7 +3,7 @@
 //! Design constraints:
 //! - **Zero external deps**: no serde; strict JSON string escaping is hand-written;
 //! - **Replayable**: each has a monotonic `seq`; `to_json_line()` emits line-parsable JSONL,
-//! `from_json_line()` parses back (consumed directly by Phase 3.2 `--replay`);
+//!   `from_json_line()` parses back (consumed directly by Phase 3.2 `--replay`);
 //! - **Absolute defense**: invalid JSON always returns an error, no guesses, no silent field drops.
 
 use std::fmt;
