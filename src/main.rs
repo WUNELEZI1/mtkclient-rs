@@ -83,8 +83,8 @@ mod util;
 use connection::ConnectionManager;
 use usb::UsbContext;
 
-/// Phase 3.1：RAII 守卫，在 main 正常退出（含 `?` 错误传播）时把进程内环形日志导出为 JSONL。
-/// `std::process::exit` 路径不会触发 Drop，属预期（那类分支通常是主动失败退出）。
+/// Phase 3.1: RAII guard that exports the in-process ring log to JSONL on normal main exit (including `?` propagation).
+/// The `std::process::exit` path skips Drop, which is expected (those branches are deliberate failure exits).
 struct TraceDumpGuard {
     path: Option<std::path::PathBuf>,
 }
@@ -257,7 +257,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app_config.log_level
     };
 
-    // Phase 3.1: 初始化进程级环形日志（首次生效，容量固定）。默认约 5MB。
+    // Phase 3.1: initialize the process-wide ring log (first call wins, fixed capacity). Default ~5MB.
     crate::app::log_ring::init(
         cli.trace_capacity
             .unwrap_or(crate::app::log_ring::DEFAULT_RING_CAPACITY),
@@ -297,7 +297,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The global max level takes the maximum of the per-module filter directives (nusb=Warn may exceed the default)
     log::set_max_level(std::cmp::max(log_level, log::LevelFilter::Warn));
 
-    // Phase 3.1: 持有到函数结束（含 `?` 错误传播），正常退出时导出环形日志。
+    // Phase 3.1: held until function end (including `?` propagation); exports ring log on normal exit.
     let _trace_dump_guard = TraceDumpGuard {
         path: cli.dump_trace.as_ref().map(std::path::PathBuf::from),
     };
@@ -392,7 +392,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return cmd_avb_offline(&app_config.cmd_args);
     }
 
-    // Phase 3.2: replay <file.jsonl> — 离线分析 --dump-trace 导出的轨迹（无需设备）。
+    // Phase 3.2: replay <file.jsonl> — offline analysis of traces exported by --dump-trace (no device).
     if cmd == "replay" {
         let path = app_config
             .cmd_args
@@ -403,7 +403,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let report =
             crate::trace::replay::replay(&text).map_err(|e| format!("轨迹解析失败: {}", e))?;
         print!("{}", crate::trace::replay::format_report(&report));
-        // 可选关键字过滤：replay <file> --filter <needle>
+        // Optional keyword filter: replay <file> --filter <needle>
         if let Some(pos) = app_config.cmd_args.iter().position(|a| a == "--filter")
             && let Some(needle) = app_config.cmd_args.get(pos + 1)
         {

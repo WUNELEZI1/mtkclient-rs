@@ -148,9 +148,7 @@ impl CommandSpec {
         if self.name.eq_ignore_ascii_case(token) {
             return true;
         }
-        self.aliases
-            .iter()
-            .any(|a| a.eq_ignore_ascii_case(token))
+        self.aliases.iter().any(|a| a.eq_ignore_ascii_case(token))
     }
 }
 
@@ -587,10 +585,37 @@ mod tests {
     /// The dispatcher/main/validate union, kept verbatim so adding a command
     /// without registering it fails loudly.
     const KNOWN_CANONICAL: &[&str] = &[
-        "printgpt", "r", "rl", "w", "wl", "e", "unlock", "zyb", "xml", "frp", "rpmb",
-        "genkey", "dumppreloader", "dumpbrom", "chain", "reboot", "slot", "adb", "peek",
-        "poke", "fs_shell", "boot", "proinfo", "heapb8", "serial", "plan", "avb",
-        "replay", "multi", "run", "helpall",
+        "printgpt",
+        "r",
+        "rl",
+        "w",
+        "wl",
+        "e",
+        "unlock",
+        "zyb",
+        "xml",
+        "frp",
+        "rpmb",
+        "genkey",
+        "dumppreloader",
+        "dumpbrom",
+        "chain",
+        "reboot",
+        "slot",
+        "adb",
+        "peek",
+        "poke",
+        "fs_shell",
+        "boot",
+        "proinfo",
+        "heapb8",
+        "serial",
+        "plan",
+        "avb",
+        "replay",
+        "multi",
+        "run",
+        "helpall",
     ];
 
     #[test]
@@ -640,7 +665,11 @@ mod tests {
     fn group_parse_and_by_group_round_trip() {
         for group in CommandGroup::ALL {
             assert_eq!(CommandGroup::parse(group.token()), Some(group));
-            assert!(!by_group(group).is_empty(), "empty group: {}", group.token());
+            assert!(
+                !by_group(group).is_empty(),
+                "empty group: {}",
+                group.token()
+            );
         }
         assert_eq!(CommandGroup::parse("PARTITIONS"), Some(CommandGroup::Flash));
         assert_eq!(CommandGroup::parse("bogus"), None);
@@ -678,7 +707,10 @@ mod tests {
         assert!(all.contains("\"aliases\":[\"read\""), "{all}");
         let flash = to_json(Some(CommandGroup::Flash));
         assert!(flash.contains("\"name\":\"printgpt\""), "{flash}");
-        assert!(!flash.contains("\"name\":\"reboot\""), "group leaked: {flash}");
+        assert!(
+            !flash.contains("\"name\":\"reboot\""),
+            "group leaked: {flash}"
+        );
         assert!(flash.ends_with("]\n"), "{flash}");
     }
 

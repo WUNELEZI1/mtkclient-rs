@@ -1,16 +1,16 @@
-//! `lpack` — 将子分区镜像打包回 super（Phase 2.3 实现）。
+//! `lpack` — pack sub-partition images back into super (implemented in Phase 2.3).
 //!
-//! 接口已定稿，实现保持 stub。设计契约（供 Phase 2.3 落地时遵循）：
-//! 1. 输入 = 原始 super 镜像 + (分区名 → 新镜像) 列表；
-//! 2. 按原 extent 布局写回；若新镜像大于原 extent 总量，必须报错而非截断；
-//! 3. 重建 lp 元数据的校验和，写出新 super 镜像。
+//! Interface finalized, implementation stays a stub. Design contract (for Phase 2.3):
+//! 1. Input = original super image + list of (partition name -> new image);
+//! 2. Write back per the original extent layout; if a new image exceeds total extent size, error rather than truncate;
+//! 3. Rebuild lp metadata checksums and write out the new super image.
 
 use super::DynPartError;
 
-/// 将 `parts` 中的镜像打包回 `super_image`。
+/// Pack images in `parts` back into `super_image`.
 ///
-/// `parts` 每项是 `(分区名, 镜像字节)`。Phase 2.3 实现；当前返回 `NotImplemented`。
+/// `parts` entries are `(partition name, image bytes)`. Implemented in Phase 2.3; currently returns `NotImplemented`.
 pub fn pack(super_image: &[u8], parts: &[(&str, &[u8])]) -> Result<Vec<u8>, DynPartError> {
-    let _ = (super_image, parts); // 明确标注：参数尚未消费
+    let _ = (super_image, parts); // explicit note: parameters not yet consumed
     Err(DynPartError::NotImplemented("lpack 动态分区打包"))
 }

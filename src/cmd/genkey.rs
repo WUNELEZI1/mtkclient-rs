@@ -1,20 +1,20 @@
-//! `genkey`：离线生成随机 RPMB 密钥（对齐上游 `generatekeys`，纯离线无需设备）。
+//! `genkey`: generate random RPMB keys offline (aligned with upstream `generatekeys`, no device).
 //!
-//! 现状缺陷修复：原 `genkey` 走 dispatch，必须先连接设备，但其实际逻辑
-//! （`da::xflash::protocol::rpmb::generate_key`）本就是纯离线的熵读取。
-//! 本模块把该能力前置为离线命令，并支持 `--seed` 生成可复现密钥（测试/脚本用）。
+//! Fix: the old `genkey` went through dispatch and required a device, but its actual logic
+//! (`da::xflash::protocol::rpmb::generate_key`) is pure offline entropy reading.
+//! This module moves it to an offline command and supports `--seed` for reproducible keys (tests/scripts).
 //!
-//! 注意：生成的密钥**仅用于烧录**，RPMB key 一旦写入不可读回、不可更改（见 rpmb.rs）。
+//! Note: generated keys are **for programming only**; once written, an RPMB key cannot be read back or changed (see rpmb.rs).
 
 use crate::da::xflash::protocol::rpmb::RPMB_KEY_LEN;
 
-/// 用可注入种子生成 `count` 个 32 字节密钥（xorshift64*，纯函数、可复现、可单测）。
+/// Generate `count` 32-byte keys from an injectable seed (xorshift64*, pure, reproducible, testable).
 ///
-/// 不用于生产安全场景（种子可预测时密钥可推导）；仅用于测试与脚本复现。
-/// 生产默认路径走 `generate_random_keys()`（系统熵源）。
+/// Not for production security (predictable seed -> derivable keys); only for tests and script reproducibility.
+/// Production uses `generate_random_keys()` (system entropy source) by default.
 pub fn generate_keys_from_seed(mut seed: u64, count: usize) -> Vec<[u8; RPMB_KEY_LEN]> {
     if seed == 0 {
-        seed = 0x9E37_79B9_7F4A_7C15; // 避免全零种子导致退化
+        seed = 0x9E37_79B9_7F4A_7C15; // avoid all-zero seed degeneracy
     }
     (0..count)
         .map(|_| {
@@ -31,14 +31,14 @@ pub fn generate_keys_from_seed(mut seed: u64, count: usize) -> Vec<[u8; RPMB_KEY
         .collect()
 }
 
-/// 从系统熵源生成 `count` 个密钥（复用已验证的 RPMB 密钥生成器）。
+/// Generate `count` keys from the system entropy source (reuses the verified RPMB key generator).
 pub fn generate_random_keys(count: usize) -> Vec<[u8; RPMB_KEY_LEN]> {
     (0..count)
         .map(|_| crate::da::xflash::protocol::rpmb::generate_key())
         .collect()
 }
 
-/// 格式化为 hex 行（纯函数，可单测）。
+/// Format as hex lines (pure function, unit-testable).
 pub fn format_keys(keys: &[[u8; RPMB_KEY_LEN]]) -> String {
     let mut out = String::new();
     for (i, key) in keys.iter().enumerate() {
@@ -48,9 +48,9 @@ pub fn format_keys(keys: &[[u8; RPMB_KEY_LEN]]) -> String {
     out
 }
 
-/// 解析 genkey 参数为 `(count, seed)`（纯函数，可单测）。
+/// Parse genkey args into `(count, seed)` (pure function, unit-testable).
 ///
-/// 语义：第一个非选项参数作数量（缺省 1）；`--seed N` 的值始终归 seed，绝不当数量。
+/// Semantics: first non-option arg is count (default 1); the `--seed N` value is always seed, never count.
 pub fn parse_genkey_args(args: &[String]) -> Result<(usize, Option<u64>), String> {
     let mut count: Option<usize> = None;
     let mut seed: Option<u64> = None;
@@ -82,7 +82,7 @@ pub fn parse_genkey_args(args: &[String]) -> Result<(usize, Option<u64>), String
     Ok((count.unwrap_or(1), seed))
 }
 
-/// 命令入口。`args` 形如 `["3"]`、`["3", "--seed", "12345"]`、`["--seed", "12345"]`。
+/// Command entry. `args` looks like `["3"]`, `["3", "--seed", "12345"]`, `["--seed", "12345"]`.
 pub fn cmd_genkey(args: &[String]) -> Result<(), String> {
     let (count, seed) = parse_genkey_args(args)?;
     let keys = match seed {
@@ -139,7 +139,7 @@ mod tests {
 
     #[test]
     fn seed_value_never_mistaken_for_count() {
-        // 关键回归：--seed 的值不能被当作数量（历史上 parse_count 会误判）
+        // Key regression: the --seed value must not be treated as count (historical parse_count bug)
         assert_eq!(
             parse_genkey_args(&["--seed".into(), "12345".into()]).unwrap(),
             (1, Some(12345))

@@ -69,6 +69,12 @@ fn long_alias_resolves_to_canonical_command() {
     let out = run(&["--no_elevate", "--sim", profile, "partitions"]);
     assert!(out.status.success(), "alias run failed: {}", text(&out));
     let s = text(&out);
-    assert!(s.contains("GPT 已解析"), "alias did not reach printgpt: {s}");
-    assert!(!s.contains("未知命令"), "alias was rejected as unknown: {s}");
+    assert!(
+        s.contains("GPT 已解析"),
+        "alias did not reach printgpt: {s}"
+    );
+    assert!(
+        !s.contains("未知命令"),
+        "alias was rejected as unknown: {s}"
+    );
 }

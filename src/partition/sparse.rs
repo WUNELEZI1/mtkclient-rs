@@ -1,24 +1,24 @@
-//! Android sparse 镜像（`libsparse` 格式）解析与展开。
+//! Android sparse image (`libsparse` format) parsing and expansion.
 //!
-//! 刷机时 `super.img` / `system.img` 常为 sparse 格式，DA 只接受原始线性镜像，
-//! 写入前需展开。格式依据公开 AOSP `system/core/libsparse`，本文件为独立实现。
+//! When flashing, `super.img` / `system.img` are often sparse while the DA accepts only raw linear images,
+//! so expansion is needed before writing. Format follows public AOSP `system/core/libsparse`; this is an independent implementation.
 //!
-//! 布局（小端）：
+//! Layout (little-endian):
 //! ```text
-//! sparse_header(28B) [额外文件头 file_hdr_sz-28] || chunk*N
+//! sparse_header(28B) [extra file header file_hdr_sz-28] || chunk*N
 //! chunk = chunk_header(12B) || payload
 //! ```
-//! 支持 RAW / FILL / DONT_CARE / CRC32 四类 chunk。
+//! Supports four chunk types: RAW / FILL / DONT_CARE / CRC32.
 //!
-//! 公共工具 API，已充分单测；写入命令链路端到端集成（自动检测并展开 sparse
-//! 镜像后再下载）尚待接线，在此之前对 dead_code 显式放行（诚实标注）。
+//! Public utility API, well tested; end-to-end integration into the write command path (auto-detect and expand sparse
+//! images before download) is not wired yet; dead_code explicitly allowed until then (honest annotation).
 
 #![allow(dead_code)]
 
 use std::fmt;
 use std::io::{Read, Write};
 
-/// sparse 文件 magic（ASCII 小端 `0xED26FF3A`）。
+/// Sparse file magic (ASCII little-endian `0xED26FF3A`).
 pub const SPARSE_MAGIC: u32 = 0xED26_FF3A;
 pub const SPARSE_HEADER_SIZE: usize = 28;
 pub const SPARSE_CHUNK_HEADER_SIZE: usize = 12;
@@ -28,7 +28,7 @@ const CHUNK_TYPE_FILL: u16 = 0xCAC2;
 const CHUNK_TYPE_DONT_CARE: u16 = 0xCAC3;
 const CHUNK_TYPE_CRC32: u16 = 0xCAC4;
 
-/// 结构化解析/展开错误（绝对防御：任何异常都分类中止，不猜、不截断）。
+/// Structured parse/expand error (absolute defense: any anomaly aborts with a category, no guesses, no truncation).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SparseError {
     TooShort { need: usize, got: usize },
@@ -87,7 +87,7 @@ impl From<std::io::Error> for SparseError {
     }
 }
 
-/// Android sparse 文件头。
+/// Android sparse file header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SparseHeader {
     pub major_version: u16,
@@ -149,13 +149,13 @@ impl SparseHeader {
         Ok(())
     }
 
-    /// 展开后的原始镜像字节数（checked 防御乘法溢出）。
+    /// Expanded raw image byte count (checked to guard multiplication overflow).
     pub fn output_size(&self) -> Option<u64> {
         (self.total_blks as u64).checked_mul(self.blk_sz as u64)
     }
 }
 
-/// 前 4 字节是否为 sparse magic。
+/// Whether the first 4 bytes are the sparse magic.
 pub fn is_sparse(data: &[u8]) -> bool {
     data.len() >= 4 && u32::from_le_bytes([data[0], data[1], data[2], data[3]]) == SPARSE_MAGIC
 }
@@ -206,9 +206,9 @@ fn write_pattern<W: Write>(
     Ok(())
 }
 
-/// 流式展开 sparse 数据到 `writer`，返回写出的原始字节数。
+/// Stream-expand sparse data into `writer`, returning the number of raw bytes written.
 ///
-/// 全程 256KB 缓冲流式处理，不把整镜像载入内存（适配多 GB 的 super.img）。
+/// Uses a 256KB buffer throughout, never loading the whole image (handles multi-GB super.img).
 pub fn expand_reader<R: Read, W: Write>(r: &mut R, w: &mut W) -> Result<u64, SparseError> {
     let mut hdr = [0u8; SPARSE_HEADER_SIZE];
     read_exact_ctx(r, &mut hdr, 0)?;
@@ -286,7 +286,7 @@ pub fn expand_reader<R: Read, W: Write>(r: &mut R, w: &mut W) -> Result<u64, Spa
             CHUNK_TYPE_CRC32 => {
                 let mut crc = [0u8; 4];
                 read_exact_ctx(r, &mut crc, index)?;
-                let _ = crc; // CRC 值不产出数据；校验由上层按需进行
+                let _ = crc; // CRC value produces no data; verification left to the caller
                 4
             }
             other => return Err(SparseError::UnknownChunkType(other)),
@@ -296,7 +296,7 @@ pub fn expand_reader<R: Read, W: Write>(r: &mut R, w: &mut W) -> Result<u64, Spa
             return Err(SparseError::OutputOverflow { declared, produced });
         }
 
-        // 消费 chunk 尾部对齐填充，保持流位置正确。
+        // Consume chunk trailing alignment padding to keep the stream position correct.
         let consumed = header.chunk_hdr_sz as u64 + payload_used;
         let declared_payload = total_sz as u64;
         if declared_payload > consumed {
@@ -308,7 +308,7 @@ pub fn expand_reader<R: Read, W: Write>(r: &mut R, w: &mut W) -> Result<u64, Spa
     Ok(produced)
 }
 
-/// 把完整 sparse 字节展开为原始镜像（小镜像/测试用；大镜像用 [`expand_reader`]）。
+/// Expand full sparse bytes into a raw image (small images/tests; use [`expand_reader`] for large ones).
 pub fn expand_to_vec(data: &[u8]) -> Result<Vec<u8>, SparseError> {
     let mut out = Vec::new();
     let mut cursor = std::io::Cursor::new(data);
@@ -435,7 +435,7 @@ mod tests {
     #[test]
     fn output_overflow_is_detected() {
         let blk = 512u32;
-        // 声明 1 块，但 chunk 里放 2 块数据 → 产出超声明。
+        // Declares 1 chunk but the chunk holds 2 chunks of data -> produces more than declared.
         let payload = vec![0u8; blk as usize * 2];
         let chunks = vec![raw_chunk(blk, &payload)];
         let img = build_sparse(blk, &chunks, 1);
