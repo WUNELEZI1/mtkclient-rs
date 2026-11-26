@@ -60,6 +60,7 @@ mod exec;
 mod exploit;
 mod format;
 mod fs;
+mod fskit;
 mod i18n;
 mod ops;
 #[path = "partition/mod.rs"]
