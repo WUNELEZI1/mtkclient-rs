@@ -392,15 +392,22 @@ fn dispatch_fs_shell(
             match mode {
                 "boot" => Some(crate::ops::fsshell::FsTarget::Boot),
                 "proinfo" => Some(crate::ops::fsshell::FsTarget::Proinfo),
+                "userdata" => Some(crate::ops::fsshell::FsTarget::Userdata),
                 _ => None,
             },
             action,
         ) {
             // Third form: fs_shell <target> <action> [file]
-            let file = args
-                .get(2)
-                .filter(|a| a.ends_with(".img") || a.ends_with(".bin"))
-                .cloned();
+            // For info/show actions the optional file sits at args[2]; accept
+            // any token as a path for userdata images (they may have no extension).
+            let file = args.get(2).and_then(|a| {
+                let is_image = a.ends_with(".img") || a.ends_with(".bin");
+                if is_image || (mode == "userdata" && !a.is_empty()) {
+                    Some(a.clone())
+                } else {
+                    None
+                }
+            });
             run_op(
                 da,
                 &crate::ops::fsshell::FsShellOp {

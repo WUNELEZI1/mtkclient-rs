@@ -9,7 +9,17 @@ use log::error;
 /// routing-coverage test can prove every registered command is reachable.
 #[cfg(test)]
 pub(crate) const OFFLINE_TOKENS: &[&str] = &[
-    "heapb8", "genkey", "serial", "commands", "boot", "proinfo", "plan", "avb", "replay", "helpall",
+    "heapb8",
+    "genkey",
+    "cryptinfo",
+    "serial",
+    "commands",
+    "boot",
+    "proinfo",
+    "plan",
+    "avb",
+    "replay",
+    "helpall",
 ];
 
 /// Validate a command before DA is loaded.

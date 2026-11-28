@@ -177,9 +177,11 @@ pub fn run_sim(
             let target = match args.first().map(|s| s.as_str()) {
                 Some("boot") => FsTarget::Boot,
                 Some("proinfo") => FsTarget::Proinfo,
+                Some("userdata") => FsTarget::Userdata,
                 _ => {
                     return Err(
-                        "用法: --sim <预设> fs_shell boot|proinfo <ls|cat|info|show> [arg]".into(),
+                        "用法: --sim <预设> fs_shell boot|proinfo|userdata <ls|cat|info|show> [arg]"
+                            .into(),
                     );
                 }
             };
@@ -192,7 +194,8 @@ pub fn run_sim(
                 Some("show") => FsAction::Show,
                 _ => {
                     return Err(
-                        "用法: --sim <预设> fs_shell boot|proinfo <ls|cat|info|show> [arg]".into(),
+                        "用法: --sim <预设> fs_shell boot|proinfo|userdata <ls|cat|info|show> [arg]"
+                            .into(),
                     );
                 }
             };

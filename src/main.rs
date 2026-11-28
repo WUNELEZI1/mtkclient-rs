@@ -51,6 +51,7 @@ mod confirm;
 mod connection;
 
 mod core;
+mod crypto;
 #[path = "da/mod.rs"]
 mod da;
 mod dynpart;
@@ -332,6 +333,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Phase U1: genkey — offline RPMB key generation (no device connection needed).
     if cmd == "genkey" {
         return cmd::genkey::cmd_genkey(&app_config.cmd_args).map_err(|e| e.to_string().into());
+    }
+
+    // cryptinfo — offline FBE/metadata encryption triage (no device connection).
+    if cmd == "cryptinfo" {
+        return cmd::cryptinfo::cmd_cryptinfo(&app_config.cmd_args)
+            .map_err(|e| e.to_string().into());
     }
 
     // Phase 4.3: serial — enumerate local COM ports (offline, no device handshake).

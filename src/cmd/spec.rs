@@ -287,6 +287,14 @@ pub static COMMANDS: &[CommandSpec] = &[
         audience: Audience::Developer,
         summary: "Generate RPMB keys offline (`--seed` is reproducible)",
     },
+    CommandSpec {
+        name: "cryptinfo",
+        aliases: &["crypt"],
+        group: CommandGroup::Security,
+        risk: RiskTier::Safe,
+        audience: Audience::Both,
+        summary: "Offline FBE/metadata encryption triage from fstab or images",
+    },
     // --- Control ---------------------------------------------------------------
     CommandSpec {
         name: "reboot",

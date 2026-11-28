@@ -22,7 +22,13 @@ use crate::format::boot::{decompress, parse as parse_boot, parse_cpio};
 pub enum FsTarget {
     Boot,
     Proinfo,
+    /// Raw userdata partition: superblock / encryption triage only (no decrypt).
+    Userdata,
 }
+
+/// Bytes of userdata needed for superblock + fscrypt feature triage.
+/// We never load the whole (multi-GB) partition into memory.
+const USERDATA_SAMPLE_LEN: u64 = 16 * 1024;
 
 /// Read-only browse action.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,19 +49,38 @@ pub struct FsShellOp {
 impl FsShellOp {
     fn load(&self, ctx: &mut OpCtx<'_>) -> Result<Vec<u8>, String> {
         if let Some(f) = &self.file {
+            if self.target == FsTarget::Userdata {
+                // Read only the superblock sample from a potentially huge image.
+                use std::io::Read as _;
+                let mut file =
+                    std::fs::File::open(f).map_err(|e| format!("打开 {} 失败: {}", f, e))?;
+                let mut buf = vec![0u8; USERDATA_SAMPLE_LEN as usize];
+                let n = file
+                    .read(&mut buf)
+                    .map_err(|e| format!("读取 {} 失败: {}", f, e))?;
+                buf.truncate(n);
+                return Ok(buf);
+            }
             return std::fs::read(f).map_err(|e| format!("读取 {} 失败: {}", f, e));
         }
         let part = match self.target {
             FsTarget::Boot => "boot",
             FsTarget::Proinfo => "proinfo",
+            FsTarget::Userdata => "userdata",
         };
         let span = ctx.session.find_partition(part)?;
+        // userdata is multi-GB: only fetch the sample needed for triage.
+        let want = if self.target == FsTarget::Userdata {
+            USERDATA_SAMPLE_LEN.min(span.size)
+        } else {
+            span.size
+        };
         info!(
-            "读取 {} 分区: 0x{:X}（{} 字节）",
-            part, span.addr, span.size
+            "读取 {} 分区: 0x{:X}（取 {} / {} 字节）",
+            part, span.addr, want, span.size
         );
         // Block reads start at partition offset 0
-        ctx.session.read_flash(span.addr, span.size)
+        ctx.session.read_flash(span.addr, want)
     }
 }
 
@@ -163,6 +188,27 @@ impl Op for FsShellOp {
                     summary: format!("proinfo 解析成功（{} 项）", n),
                     artifacts: Vec::new(),
                     facts: vec![("entries".into(), n.to_string())],
+                })
+            }
+            FsTarget::Userdata => {
+                let info = crate::crypto::layout::inspect_userdata(&data)
+                    .map_err(|e| format!("userdata 布局解析失败: {e:?}"))?;
+                println!("  superblock : {:?}", info.kind);
+                println!("  magic      : 0x{:08X}", info.magic);
+                println!("  fscrypt    : {}", info.fscrypt_feature);
+                println!("  说明       : {}", info.note);
+                println!("  ── 注意 ── 若 fscrypt=true 或 magic 未识别，此镜像是密文；");
+                println!("            本命令只做分诊，不做解密（需 KeyProvider 提供密钥）。");
+                Ok(OpOutcome {
+                    summary: format!(
+                        "userdata 布局: {:?}, fscrypt={}",
+                        info.kind, info.fscrypt_feature
+                    ),
+                    artifacts: Vec::new(),
+                    facts: vec![
+                        ("kind".into(), format!("{:?}", info.kind)),
+                        ("fscrypt".into(), info.fscrypt_feature.to_string()),
+                    ],
                 })
             }
         }
