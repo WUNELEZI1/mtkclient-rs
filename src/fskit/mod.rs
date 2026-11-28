@@ -24,6 +24,7 @@
 pub mod capability;
 pub mod error;
 pub mod guard;
+pub mod key_provider;
 pub mod stub;
 pub mod types;
 
@@ -34,5 +35,7 @@ mod tests;
 pub use capability::FsToolkit;
 #[allow(unused_imports)]
 pub use error::FsError;
+#[allow(unused_imports)]
+pub use key_provider::{KeyProvider, UnimplementedKeyProvider};
 #[allow(unused_imports)]
 pub use stub::UnimplementedToolkit;

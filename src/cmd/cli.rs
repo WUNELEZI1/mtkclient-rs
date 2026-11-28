@@ -212,6 +212,7 @@ pub struct Cli {
     replay <file.jsonl>         离线分析 --dump-trace 导出的 JSONL 轨迹
     serial                      列举本机 COM/串口设备
     genkey [N] [--seed N]       离线生成 RPMB 密钥（上游 generatekeys）
+    cryptinfo <mode> <file>     离线加密分诊（fstab/boot/ramdisk/userdata）
     helpall                     打印全部命令 + 扩展选项速查表
     run <script.json>           从 JSON 脚本文件批量执行命令"
     )]
