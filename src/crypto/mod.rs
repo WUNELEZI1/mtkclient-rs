@@ -17,6 +17,7 @@
 
 pub mod fstab;
 pub mod layout;
+pub mod xts;
 
 #[cfg(test)]
 mod tests;
