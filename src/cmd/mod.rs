@@ -16,6 +16,7 @@
 pub mod bootimg;
 pub mod buildprop;
 pub mod cli;
+pub mod cryptinfo;
 pub mod detect;
 pub mod dump;
 pub mod genkey;

@@ -68,6 +68,17 @@ pub const CAPABILITIES: &[&str] = &[
     "list_zip_entries",
 ];
 
+/// Key-supply capability tokens — single source of truth for the
+/// [`crate::fskit::key_provider::KeyProvider`] contract coverage test.
+/// Kept separate from [`CAPABILITIES`] because key supply is a different
+/// concern (TEE/Keymaster-backed unwrap) than filesystem parsing.
+pub const KEY_PROVIDER_CAPABILITIES: &[&str] = &[
+    "unwrap_metadata_key",
+    "unwrap_ce_key",
+    "derive_from_empty_password",
+    "detect_weaver",
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -89,5 +100,20 @@ mod tests {
             assert!(seen.insert(*cap), "duplicate capability: {cap}");
         }
         assert_eq!(seen.len(), CAPABILITIES.len());
+    }
+
+    #[test]
+    fn key_provider_capabilities_are_unique_and_disjoint() {
+        let mut seen: std::collections::HashSet<&str> = CAPABILITIES.iter().copied().collect();
+        for cap in KEY_PROVIDER_CAPABILITIES {
+            assert!(
+                seen.insert(*cap),
+                "duplicate or colliding capability: {cap}"
+            );
+        }
+        assert_eq!(
+            seen.len(),
+            CAPABILITIES.len() + KEY_PROVIDER_CAPABILITIES.len()
+        );
     }
 }
