@@ -15,6 +15,7 @@
 //! helpers. It never touches USB / DA / Session. Every entry point runs the
 //! absolute-defense guards before any pointer arithmetic.
 
+pub mod fscrypt;
 pub mod fstab;
 pub mod layout;
 pub mod metadata;

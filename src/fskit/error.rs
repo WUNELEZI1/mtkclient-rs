@@ -32,6 +32,9 @@ pub enum FsError {
     },
     /// SHA-256 does not match (OTA payload / verified image).
     Sha256Mismatch { what: &'static str },
+    /// AEAD authentication failed (GCM tag mismatch — wrong wrapping key/blob).
+    /// Never returns plaintext on auth failure.
+    AuthFailure { what: &'static str },
     /// Underlying I/O failure.
     Io(String),
 }
@@ -59,6 +62,7 @@ impl std::fmt::Display for FsError {
                 what, expected, got
             ),
             FsError::Sha256Mismatch { what } => write!(f, "{} SHA256 不符", what),
+            FsError::AuthFailure { what } => write!(f, "{} 认证失败（tag 不符）", what),
             FsError::Io(msg) => write!(f, "fs IO 错误: {}", msg),
         }
     }
