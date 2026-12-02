@@ -21,6 +21,10 @@ use crate::da::loader::header::DaRegion;
 use crate::system::config::ChipConfig;
 use std::sync::{Arc, Mutex};
 
+/// DA file pre-parse state shared with the background parser thread:
+/// `Some((raw DA bytes, parsed regions))` once parsing finishes, `None` while pending.
+type ParsedDaState = Arc<Mutex<Option<(Vec<u8>, Vec<DaRegion>)>>>;
+
 pub struct Preloader {
     pub device: Box<dyn BromTransport>,
     pub is_preloader_mode: bool,
@@ -28,7 +32,7 @@ pub struct Preloader {
     /// Whether BROM init completed (true after a successful init)
     pub brom_initialized: bool,
     /// DA file pre-parsed by a background thread (includes header parse results)
-    pub da_parsed: Option<Arc<Mutex<Option<(Vec<u8>, Vec<DaRegion>)>>>>,
+    pub da_parsed: Option<ParsedDaState>,
     /// User-specified DA file path (--da); defaults to the built-in path when empty
     pub da_path: String,
 }

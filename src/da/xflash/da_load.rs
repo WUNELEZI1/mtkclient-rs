@@ -254,7 +254,7 @@ impl<'a> DAXFlash<'a> {
                             6 => "UFS_CARD",
                             _ => "eMMC",
                         };
-                        info!("{}", crate::i18n::tr("log_da_ext_ready", &[&type_name]));
+                        info!("{}", crate::i18n::tr("log_da_ext_ready", &[type_name]));
                         self.daext = true;
                     } else {
                         warn!("custom_set_storage 失败，extensions 功能可能受限");

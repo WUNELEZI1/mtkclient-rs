@@ -255,17 +255,14 @@ pub fn cmd_buildprop(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn s
         "/build.prop",
     ];
     for prop_path in &prop_paths_full {
-        match explorer::read_file_by_path(&mut read_fn, size, prop_path) {
-            Ok(bp_data) => {
-                info!("ext4 读取成功: {} ({} 字节)", prop_path, bp_data.len());
-                let props = extract_buildprop(&bp_data);
-                if !props.is_empty() {
-                    save_buildprop_file(&bp_data);
-                    print_buildprop(&props, &format!("{} (ext4: {})", actual_name, prop_path));
-                    return Ok(());
-                }
+        if let Ok(bp_data) = explorer::read_file_by_path(&mut read_fn, size, prop_path) {
+            info!("ext4 读取成功: {} ({} 字节)", prop_path, bp_data.len());
+            let props = extract_buildprop(&bp_data);
+            if !props.is_empty() {
+                save_buildprop_file(&bp_data);
+                print_buildprop(&props, &format!("{} (ext4: {})", actual_name, prop_path));
+                return Ok(());
             }
-            Err(_) => {}
         }
     }
 
@@ -341,12 +338,11 @@ fn find_partition_with_smart(
     da.ensure_super_metadata()
         .map_err(|e| format!("加载 super 元数据失败: {}", e))?;
 
-    if let Some(ref meta) = da.super_metadata {
-        if let Some((slot_name, offset, size)) = meta.find_partition_smart(name) {
-            if let Ok((super_addr, _)) = da.find_partition_addr("super") {
-                return Ok((super_addr + offset, size, slot_name));
-            }
-        }
+    if let Some(ref meta) = da.super_metadata
+        && let Some((slot_name, offset, size)) = meta.find_partition_smart(name)
+        && let Ok((super_addr, _)) = da.find_partition_addr("super")
+    {
+        return Ok((super_addr + offset, size, slot_name));
     }
 
     Err(format!("未找到分区 {}（尝试了精确匹配、A/B 槽位和动态分区）", name).into())

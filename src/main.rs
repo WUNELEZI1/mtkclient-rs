@@ -1,32 +1,3 @@
-// #![allow(dead_code)] — removed during dead-code sweep; re-add only if needed
-
-// Purely cosmetic: suppress clippy style lints (no runtime behavior / safety changes, only warning cleanup).
-// All covered lints are warn-level style hints; remove this block and refactor manually if stricter style is needed.
-#![allow(clippy::collapsible_if)]
-#![allow(clippy::type_complexity)]
-#![allow(clippy::too_many_arguments)]
-#![allow(clippy::upper_case_acronyms)]
-#![allow(clippy::let_and_return)]
-#![allow(clippy::manual_is_multiple_of)]
-#![allow(clippy::manual_range_contains)]
-#![allow(clippy::unnecessary_cast)]
-#![allow(clippy::unnecessary_map_or)]
-#![allow(clippy::needless_return)]
-#![allow(clippy::single_match)]
-#![allow(clippy::redundant_pattern_matching)]
-#![allow(clippy::question_mark)]
-#![allow(clippy::print_literal)]
-#![allow(clippy::op_ref)]
-#![allow(clippy::only_used_in_recursion)]
-#![allow(clippy::needless_borrow)]
-#![allow(clippy::manual_strip)]
-#![allow(clippy::format_in_format_args)]
-#![allow(clippy::useless_format)]
-#![allow(clippy::useless_borrows_in_formatting)]
-#![allow(clippy::useless_asref)]
-#![allow(clippy::unnecessary_unwrap)]
-#![allow(clippy::unnecessary_find_map)]
-
 use crate::app::TeeLogger;
 use crate::app::TerminalLogger;
 #[cfg(target_os = "windows")]
@@ -41,7 +12,6 @@ use std::sync::Mutex;
 
 mod app;
 mod cancel;
-#[path = "cmd/mod.rs"]
 mod cmd;
 mod color;
 // Note: this was once mistakenly written as `#[path = "connection/mod.rs"] mod confirm;`,
@@ -49,36 +19,28 @@ mod color;
 // (effectively disabling the danger-operation confirmer). The two modules must be declared independently.
 mod confirm;
 mod connection;
-
 mod core;
 mod crypto;
-#[path = "da/mod.rs"]
 mod da;
 mod dynpart;
 mod error;
 mod exec;
-#[path = "exploit/mod.rs"]
 mod exploit;
 mod format;
 mod fs;
 mod fskit;
 mod i18n;
 mod ops;
-#[path = "partition/mod.rs"]
 mod partition;
-#[path = "preloader/mod.rs"]
 mod preloader;
 mod progress;
 mod resume;
-#[path = "security/mod.rs"]
 mod security;
 mod session;
-mod sha;
 mod slot;
 mod system;
 mod trace;
 mod transport;
-#[path = "usb/mod.rs"]
 mod usb;
 mod util;
 

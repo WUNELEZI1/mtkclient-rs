@@ -142,9 +142,10 @@ impl<'a> DAXFlash<'a> {
             );
         }
 
-        Err(format!(
+        Err(
             "cmd_write_data 多次尝试后仍然失败。可能原因：DA 状态机未同步，或设备端写入超时。\
              建议：1) 让设备重新进入 BROM 模式后重试；2) 检查 USB 连接稳定性。"
-        ))
+                .to_string(),
+        )
     }
 }

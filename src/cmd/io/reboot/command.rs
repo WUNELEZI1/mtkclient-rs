@@ -315,13 +315,13 @@ fn cmd_reboot_via_preloader(
                 "system" => {
                     // system mode: always use the hardware watchdog hard reset (same as default reboot system)
                     info!("通过看门狗硬复位重启到系统...");
-                    if da.preloader.chip.is_none() {
-                        if let Err(e) = da.preloader.get_hw_code() {
-                            warn!("获取芯片信息失败（{}），无法触发看门狗", e);
-                            crate::connection::reset_session();
-                            info!("{}", "请手动重启设备".yellow());
-                            return Ok(());
-                        }
+                    if da.preloader.chip.is_none()
+                        && let Err(e) = da.preloader.get_hw_code()
+                    {
+                        warn!("获取芯片信息失败（{}），无法触发看门狗", e);
+                        crate::connection::reset_session();
+                        info!("{}", "请手动重启设备".yellow());
+                        return Ok(());
                     }
                     match da.preloader.trigger_meta_reboot() {
                         Ok(_) => {
@@ -372,11 +372,11 @@ fn cmd_reboot_via_preloader(
                     .green()
                     .bold()
             );
-            return Ok(());
+            Ok(())
         }
         Err(e) => {
             warn!("  Pattern 发送失败: {}，设备可能已进入目标模式", e);
-            return Ok(());
+            Ok(())
         }
     }
 }
@@ -387,16 +387,16 @@ fn cmd_reboot_via_preloader(
 /// instead of booting the system, so use it only as a last resort when DA SHUTDOWN is unavailable,
 /// and warn the user about this risk.
 fn watchdog_reboot(da: &mut DAXFlash) -> Result<(), Box<dyn std::error::Error>> {
-    if da.preloader.chip.is_none() {
-        if let Err(e) = da.preloader.get_hw_code() {
-            warn!("获取芯片信息失败（{}），无法触发看门狗", e);
-            crate::connection::reset_session();
-            info!(
-                "{}",
-                "请手动重启设备（断开 USB 重新连接或按电源键）".yellow()
-            );
-            return Ok(());
-        }
+    if da.preloader.chip.is_none()
+        && let Err(e) = da.preloader.get_hw_code()
+    {
+        warn!("获取芯片信息失败（{}），无法触发看门狗", e);
+        crate::connection::reset_session();
+        info!(
+            "{}",
+            "请手动重启设备（断开 USB 重新连接或按电源键）".yellow()
+        );
+        return Ok(());
     }
     match da.preloader.trigger_meta_reboot() {
         Ok(_) => {

@@ -131,10 +131,10 @@ fn parse_metadata_encryption(raw: &str) -> MetadataEncryptionInfo {
 fn option_value<'a>(options: &'a str, key: &str) -> Option<&'a str> {
     for part in options.split(',') {
         let p = part.trim();
-        if let Some(rest) = p.strip_prefix(key) {
-            if let Some(value) = rest.strip_prefix('=') {
-                return Some(value);
-            }
+        if let Some(rest) = p.strip_prefix(key)
+            && let Some(value) = rest.strip_prefix('=')
+        {
+            return Some(value);
         }
     }
     None

@@ -13,7 +13,7 @@ struct PaddedReader<R: Read> {
 
 impl<R: Read> PaddedReader<R> {
     fn new(inner: R, file_size: u64, pad_to: u64) -> Self {
-        let padded = if file_size % pad_to != 0 {
+        let padded = if !file_size.is_multiple_of(pad_to) {
             file_size + (pad_to - file_size % pad_to)
         } else {
             file_size
@@ -72,10 +72,8 @@ impl<'a> DAXFlash<'a> {
                 (pt, addr, size)
             } else {
                 // No GPT cache: try the gpt.bin cache first, then read from the device
-                if self.last_gpt_data.is_none() {
-                    if !self.try_load_cached_gpt() {
-                        self.read_gpt()?;
-                    }
+                if self.last_gpt_data.is_none() && !self.try_load_cached_gpt() {
+                    self.read_gpt()?;
                 }
                 // find_partition_addr already handles the GPT physical → super dynamic partition fallback
                 let (addr, size) = self.find_partition_addr(part_name)?;

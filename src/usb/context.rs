@@ -58,14 +58,17 @@ fn scan_nusb_devices() -> Vec<(u16, u16)> {
 
 /// Enumerate USB devices and return the (VID, PID, DeviceType) of the first MediaTek device
 pub fn get_first_mtk_vid_pid() -> Option<(u16, u16, DeviceType)> {
-    scan_nusb_devices().into_iter().find_map(|(vid, pid)| {
-        let device_type = DeviceType::from_vid_pid(vid, pid);
-        log::trace!(
-            "[USB] 获取第一个联发科VIDPID: 找到 BROM 设备 VID=0x{:04X} PID=0x{:04X} type={:?}",
-            vid,
-            pid,
-            device_type
-        );
-        Some((vid, pid, device_type))
-    })
+    scan_nusb_devices()
+        .into_iter()
+        .map(|(vid, pid)| {
+            let device_type = DeviceType::from_vid_pid(vid, pid);
+            log::trace!(
+                "[USB] 获取第一个联发科VIDPID: 找到 BROM 设备 VID=0x{:04X} PID=0x{:04X} type={:?}",
+                vid,
+                pid,
+                device_type
+            );
+            (vid, pid, device_type)
+        })
+        .next()
 }

@@ -109,6 +109,11 @@ impl Explorer {
         Ok(())
     }
 
+    // Recursive directory-copy worker: the 9 parameters are the reader context
+    // (read_fn/lp/sb) plus per-node state (inode/dst/src/depth/max_depth), mirroring
+    // the flatten structure of the Python mtkclient explorer. Grouping them into a
+    // struct would add indirection without reducing real complexity.
+    #[allow(clippy::too_many_arguments)]
     fn cp_recurse_depth<F>(
         &self,
         read_fn: &mut F,

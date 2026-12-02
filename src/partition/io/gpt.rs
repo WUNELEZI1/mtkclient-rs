@@ -218,11 +218,11 @@ impl<'a> DAXFlash<'a> {
                 || gpt_info.find_partition(&format!("{partition}_b")).is_some();
             if has_ab {
                 let slot = crate::slot::detect_active_slot(self).ok().flatten();
-                if let Some(slotted) = crate::slot::resolve_slot_name(&gpt_info, partition, slot) {
-                    if let Some(entry) = gpt_info.find_partition(&slotted) {
-                        debug!("A/B 槽位解析: {} -> {}", partition, slotted);
-                        return Ok((entry.start_addr, entry.size));
-                    }
+                if let Some(slotted) = crate::slot::resolve_slot_name(&gpt_info, partition, slot)
+                    && let Some(entry) = gpt_info.find_partition(&slotted)
+                {
+                    debug!("A/B 槽位解析: {} -> {}", partition, slotted);
+                    return Ok((entry.start_addr, entry.size));
                 }
             }
         }
@@ -234,15 +234,15 @@ impl<'a> DAXFlash<'a> {
                 let _ = self.ensure_super_metadata();
             }
 
-            if let Some(ref meta) = self.super_metadata {
-                if let Some((actual_name, offset, size)) = meta.find_partition_smart(partition) {
-                    let (super_addr, _) = self.find_partition_addr("super")?;
-                    debug!(
-                        "从 super 动态分区中找到 {}[{}]: 偏移 0x{:08X}, 大小 0x{:08X} ({}字节)",
-                        partition, actual_name, offset, size, size
-                    );
-                    return Ok((super_addr + offset, size));
-                }
+            if let Some(ref meta) = self.super_metadata
+                && let Some((actual_name, offset, size)) = meta.find_partition_smart(partition)
+            {
+                let (super_addr, _) = self.find_partition_addr("super")?;
+                debug!(
+                    "从 super 动态分区中找到 {}[{}]: 偏移 0x{:08X}, 大小 0x{:08X} ({}字节)",
+                    partition, actual_name, offset, size, size
+                );
+                return Ok((super_addr + offset, size));
             }
         }
 
@@ -272,20 +272,19 @@ impl<'a> DAXFlash<'a> {
 
         // 2. Fallback: fixed fallback when get_emmc_info fails (eMMC boot1/boot2 are standalone fixed 4MB hardware partitions)
         if lower == "boot1" || lower == "boot2" || lower == "emmc_boot1" || lower == "emmc_boot2" {
-            if let Some(ref gpt_data) = self.last_gpt_data {
-                if let Ok(gpt) = GptInfo::parse(gpt_data) {
-                    if let Some(first) = gpt.partitions().first() {
-                        // eMMC boot1/boot2 are standalone fixed hardware partitions whose size does not vary with
-                        // the start address of user partitions, so they cannot be derived via first.start_addr / 2.
-                        // When get_emmc_info fails, uniformly fall back to 4MB.
-                        let size = 0x400000;
-                        trace!(
-                            "{} fallback: GPT 第一个分区起始=0x{:X}, 使用固定 boot 大小=0x{:X}",
-                            name, first.start_addr, size
-                        );
-                        return Some((if lower.starts_with("boot1") { 1 } else { 2 }, 0, size));
-                    }
-                }
+            if let Some(ref gpt_data) = self.last_gpt_data
+                && let Ok(gpt) = GptInfo::parse(gpt_data)
+                && let Some(first) = gpt.partitions().first()
+            {
+                // eMMC boot1/boot2 are standalone fixed hardware partitions whose size does not vary with
+                // the start address of user partitions, so they cannot be derived via first.start_addr / 2.
+                // When get_emmc_info fails, uniformly fall back to 4MB.
+                let size = 0x400000;
+                trace!(
+                    "{} fallback: GPT 第一个分区起始=0x{:X}, 使用固定 boot 大小=0x{:X}",
+                    name, first.start_addr, size
+                );
+                return Some((if lower.starts_with("boot1") { 1 } else { 2 }, 0, size));
             }
             // Default 4MB when there is no GPT data
             trace!("{} fallback: 无 GPT 数据，默认大小=4MB", name);

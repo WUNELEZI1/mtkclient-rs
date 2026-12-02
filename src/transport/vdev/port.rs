@@ -39,12 +39,13 @@ impl StreamPort for VirtualDevice {
         // (handshake / command echo / status word, 1~8 bytes) losing bytes would only make the host wait forever,
         // which is physically unrealistic. Packet drop models a large data transfer being truncated by a bad cable / interference.
         let mut deliver = m;
-        if let Some(c) = self.chaos.as_mut() {
-            if m >= 16 && c.rng.hit(c.cfg.drop_permille) {
-                c.drops += 1;
-                let d = 1 + (c.rng.next_u64() as usize % (m - 1));
-                deliver = m - d;
-            }
+        if let Some(c) = self.chaos.as_mut()
+            && m >= 16
+            && c.rng.hit(c.cfg.drop_permille)
+        {
+            c.drops += 1;
+            let d = 1 + (c.rng.next_u64() as usize % (m - 1));
+            deliver = m - d;
         }
         for (i, b) in self.out.drain(..m).enumerate() {
             if i < deliver {

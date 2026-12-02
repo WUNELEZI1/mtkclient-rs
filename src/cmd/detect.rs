@@ -146,7 +146,7 @@ pub fn cmd_detect() -> Result<(), Box<dyn std::error::Error>> {
                     // Pass the keypress to the main thread via a channel.
                     // Simplified: send to the serial port here directly
                     // (the port cannot be shared across threads, hence the global stdin_cmd)
-                    STDIN_CMD.store(ch as u8, Ordering::Release);
+                    STDIN_CMD.store(ch, Ordering::Release);
                 }
                 _ => break,
             }

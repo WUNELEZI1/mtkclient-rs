@@ -267,10 +267,11 @@ pub(crate) fn scan_preloader_ports() -> Vec<String> {
 
     let mut result = Vec::new();
     for p in &ports {
-        if let serialport::SerialPortType::UsbPort(ref info) = p.port_type {
-            if info.vid == 0x0E8D && info.pid == 0x2000 {
-                result.push(p.port_name.clone());
-            }
+        if let serialport::SerialPortType::UsbPort(ref info) = p.port_type
+            && info.vid == 0x0E8D
+            && info.pid == 0x2000
+        {
+            result.push(p.port_name.clone());
         }
     }
     result
