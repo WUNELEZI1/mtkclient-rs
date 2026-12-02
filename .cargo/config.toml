@@ -1,11 +1,13 @@
-[source.crates-io]
-replace-with = 'tuna'
-
-[source.tuna]
-registry = "sparse+https://mirrors.tuna.tsinghua.edu.cn/crates.io-index/"
-
-[registries.tuna]
-index = "sparse+https://mirrors.tuna.tsinghua.edu.cn/crates.io-index/"
+# Registry mirror: use the machine-global cfg (rsproxy-sparse) rather than a
+# project-local override, so dependency fetch works in this sandbox and on the
+# user's PC. The former TUNA override stalled here and its cache is isolated
+# from the fetched crates; kept below as a commented reference.
+# [source.crates-io]
+# replace-with = 'tuna'
+# [source.tuna]
+# registry = "sparse+https://mirrors.tuna.tsinghua.edu.cn/crates.io-index/"
+# [registries.tuna]
+# index = "sparse+https://mirrors.tuna.tsinghua.edu.cn/crates.io-index/"
 
 [http]
 check-revoke = false
