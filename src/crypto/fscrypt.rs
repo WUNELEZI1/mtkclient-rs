@@ -4,8 +4,10 @@
 //! - [`unwrap_key_blob`]: AES-256-GCM unwrap of a `encrypted_key` blob using the
 //!   32-byte wrapping key embedded at offset 0x0d of a `pKMblob` AOSP Keymaster
 //!   blob (the "soft keymaster" case, no TEE required).
-//! - [`derive_per_file_key`]: HKDF-SHA512 derivation of a per-file key from a
-//!   CE/DE master key, matching fscrypt v2 KDF context byte 2 (normal mode).
+//! - [`derive_contents_key`] / [`derive_filename_key`]: HKDF-SHA512 derivation
+//!   of per-file keys from a CE/DE master key, matching fscrypt v2 KDF context
+//!   byte 2. Output is 64 bytes for contents (AES-256-XTS) and 32 bytes for
+//!   filenames (AES-256-CTS), per the inode's encryption mode.
 //! - [`sha512`]: raw SHA-512 (used by identifier derivation).
 //! - CTS (CBC-CS3) filename decryption helpers are provided in [`cts`].
 //!
@@ -52,8 +54,10 @@ pub const GCM_NONCE_LEN: usize = 12;
 pub const GCM_TAG_LEN: usize = 16;
 /// fscrypt master key length (AES-256-XTS uses a 64-byte double key).
 pub const MASTER_KEY_LEN: usize = 64;
-/// Derived per-file key length (AES-256).
+/// Derived per-file key length for filenames (AES-256-CTS, 32 bytes).
 pub const PER_FILE_KEY_LEN: usize = 32;
+/// Derived per-file key length for file contents (AES-256-XTS, 64-byte double key).
+pub const CONTENTS_KEY_LEN: usize = 64;
 /// Minimum `encrypted_key` size: nonce + at least one block + tag.
 const MIN_ENCRYPTED_KEY_LEN: usize = GCM_NONCE_LEN + 16 + GCM_TAG_LEN;
 /// fscrypt per-file nonce size (16 bytes).
@@ -89,9 +93,12 @@ pub fn unwrap_key_blob(
     let (nonce, rest) = blob.split_at(GCM_NONCE_LEN);
     let cipher = Aes256Gcm::new_from_slice(wrapping_key)
         .map_err(|_| FsError::InvalidInput("wrapping key length".into()))?;
-    let nonce = Nonce::from_slice(nonce);
+    let nonce_arr: [u8; GCM_NONCE_LEN] = nonce
+        .try_into()
+        .map_err(|_| FsError::InvalidInput("GCM nonce length".into()))?;
+    let nonce = Nonce::from(nonce_arr);
     let plain = cipher
-        .decrypt(nonce, rest)
+        .decrypt(&nonce, rest)
         .map_err(|_| FsError::AuthFailure {
             what: "encrypted_key",
         })?;
@@ -185,18 +192,44 @@ pub fn key_identifier(master: &[u8]) -> Result<[u8; 16], FsError> {
     Ok(out)
 }
 
-/// fscrypt v2 per-file key derivation (`context = 2`, info = 16-byte nonce).
-///
-/// In v2 the same per-file key encrypts both file contents and filenames
-/// (there is a single `ci_enc_key`); contents use XTS with this 32-byte key
-/// as both halves, filenames use AES-256-CTS.
-pub fn derive_per_file_key_v2(
+// fscrypt v2 per-file key derivation (`context = 2`, info = 16-byte nonce).
+// The HKDF output length is chosen by the *inode's encryption mode*, per the
+// Linux kernel `fs/crypto/keysetup.c` (`fscrypt_setup_v2_file_key`):
+// - regular file -> contents mode AES-256-XTS -> 64-byte derived key
+// - directory / symlink -> filenames mode AES-256-CTS -> 32-byte derived key
+// Both use the same HKDF context (2) and the same 16-byte nonce; only the
+// output length differs. The two helpers below make that distinction explicit
+// and avoid the old bug of reusing one 32-byte key for both purposes.
+
+/// Derive the 64-byte per-file key for file *contents* (AES-256-XTS).
+pub fn derive_contents_key(
+    master: &[u8],
+    nonce: &[u8; 16],
+) -> Result<[u8; CONTENTS_KEY_LEN], FsError> {
+    let mut out = [0u8; CONTENTS_KEY_LEN];
+    fscrypt_hkdf(master, context::PER_FILE_ENC_KEY, nonce, &mut out)?;
+    Ok(out)
+}
+
+/// Derive the 32-byte per-file key for *filenames* (AES-256-CTS).
+pub fn derive_filename_key(
     master: &[u8],
     nonce: &[u8; 16],
 ) -> Result<[u8; PER_FILE_KEY_LEN], FsError> {
     let mut out = [0u8; PER_FILE_KEY_LEN];
     fscrypt_hkdf(master, context::PER_FILE_ENC_KEY, nonce, &mut out)?;
     Ok(out)
+}
+
+/// Backward-compatible alias for [`derive_filename_key`].
+///
+/// Kept because the original (incorrect) implementation produced a 32-byte key
+/// under this name; callers that only decrypt filenames still get the right key.
+pub fn derive_per_file_key_v2(
+    master: &[u8],
+    nonce: &[u8; 16],
+) -> Result<[u8; PER_FILE_KEY_LEN], FsError> {
+    derive_filename_key(master, nonce)
 }
 
 #[cfg(test)]
@@ -321,8 +354,22 @@ mod tests {
     fn per_file_key_lengths_are_fixed() {
         let master = hex(METADATA_KEY_HEX);
         let nonce = [0x11u8; 16];
-        let k = derive_per_file_key_v2(&master, &nonce).unwrap();
+        let k = derive_filename_key(&master, &nonce).unwrap();
         assert_eq!(k.len(), 32);
-        assert!(derive_per_file_key_v2(&[0u8; 32], &nonce).is_err());
+        assert!(derive_filename_key(&[0u8; 32], &nonce).is_err());
+    }
+
+    #[test]
+    fn contents_and_filename_keys_share_hkdf_prefix() {
+        // Both keys use context=2 + the same nonce; the 32-byte filename key is
+        // exactly the first 32 bytes of the 64-byte contents key (HKDF expand
+        // prefix property). This mirrors the kernel's per-mode key derivation.
+        let master = hex(METADATA_KEY_HEX);
+        let nonce = [0x11u8; 16];
+        let contents = derive_contents_key(&master, &nonce).unwrap();
+        let filename = derive_filename_key(&master, &nonce).unwrap();
+        assert_eq!(contents.len(), 64);
+        assert_eq!(filename.len(), 32);
+        assert_eq!(&contents[..32], &filename[..]);
     }
 }
