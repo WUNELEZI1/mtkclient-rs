@@ -1,3 +1,14 @@
+// Self-alias so the whole codebase can keep `use log::{info, ...}` and
+// `log::LevelFilter` unchanged — `log` now resolves to our in-crate facade
+// (src/logging.rs) instead of the external crate.
+extern crate self as log;
+pub use logging::{
+    __log, LOGGER_ENABLED, Level, LevelFilter, Log, Metadata, Record, SetLoggerError,
+    level_enabled, max_level, set_boxed_logger, set_max_level,
+};
+// The log macros are #[macro_export]-ed at the crate root, so no `use log::{...}`
+// is needed here (and adding one would collide with the exports).
+
 use crate::app::TeeLogger;
 use crate::app::TerminalLogger;
 #[cfg(target_os = "windows")]
@@ -6,14 +17,13 @@ use crate::app::cmd_avb_offline;
 #[cfg(target_os = "windows")]
 use crate::app::{SetConsoleCP, SetConsoleOutputCP};
 use crate::color::Colorize;
-use clap::Parser;
-use log::{debug, error, info, warn};
 use std::sync::Mutex;
 
 mod app;
 mod cancel;
 mod cmd;
 mod color;
+mod compress;
 // Note: this was once mistakenly written as `#[path = "connection/mod.rs"] mod confirm;`,
 // making `crate::confirm` actually point to the connection module while src/confirm/mod.rs was never compiled
 // (effectively disabling the danger-operation confirmer). The two modules must be declared independently.
@@ -30,6 +40,7 @@ mod format;
 mod fs;
 mod fskit;
 mod i18n;
+mod logging;
 mod ops;
 mod partition;
 mod preloader;
@@ -153,6 +164,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             eprintln!("{}", e);
             std::process::exit(2);
         }
+        return Ok(());
+    }
+
+    // `--version`/`-V`: clap used to print the version and exit; the version banner
+    // was already printed above, so a clean return reproduces that behavior.
+    let is_version = argv.iter().skip(1).any(|a| a == "--version" || a == "-V");
+    if is_version {
         return Ok(());
     }
 

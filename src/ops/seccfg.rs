@@ -193,7 +193,7 @@ impl Op for SeccfgOp {
         // Build the new header + signature (real devices use HACC/SEJ; the simulation returns the digest as-is)
         let (header, new_lock, new_dm, _) =
             crate::security::seccfg::build::build_v4_header(&v4, self.action.flag())?;
-        let digest = crate::crypto::sha::Sha256::digest(header);
+        let digest = crate::crypto::hash::Sha256::digest(header);
         let enc = ctx.session.seccfg_sign(&digest, &v4.hwtype)?;
         let image =
             crate::security::seccfg::build::pad_seccfg_image(&header, &enc, span.size as usize);
