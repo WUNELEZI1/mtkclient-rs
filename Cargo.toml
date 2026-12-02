@@ -23,14 +23,16 @@ log = { version = "0.4", features = ["std"] }
 clap = { version = "4", default-features = false, features = ["std", "derive", "help"] }
 # Serial transport. Default features are off to avoid the Linux-only libudev dependency.
 serialport = { version = "4.7", default-features = false }
-# Crypto primitives (SHA-256 is implemented in src/sha.rs).
+# Crypto primitives — all on a single cipher 0.5 stack (no parallel 0.4 tree).
+# SHA-256 legacy helper lives in src/sha.rs; fscrypt/SHA-512 uses the sha2 crate.
 aes = "0.9"
 cbc = "0.2"
+xts-mode = "0.6"          # AES-256-XTS (block layer + fscrypt contents)
+cts = "0.7"               # AES-256-CTS / CBC-CS3 (fscrypt filenames)
 # fscrypt / soft-keymaster key derivation & unwrap (offline userdata decryption).
-# These bring a parallel cipher 0.4 stack; Cargo resolves both alongside aes 0.9.
-sha2 = "0.10"
-hkdf = "0.12"
-aes-gcm = "0.10"
+sha2 = "0.11"
+hkdf = "0.13"
+aes-gcm = "0.11"
 # ramdisk decompression: gzip (flate2, pure Rust) and xz (lzma_rs); lz4 is built in.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 lzma-rs = "0.3"
