@@ -49,10 +49,10 @@ pub fn create_cmd(name: &str, version: &str, args: &[(Option<&str>, &str, String
     // Named sections (in first-appearance order)
     let mut seen: Vec<&str> = Vec::new();
     for (section, _, _) in args {
-        if let Some(name) = section {
-            if !seen.contains(name) {
-                seen.push(name);
-            }
+        if let Some(name) = section
+            && !seen.contains(name)
+        {
+            seen.push(name);
         }
     }
     for name in seen {

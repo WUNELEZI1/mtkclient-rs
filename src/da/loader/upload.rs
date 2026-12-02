@@ -47,18 +47,17 @@ impl<'a> DAXFlash<'a> {
     /// init() already parsed with the correct hw code, so upload_da can reuse it without re-parsing
     fn load_da_with_regions(&mut self) -> Result<(Vec<u8>, Vec<DaRegion>), String> {
         // Prefer the background-thread pre-parse result (including header parsing)
-        if let Some(ref parsed_arc) = self.preloader.da_parsed {
-            if let Ok(guard) = parsed_arc.lock() {
-                if let Some((data, regions)) = guard.as_ref() {
-                    trace!(
-                        "[DA_PRELOAD] 使用后台线程预解析的 DA 数据 ({} 字节, {} regions)",
-                        data.len(),
-                        regions.len()
-                    );
-                    self.da_file_data = Some(data.clone());
-                    return Ok((data.clone(), regions.clone()));
-                }
-            }
+        if let Some(ref parsed_arc) = self.preloader.da_parsed
+            && let Ok(guard) = parsed_arc.lock()
+            && let Some((data, regions)) = guard.as_ref()
+        {
+            trace!(
+                "[DA_PRELOAD] 使用后台线程预解析的 DA 数据 ({} 字节, {} regions)",
+                data.len(),
+                regions.len()
+            );
+            self.da_file_data = Some(data.clone());
+            return Ok((data.clone(), regions.clone()));
         }
 
         // Fallback: synchronous read + parse (use the chip da_code to match entries in the DA file)

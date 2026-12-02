@@ -33,6 +33,7 @@ impl Op for PrintGptOp {
 
         println!();
         println!("──────── 设备信息 ────────");
+        let emmc_desc = format!("  ({})", info.emmc_type);
         println!(
             "  芯片: {}  hw=0x{:04X}  da=0x{:04X}  {}{}",
             if info.name.is_empty() {
@@ -43,7 +44,7 @@ impl Op for PrintGptOp {
             info.hw_code,
             info.da_code,
             info.protocol,
-            format!("  ({})", info.emmc_type)
+            emmc_desc
         );
         if let Some(slot) = info.slot {
             println!("  活动槽   : {}", slot);
@@ -87,7 +88,7 @@ impl Op for PrintGptOp {
             info.boot2,
             sup.as_ref(),
         );
-        info!("{}", format!("GPT 读取成功：{} 个分区", count));
+        info!("GPT 读取成功：{} 个分区", count);
 
         let mut outcome = OpOutcome {
             summary: format!("GPT 已解析，{} 个分区", count),

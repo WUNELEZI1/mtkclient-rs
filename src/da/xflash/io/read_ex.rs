@@ -38,10 +38,10 @@ impl<'a> DAXFlash<'a> {
         //    Some devices/DA return an unexpected status for GET_PKT_LEN, but the read loop
         //    follows the actual packet split returned by the device, so do not abort on failure;
         //    this avoids needless failures of read-only commands such as printgpt.
-        if let Ok(data) = self.send_devctrl(GET_PKT_LEN, None) {
-            if let Some(read_plen) = parse_packet_length(&data) {
-                trace!("[readflash_data_ex] DA 读包长度 {} 字节", read_plen);
-            }
+        if let Ok(data) = self.send_devctrl(GET_PKT_LEN, None)
+            && let Some(read_plen) = parse_packet_length(&data)
+        {
+            trace!("[readflash_data_ex] DA 读包长度 {} 字节", read_plen);
         }
 
         // 2. Send the READ_DATA command and its parameters

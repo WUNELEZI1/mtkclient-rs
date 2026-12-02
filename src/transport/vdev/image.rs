@@ -58,7 +58,7 @@ pub(super) fn build_pages(profile: &DeviceProfile) -> std::collections::HashMap<
                     hdr[16..20].copy_from_slice(&profile.seccfg_dm_verity.to_le_bytes());
                     hdr[20..24].copy_from_slice(&0u32.to_le_bytes()); // sboot_runtime
                     hdr[24..28].copy_from_slice(&0x4545_4545u32.to_le_bytes());
-                    let digest = crate::sha::Sha256::digest(hdr);
+                    let digest = crate::crypto::sha::Sha256::digest(hdr);
                     let mut img = hdr.to_vec();
                     img.extend_from_slice(&digest);
                     put(addr, &img);

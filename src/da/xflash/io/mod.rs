@@ -17,6 +17,18 @@ use std::time::Duration;
 use crate::da::xflash::DAXFlash;
 use crate::usb::log::QUIET_USB_READ;
 
+/// Channels + worker handle returned by [`spawn_dump_writer`]:
+/// data channel (send), buffer-recycle channel (recv), and the writer thread's join handle.
+type DumpWriterBundle = (
+    SyncSender<Option<Vec<u8>>>,
+    Receiver<Vec<u8>>,
+    std::thread::JoinHandle<Result<u64, String>>,
+);
+/// Data channel: carries dump chunks (`None` signals end-of-stream).
+type DataChannel = (SyncSender<Option<Vec<u8>>>, Receiver<Option<Vec<u8>>>);
+/// Buffer-recycle channel: returns drained buffers to the producer.
+type RecycleChannel = (SyncSender<Vec<u8>>, Receiver<Vec<u8>>);
+
 pub(crate) mod read;
 pub(crate) mod read_ex;
 pub(crate) mod write;
@@ -159,24 +171,15 @@ fn spawn_dump_writer(
     parttype: u32,
     start_offset: u64,
     packet_len: Option<usize>,
-) -> Result<
-    (
-        SyncSender<Option<Vec<u8>>>,
-        Receiver<Vec<u8>>,
-        std::thread::JoinHandle<Result<u64, String>>,
-    ),
-    String,
-> {
+) -> Result<DumpWriterBundle, String> {
     const CHANNEL_CAP: usize = 128;
     const FLUSH_INTERVAL: u64 = 128 * 1024 * 1024;
     const RESUME_INTERVAL: u64 = 64 * 1024 * 1024;
     const BUF_WRITER_CAP: usize = 64 * 1024 * 1024;
 
     let output_path = output_file.to_string();
-    let (tx, rx): (SyncSender<Option<Vec<u8>>>, Receiver<Option<Vec<u8>>>) =
-        mpsc::sync_channel(CHANNEL_CAP);
-    let (recycle_tx, recycle_rx): (SyncSender<Vec<u8>>, Receiver<Vec<u8>>) =
-        mpsc::sync_channel(CHANNEL_CAP);
+    let (tx, rx): DataChannel = mpsc::sync_channel(CHANNEL_CAP);
+    let (recycle_tx, recycle_rx): RecycleChannel = mpsc::sync_channel(CHANNEL_CAP);
 
     let handle = std::thread::Builder::new()
         .name("flash_dump_writer".to_string())

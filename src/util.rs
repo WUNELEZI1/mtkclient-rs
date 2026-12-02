@@ -104,7 +104,7 @@ pub fn hex_dump(data: &[u8], base_addr: u64) -> String {
         let ascii_part: String = chunk
             .iter()
             .map(|&b| {
-                if b >= 0x20 && b < 0x7F {
+                if (0x20..0x7F).contains(&b) {
                     b as char
                 } else {
                     '.'

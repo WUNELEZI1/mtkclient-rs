@@ -82,31 +82,31 @@ pub fn inspect_userdata(data: &[u8]) -> Result<LayoutInfo, FsError> {
     }
 
     // ext4: magic at 0x438.
-    if let Some(magic) = read_u16_le(data, EXT4_SB_OFFSET + EXT4_MAGIC_OFF) {
-        if magic == EXT4_MAGIC {
-            let feat = read_u32_le(data, EXT4_SB_OFFSET + EXT4_FEATURE_INCOMPAT_OFF)
-                .ok_or_else(|| FsError::InvalidInput("ext4 feature 字段越界".into()))?;
-            return Ok(LayoutInfo {
-                kind: FsKind::Ext4,
-                fscrypt_feature: (feat & EXT4_INCOMPAT_ENCRYPT) != 0,
-                magic: magic as u32,
-                note: format!("ext4 superblock, feature_incompat=0x{feat:08X}"),
-            });
-        }
+    if let Some(magic) = read_u16_le(data, EXT4_SB_OFFSET + EXT4_MAGIC_OFF)
+        && magic == EXT4_MAGIC
+    {
+        let feat = read_u32_le(data, EXT4_SB_OFFSET + EXT4_FEATURE_INCOMPAT_OFF)
+            .ok_or_else(|| FsError::InvalidInput("ext4 feature 字段越界".into()))?;
+        return Ok(LayoutInfo {
+            kind: FsKind::Ext4,
+            fscrypt_feature: (feat & EXT4_INCOMPAT_ENCRYPT) != 0,
+            magic: magic as u32,
+            note: format!("ext4 superblock, feature_incompat=0x{feat:08X}"),
+        });
     }
 
     // f2fs: magic at 1024 + 0x000.
-    if let Some(magic) = read_u32_le(data, F2FS_SB_OFFSET + F2FS_MAGIC_OFF) {
-        if magic == F2FS_MAGIC {
-            let feat = read_u32_le(data, F2FS_SB_OFFSET + F2FS_FEATURE_OFF)
-                .ok_or_else(|| FsError::InvalidInput("f2fs feature 字段越界".into()))?;
-            return Ok(LayoutInfo {
-                kind: FsKind::F2fs,
-                fscrypt_feature: (feat & F2FS_FEATURE_ENCRYPT) != 0,
-                magic,
-                note: format!("f2fs superblock, feature=0x{feat:08X}"),
-            });
-        }
+    if let Some(magic) = read_u32_le(data, F2FS_SB_OFFSET + F2FS_MAGIC_OFF)
+        && magic == F2FS_MAGIC
+    {
+        let feat = read_u32_le(data, F2FS_SB_OFFSET + F2FS_FEATURE_OFF)
+            .ok_or_else(|| FsError::InvalidInput("f2fs feature 字段越界".into()))?;
+        return Ok(LayoutInfo {
+            kind: FsKind::F2fs,
+            fscrypt_feature: (feat & F2FS_FEATURE_ENCRYPT) != 0,
+            magic,
+            note: format!("f2fs superblock, feature=0x{feat:08X}"),
+        });
     }
 
     // Report the first u32 as a diagnostic hint; do not claim a filesystem.

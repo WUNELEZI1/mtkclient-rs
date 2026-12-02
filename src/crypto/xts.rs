@@ -49,7 +49,8 @@ fn validate(key: &[u8], tweak: &[u8], data: &mut [u8]) -> Result<(), FsError> {
             tweak.len()
         )));
     }
-    if data.is_empty() || data.len() % BLOCK != 0 || data.len() as u64 > MAX_SECTOR_BYTES {
+    if data.is_empty() || !data.len().is_multiple_of(BLOCK) || data.len() as u64 > MAX_SECTOR_BYTES
+    {
         return Err(FsError::InvalidInput(format!(
             "XTS data must be a non-zero {BLOCK}-byte multiple <= {MAX_SECTOR_BYTES}, got {}",
             data.len()

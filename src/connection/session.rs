@@ -294,9 +294,7 @@ pub fn save_gpt_cache_path(path: &str) {
 
 pub fn get_gpt_cache_path() -> Option<String> {
     let state = SessionState::load()?;
-    if state.device_fingerprint.is_none() {
-        return None;
-    }
+    state.device_fingerprint.as_ref()?;
     state.gpt_cache_path
 }
 

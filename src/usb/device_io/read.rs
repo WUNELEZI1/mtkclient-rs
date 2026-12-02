@@ -190,15 +190,13 @@ impl UsbDevice {
 
         let max_packet_size = self.in_ep_max_packet_size;
         let pending_copied = drain_pending_into(&mut self.in_buf, buf);
-        if pending_copied > 0 {
-            if !quiet {
-                trace!(
-                    "[USB READ EXACT] got {} bytes from pending (total: {}/{})",
-                    pending_copied,
-                    pending_copied,
-                    buf.len()
-                );
-            }
+        if pending_copied > 0 && !quiet {
+            trace!(
+                "[USB READ EXACT] got {} bytes from pending (total: {}/{})",
+                pending_copied,
+                pending_copied,
+                buf.len()
+            );
         }
         let mut total = pending_copied;
         let mut overread = Vec::new();

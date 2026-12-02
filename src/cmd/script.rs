@@ -73,9 +73,8 @@ fn parse_script(path: &str) -> Result<ScriptFile, Box<dyn std::error::Error>> {
         let colon_pos = after_key.find(':')?;
         let after_colon = after_key[colon_pos + 1..].trim_start();
 
-        if after_colon.starts_with('"') {
+        if let Some(inner) = after_colon.strip_prefix('"') {
             // String value
-            let inner = &after_colon[1..];
             let end = inner.find('"')?;
             Some(inner[..end].to_string())
         } else if after_colon.starts_with("true") {
@@ -224,10 +223,7 @@ pub fn cmd_run(
             break;
         }
 
-        info!(
-            "{}",
-            format!("[{}/{}] {}", i + 1, script.commands.len(), cmd_str.cyan())
-        );
+        info!("[{}/{}] {}", i + 1, script.commands.len(), cmd_str.cyan());
 
         // Parse the command
         let parts: Vec<String> = cmd_str.split_whitespace().map(String::from).collect();

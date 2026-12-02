@@ -118,10 +118,10 @@ fn search_in_base_dir(base_dir: &Path, rel_path: &str) -> Option<PathBuf> {
 /// 5. Fallback: join directly under the executable directory
 pub fn get_exe_relative_path(rel_path: &str) -> PathBuf {
     // 0. --data-dir override (highest priority)
-    if let Some(data_dir) = DATA_DIR.get() {
-        if let Some(found) = search_in_base_dir(data_dir, rel_path) {
-            return found;
-        }
+    if let Some(data_dir) = DATA_DIR.get()
+        && let Some(found) = search_in_base_dir(data_dir, rel_path)
+    {
+        return found;
     }
 
     if let Ok(current_exe) = env::current_exe()

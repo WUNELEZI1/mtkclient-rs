@@ -25,10 +25,10 @@ pub(crate) fn compute_read_resume_offset(output: &str, size: u64) -> u64 {
     }
     // Partially present: truncate to a 512-byte boundary and resume from there
     let aligned = (existing / 512) * 512;
-    if aligned != existing {
-        if let Ok(file) = std::fs::OpenOptions::new().write(true).open(output) {
-            let _ = file.set_len(aligned);
-        }
+    if aligned != existing
+        && let Ok(file) = std::fs::OpenOptions::new().write(true).open(output)
+    {
+        let _ = file.set_len(aligned);
     }
     aligned
 }

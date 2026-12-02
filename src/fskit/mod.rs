@@ -12,7 +12,7 @@
 //! reports every capability as `Unsupported` and never fabricates success.
 //!
 //! Dependency direction: `fskit` depends only on `error` and pure helpers
-//! (`crate::sha`, `crate::util`); it never touches USB / DA / Session.
+//! (`crate::crypto::sha`, `crate::util`); it never touches USB / DA / Session.
 //!
 //! `dead_code` is allowed at module scope: the contract, guards and stub are
 //! established first (with their own tests); the CLI / simulator wiring that

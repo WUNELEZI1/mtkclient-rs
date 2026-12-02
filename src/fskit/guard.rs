@@ -79,7 +79,7 @@ pub fn check_crc32(what: &'static str, data: &[u8], expected: u32) -> Result<(),
 
 /// Verify a SHA-256 digest over `data` against a stored 32-byte value.
 pub fn check_sha256(what: &'static str, data: &[u8], expected: &[u8]) -> Result<(), FsError> {
-    let got = crate::sha::Sha256::digest(data);
+    let got = crate::crypto::sha::Sha256::digest(data);
     if expected.len() != got.len() || expected != got.as_slice() {
         Err(FsError::Sha256Mismatch { what })
     } else {
