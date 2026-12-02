@@ -3,7 +3,7 @@
 //! - Parse: detect the SW / V2 / V3 / V4 encryption type
 //! - Build: modify lock_state + dm_verity_state, matching Python mtkclient
 
-use crate::crypto::sha::Sha256;
+use crate::crypto::hash::Sha256;
 use log::info;
 
 use crate::security::sej::sej_sec_cfg_sw_decrypt;

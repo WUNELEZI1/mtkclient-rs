@@ -1,7 +1,8 @@
 //! User command entry points.
 //!
 //! Submodules:
-//! - `cli`            — CLI argument parsing
+//! - `cli`            — CLI argument struct + defaults
+//! - `argparse`       — zero-dependency argument parser (replaces clap)
 //! - `dump`           — image extraction such as dumppreloader
 //! - `io`             — IO commands such as r/w/e/reboot/slot
 //! - `partition_table` — partition table commands such as printgpt / rl / wl
@@ -13,6 +14,7 @@
 //! - `print_help`       — print help information
 //! - `handle_command`   — single-command entry (Phase1 dump/bypass + Phase2 DA commands)
 
+pub mod argparse;
 pub mod bootimg;
 pub mod buildprop;
 pub mod cli;

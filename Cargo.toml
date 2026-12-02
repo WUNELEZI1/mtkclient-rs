@@ -17,14 +17,12 @@ default = ["winusb-driver"]
 winusb-driver = ["dep:wdi-rs"]
 
 [dependencies]
-# Logging facade; formatter and module filter are custom, `std` provides set_boxed_logger.
-log = { version = "0.4", features = ["std"] }
-# CLI parsing with trimmed default features (std + derive + help only).
-clap = { version = "4", default-features = false, features = ["std", "derive", "help"] }
+# Logging facade is in-house (src/logging.rs) — zero dependency.
+# CLI parsing is in-house (src/cmd/argparse.rs) — zero dependency.
 # Serial transport. Default features are off to avoid the Linux-only libudev dependency.
 serialport = { version = "4.7", default-features = false }
 # Crypto primitives — all on a single cipher 0.5 stack (no parallel 0.4 tree).
-# SHA-256 legacy helper lives in src/sha.rs; fscrypt/SHA-512 uses the sha2 crate.
+# All hashing (SHA-256 + SHA-512) comes from sha2; no in-house crypto remains.
 aes = "0.9"
 cbc = "0.2"
 xts-mode = "0.6"          # AES-256-XTS (block layer + fscrypt contents)
@@ -33,9 +31,7 @@ cts = "0.7"               # AES-256-CTS / CBC-CS3 (fscrypt filenames)
 sha2 = "0.11"
 hkdf = "0.13"
 aes-gcm = "0.11"
-# ramdisk decompression: gzip (flate2, pure Rust) and xz (lzma_rs); lz4 is built in.
-flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
-lzma-rs = "0.3"
+# Ramdisk decompression (gzip/xz/lz4) is in-house (src/compress/) — zero dependency.
 # USB transport: pure-Rust nusb with the WinUSB backend; synchronous I/O only.
 nusb = { version = "0.2.5", default-features = false }
 # Progress bar (custom implementation, see src/progress.rs).

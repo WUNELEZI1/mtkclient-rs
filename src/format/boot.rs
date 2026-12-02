@@ -8,8 +8,6 @@
 //! This module performs no device I/O and prints nothing; the command layer owns
 //! all user-facing output.
 
-use std::io::{Cursor, Read};
-
 const BOOT_MAGIC: &[u8; 8] = b"ANDROID!";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -190,19 +188,13 @@ pub fn decompress(data: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 fn gzip_decompress(data: &[u8]) -> Result<Vec<u8>, String> {
-    use flate2::read::GzDecoder;
-    let mut d = GzDecoder::new(Cursor::new(data));
-    let mut out = Vec::new();
-    d.read_to_end(&mut out)
-        .map_err(|e| format!("gzip 解压失败: {}", e))?;
-    Ok(out)
+    // Zero-dependency DEFLATE/gzip from src/compress (ported from fs_toolkit-rs).
+    crate::compress::gzip_decompress(data).map_err(|e| format!("gzip 解压失败: {e}"))
 }
 
 fn xz_decompress(data: &[u8]) -> Result<Vec<u8>, String> {
-    let mut out = Vec::new();
-    lzma_rs::xz_decompress(&mut Cursor::new(data), &mut out)
-        .map_err(|e| format!("xz 解压失败: {}", e))?;
-    Ok(out)
+    // Zero-dependency XZ/LZMA2 from src/compress (ported from fs_toolkit-rs).
+    crate::compress::xz_decompress(data).map_err(|e| format!("xz 解压失败: {e}"))
 }
 
 fn lz4_legacy_decompress(data: &[u8]) -> Result<Vec<u8>, String> {
