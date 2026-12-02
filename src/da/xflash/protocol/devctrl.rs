@@ -322,7 +322,7 @@ impl<'a> DAXFlash<'a> {
                     // Not a known numeric value; try parsing as a UTF-8 string
                     let s = String::from_utf8_lossy(&data).trim().to_string();
                     if s.is_empty() || !s.chars().all(|c| c.is_ascii_graphic() || c == ' ') {
-                        trace!("  USB 速度: 未知值 0x{:08X}, raw={:02X?}", val, &data);
+                        trace!("  USB 速度: 未知值 0x{:08X}, raw={:02X?}", val, data);
                         return Ok("unknown".to_string());
                     }
                     // Valid string: return it directly
@@ -334,7 +334,7 @@ impl<'a> DAXFlash<'a> {
             // Fewer than 4 bytes: try string parsing
             let s = String::from_utf8_lossy(&data).trim().to_string();
             if s.is_empty() || !s.chars().all(|c| c.is_ascii_graphic() || c == ' ') {
-                trace!("  USB 速度: raw={:02X?}", &data);
+                trace!("  USB 速度: raw={:02X?}", data);
                 "unknown".to_string()
             } else {
                 s

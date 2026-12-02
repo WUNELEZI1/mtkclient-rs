@@ -285,13 +285,10 @@ pub fn print_group_help(group_token: &str) -> Result<(), String> {
                 .join(", ")
         )
     })?;
-    println!(
-        "{}",
-        format!("命令分组: {} — {}", group.token(), group.label())
-    );
+    println!("命令分组: {} — {}", group.token(), group.label());
     println!();
     print!("{}", spec::format_table(Some(group), false));
-    println!("{}", "提示: (!) 标记为不可逆/高危操作，执行前请确认备份。");
+    println!("提示: (!) 标记为不可逆/高危操作，执行前请确认备份。");
     Ok(())
 }
 

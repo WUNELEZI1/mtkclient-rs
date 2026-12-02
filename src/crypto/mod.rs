@@ -20,6 +20,7 @@ pub mod fscrypt;
 pub mod fstab;
 pub mod layout;
 pub mod metadata;
+pub mod sha;
 pub mod xts;
 
 #[cfg(test)]

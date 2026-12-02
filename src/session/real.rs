@@ -141,10 +141,10 @@ impl Session for RealSession<'_, '_> {
     }
 
     fn super_metadata(&mut self) -> Option<crate::partition::lp::SuperMetadata> {
-        if self.da.super_metadata.is_none() {
-            if let Err(e) = self.da.ensure_super_metadata() {
-                log::debug!("加载 super 动态分区元数据失败: {}", e);
-            }
+        if self.da.super_metadata.is_none()
+            && let Err(e) = self.da.ensure_super_metadata()
+        {
+            log::debug!("加载 super 动态分区元数据失败: {}", e);
         }
         self.da.super_metadata.clone()
     }

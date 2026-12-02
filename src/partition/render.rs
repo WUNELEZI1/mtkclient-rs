@@ -212,38 +212,36 @@ pub fn print_gpt_table(
         }
 
         // When reaching the super partition, expand its logical partitions immediately
-        if entry.name.to_lowercase() == "super" {
-            if let Some(ref meta) = super_metadata {
-                if !meta.partitions.is_empty() {
-                    let total_lp = meta.partitions.len();
-                    for (j, lp) in meta.partitions.iter().enumerate() {
-                        let (off, size) = meta.find_partition(&lp.name).unwrap_or((0, 0));
-                        let is_last = j + 1 == total_lp;
-                        let branch = if is_last { "└─" } else { "├─" };
-                        let ab_tag = if lp.is_slot_suffixed() {
-                            let suffix = if lp.name.ends_with("_a") {
-                                " [A-slot]".cyan()
-                            } else if lp.name.ends_with("_b") {
-                                " [B-slot]".magenta()
-                            } else {
-                                "".into()
-                            };
-                            suffix
-                        } else {
-                            "".into()
-                        };
-                        let lp_line = format!(
-                            "     {} {}  offset=0x{:08X}  size=0x{:08X} ({}){}",
-                            branch.cyan(),
-                            pad_display_width(&lp.name, 20, false),
-                            off,
-                            size,
-                            format_size(size),
-                            ab_tag,
-                        );
-                        println!("{}", lp_line.dimmed());
+        if entry.name.to_lowercase() == "super"
+            && let Some(meta) = super_metadata
+            && !meta.partitions.is_empty()
+        {
+            let total_lp = meta.partitions.len();
+            for (j, lp) in meta.partitions.iter().enumerate() {
+                let (off, size) = meta.find_partition(&lp.name).unwrap_or((0, 0));
+                let is_last = j + 1 == total_lp;
+                let branch = if is_last { "└─" } else { "├─" };
+                let ab_tag = if lp.is_slot_suffixed() {
+                    if lp.name.ends_with("_a") {
+                        " [A-slot]".cyan()
+                    } else if lp.name.ends_with("_b") {
+                        " [B-slot]".magenta()
+                    } else {
+                        "".into()
                     }
-                }
+                } else {
+                    "".into()
+                };
+                let lp_line = format!(
+                    "     {} {}  offset=0x{:08X}  size=0x{:08X} ({}){}",
+                    branch.cyan(),
+                    pad_display_width(&lp.name, 20, false),
+                    off,
+                    size,
+                    format_size(size),
+                    ab_tag,
+                );
+                println!("{}", lp_line.dimmed());
             }
         }
     }

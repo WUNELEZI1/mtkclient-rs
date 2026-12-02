@@ -165,10 +165,8 @@ pub fn warn_after_write(session: &mut dyn Session, part: &str) {
             );
             eprintln!(
                 "{}",
-                format!(
-                    "      未关闭验证时刷入修改过的镜像，开机可能校验失败、无法启动。\n\
-                     \x20     建议先执行 `mtkclient-rs vbmeta disable-verification`（或解锁 BL）再刷。"
-                )
+                "      未关闭验证时刷入修改过的镜像，开机可能校验失败、无法启动。\n\
+                     \x20     建议先执行 `mtkclient-rs vbmeta disable-verification`（或解锁 BL）再刷。".to_string()
                 .red()
             );
         }

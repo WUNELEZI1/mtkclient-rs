@@ -56,15 +56,12 @@ pub fn run_sim(
         virt
     };
     println!(
-        "{}",
-        format!(
-            "[sim] 虚拟设备: {}  hw=0x{:04X}  da=0x{:04X}  proto={}  safety=0x{:X}",
-            profile.name,
-            profile.hw_code,
-            profile.da_code,
-            if profile.v6 { "V6" } else { "V5" },
-            profile.safety
-        )
+        "[sim] 虚拟设备: {}  hw=0x{:04X}  da=0x{:04X}  proto={}  safety=0x{:X}",
+        profile.name,
+        profile.hw_code,
+        profile.da_code,
+        if profile.v6 { "V6" } else { "V5" },
+        profile.safety
     );
 
     let da = match app_config.da_path.as_deref() {

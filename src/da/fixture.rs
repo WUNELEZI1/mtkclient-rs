@@ -150,10 +150,10 @@ impl Fixture {
     pub fn is_ordered(&self) -> bool {
         let mut last = None;
         for (seg, _) in &self.segments {
-            if let Some(prev) = last {
-                if *seg < prev {
-                    return false;
-                }
+            if let Some(prev) = last
+                && *seg < prev
+            {
+                return false;
             }
             last = Some(*seg);
         }

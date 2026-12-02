@@ -69,6 +69,10 @@ impl<'a> DAXFlash<'a> {
     /// - `resume_input`: input file path (used to save/update the `.wresume` file on cancellation)
     /// - `base_addr`: original partition start address (without the start_offset adjustment)
     /// - `original_total`: original total write size (without subtracting start_offset)
+    // Signature is kept aligned with Python mtkclient's write_flash_data_stream:
+    // addr / reader / total / storage / parttype / start_offset / resume_input are
+    // all distinct protocol inputs, not factors of one concept.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn write_flash_data_stream(
         &mut self,
         addr: u64,
@@ -206,19 +210,12 @@ impl<'a> DAXFlash<'a> {
     pub(crate) fn write_flash_data(
         &mut self,
         addr: u64,
-        data: &[u8],
+        mut data: &[u8],
         storage: u32,
         parttype: u32,
     ) -> Result<(), String> {
-        self.write_flash_data_stream(
-            addr,
-            &mut data.as_ref(),
-            data.len() as u64,
-            storage,
-            parttype,
-            0,
-            "",
-        )
+        let total = data.len() as u64;
+        self.write_flash_data_stream(addr, &mut data, total, storage, parttype, 0, "")
     }
 
     /// Read the final write status, supporting 0x00010004 retry

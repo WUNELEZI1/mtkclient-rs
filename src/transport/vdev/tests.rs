@@ -397,7 +397,7 @@ fn chaos_drop_truncates_read_and_loses_tail() {
     }
     let mut buf = [0u8; 16];
     let n = dev.read(&mut buf).unwrap();
-    assert!(n >= 1 && n < 16, "丢包应截断返回，实际 {}", n);
+    assert!((1..16).contains(&n), "丢包应截断返回，实际 {}", n);
     assert_eq!(dev.out.len(), 0, "尾部被丢的字节应真的丢弃（真丢包）");
     assert!(buf[..n].iter().enumerate().all(|(i, b)| *b == i as u8));
 }

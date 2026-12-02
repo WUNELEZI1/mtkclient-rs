@@ -16,6 +16,12 @@ use nusb::MaybeFuture;
 use nusb::descriptors::TransferType;
 use std::time::Duration;
 
+/// Paired IN/OUT bulk endpoints for a USB interface.
+type BulkEndpointPair = (
+    nusb::Endpoint<nusb::transfer::Bulk, nusb::transfer::In>,
+    nusb::Endpoint<nusb::transfer::Bulk, nusb::transfer::Out>,
+);
+
 /// Default USB bulk endpoints (used when discovery fails)
 const DEFAULT_OUT_EP: u8 = 0x01;
 const DEFAULT_IN_EP: u8 = 0x81;
@@ -292,13 +298,7 @@ impl UsbDevice {
         interface: &nusb::Interface,
         in_ep_addr: u8,
         out_ep_addr: u8,
-    ) -> Result<
-        (
-            nusb::Endpoint<nusb::transfer::Bulk, nusb::transfer::In>,
-            nusb::Endpoint<nusb::transfer::Bulk, nusb::transfer::Out>,
-        ),
-        String,
-    > {
+    ) -> Result<BulkEndpointPair, String> {
         let in_ep_handle = interface
             .endpoint::<nusb::transfer::Bulk, nusb::transfer::In>(in_ep_addr)
             .map_err(|e| {
@@ -351,22 +351,22 @@ impl UsbDevice {
     }
 
     pub fn cancel_pending_transfers(&mut self) {
-        if let Some(ep_in) = self.in_ep_handle.as_mut() {
-            if ep_in.pending() > 0 {
-                trace!("[USB] 取消 {} 个挂起 IN 传输", ep_in.pending());
-                ep_in.cancel_all();
-                while ep_in.pending() > 0 {
-                    let _ = ep_in.wait_next_complete(Duration::from_millis(10));
-                }
+        if let Some(ep_in) = self.in_ep_handle.as_mut()
+            && ep_in.pending() > 0
+        {
+            trace!("[USB] 取消 {} 个挂起 IN 传输", ep_in.pending());
+            ep_in.cancel_all();
+            while ep_in.pending() > 0 {
+                let _ = ep_in.wait_next_complete(Duration::from_millis(10));
             }
         }
-        if let Some(ep_out) = self.out_ep_handle.as_mut() {
-            if ep_out.pending() > 0 {
-                trace!("[USB] 取消 {} 个挂起 OUT 传输", ep_out.pending());
-                ep_out.cancel_all();
-                while ep_out.pending() > 0 {
-                    let _ = ep_out.wait_next_complete(Duration::from_millis(10));
-                }
+        if let Some(ep_out) = self.out_ep_handle.as_mut()
+            && ep_out.pending() > 0
+        {
+            trace!("[USB] 取消 {} 个挂起 OUT 传输", ep_out.pending());
+            ep_out.cancel_all();
+            while ep_out.pending() > 0 {
+                let _ = ep_out.wait_next_complete(Duration::from_millis(10));
             }
         }
     }
@@ -374,16 +374,16 @@ impl UsbDevice {
     /// Clear pending IN data so leftovers from reads do not disturb later writes
     pub fn drain_pending(&mut self) {
         self.in_buf.clear();
-        if let Some(ep_in) = self.in_ep_handle.as_mut() {
-            if ep_in.pending() > 0 {
-                trace!(
-                    "[USB] drain_pending: 取消 {} 个挂起 IN 传输",
-                    ep_in.pending()
-                );
-                ep_in.cancel_all();
-                while ep_in.pending() > 0 {
-                    let _ = ep_in.wait_next_complete(Duration::from_millis(10));
-                }
+        if let Some(ep_in) = self.in_ep_handle.as_mut()
+            && ep_in.pending() > 0
+        {
+            trace!(
+                "[USB] drain_pending: 取消 {} 个挂起 IN 传输",
+                ep_in.pending()
+            );
+            ep_in.cancel_all();
+            while ep_in.pending() > 0 {
+                let _ = ep_in.wait_next_complete(Duration::from_millis(10));
             }
         }
         // Read once with a short timeout to clear possible leftover IN data
@@ -401,13 +401,13 @@ impl UsbDevice {
         self.in_buf.clear();
 
         // First cancel pending IN transfers
-        if let Some(ep_in) = self.in_ep_handle.as_mut() {
-            if ep_in.pending() > 0 {
-                trace!("[USB] drain_pipes: 取消 {} 个挂起 IN 传输", ep_in.pending());
-                ep_in.cancel_all();
-                while ep_in.pending() > 0 {
-                    let _ = ep_in.wait_next_complete(Duration::from_millis(10));
-                }
+        if let Some(ep_in) = self.in_ep_handle.as_mut()
+            && ep_in.pending() > 0
+        {
+            trace!("[USB] drain_pipes: 取消 {} 个挂起 IN 传输", ep_in.pending());
+            ep_in.cancel_all();
+            while ep_in.pending() > 0 {
+                let _ = ep_in.wait_next_complete(Duration::from_millis(10));
             }
         }
 

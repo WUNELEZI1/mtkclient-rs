@@ -168,7 +168,7 @@ impl Explorer {
         };
 
         println!("{}", part_name);
-        self.tree_recurse(read_fn, &lp, &sb, start_inode, "", max_depth, max_depth)
+        self.tree_recurse(read_fn, &lp, &sb, start_inode, "", max_depth)
     }
 
     fn tree_recurse<F>(
@@ -179,7 +179,6 @@ impl Explorer {
         inode_num: u32,
         prefix: &str,
         depth: usize,
-        max_depth: usize,
     ) -> Result<(), String>
     where
         F: FnMut(u64, u64) -> Result<Vec<u8>, String>,
@@ -227,15 +226,7 @@ impl Explorer {
                 } else {
                     format!("{}|   ", prefix)
                 };
-                self.tree_recurse(
-                    read_fn,
-                    lp,
-                    sb,
-                    entry.inode,
-                    &new_prefix,
-                    depth - 1,
-                    max_depth,
-                )?;
+                self.tree_recurse(read_fn, lp, sb, entry.inode, &new_prefix, depth - 1)?;
             }
         }
         Ok(())

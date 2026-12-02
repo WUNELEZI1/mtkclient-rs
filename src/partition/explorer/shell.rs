@@ -98,7 +98,7 @@ impl Explorer {
 impl Explorer {
     /// ls super — list all LP partitions
     fn cmd_ls_super(&self) {
-        println!("{:<20} {:>12} {:>12}  {}", "分区", "偏移", "大小", "标记");
+        println!("{:<20} {:>12} {:>12}  标记", "分区", "偏移", "大小");
         println!("{}", "-".repeat(60));
         for part in &self.partitions {
             let (mut total_size, mut first_offset) = (0u64, 0u64);
@@ -162,24 +162,24 @@ impl Explorer {
         }
 
         // Handle relative paths: not starting with / and currently inside a partition
-        if !trimmed.starts_with('/') {
-            if let Some(ref cur_part) = self.current_partition {
-                // Check whether it is a partition name first
-                if self.find_partition(trimmed).is_err() {
-                    // Not a partition name; join with the current path
-                    let full_target = if self.current_path.is_empty() {
-                        format!("{}", cur_part)
-                    } else {
-                        format!("{}/{}", cur_part, self.current_path)
-                    };
-                    // Join the target
-                    let full_target = if trimmed.is_empty() {
-                        full_target
-                    } else {
-                        format!("{}/{}", full_target, trimmed)
-                    };
-                    return self.cmd_ls_path(read_fn, &full_target, "");
-                }
+        if !trimmed.starts_with('/')
+            && let Some(ref cur_part) = self.current_partition
+        {
+            // Check whether it is a partition name first
+            if self.find_partition(trimmed).is_err() {
+                // Not a partition name; join with the current path
+                let full_target = if self.current_path.is_empty() {
+                    cur_part.to_string()
+                } else {
+                    format!("{}/{}", cur_part, self.current_path)
+                };
+                // Join the target
+                let full_target = if trimmed.is_empty() {
+                    full_target
+                } else {
+                    format!("{}/{}", full_target, trimmed)
+                };
+                return self.cmd_ls_path(read_fn, &full_target, "");
             }
         }
 
@@ -366,7 +366,7 @@ impl Explorer {
                     let ascii: String = file_data[off..off + 16]
                         .iter()
                         .map(|&b| {
-                            if b >= 0x20 && b < 0x7F {
+                            if (0x20..0x7F).contains(&b) {
                                 b as char
                             } else {
                                 '.'

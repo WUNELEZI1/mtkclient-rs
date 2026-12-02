@@ -44,10 +44,10 @@ pub fn handle_command(
         while i < args.len() {
             match args[i].as_str() {
                 "--via" => {
-                    if let Some(v) = args.get(i + 1) {
-                        if v == "preloader" {
-                            has_via_preloader = true;
-                        }
+                    if let Some(v) = args.get(i + 1)
+                        && v == "preloader"
+                    {
+                        has_via_preloader = true;
                     }
                     i += 2;
                 }
@@ -76,12 +76,9 @@ pub fn handle_command(
 
     // Skip preloader dump / bypass / EMI load when reusing a DA session (the DA is still running)
     if !da.daext && is_brom {
-        match cmd {
-            "dumppreloader" => {
-                super::dump::cmd_dumppreloader(da, Some(_context))?;
-                return Ok(());
-            }
-            _ => {}
+        if cmd == "dumppreloader" {
+            super::dump::cmd_dumppreloader(da, Some(_context))?;
+            return Ok(());
         }
 
         // 1. Get the target config to decide whether a bypass is needed
@@ -247,11 +244,11 @@ pub fn handle_command(
             crate::connection::reset_session();
             // Clean up any leftover read resume file to avoid an infinite loop on the next startup
             // Note: the write resume file is not cleaned here; keep it for checkpoint resume
-            if cmd == "r" {
-                if let Some(output) = app_config.cmd_args.get(1) {
-                    let resume_path = crate::resume::read_resume_path(output);
-                    let _ = std::fs::remove_file(&resume_path);
-                }
+            if cmd == "r"
+                && let Some(output) = app_config.cmd_args.get(1)
+            {
+                let resume_path = crate::resume::read_resume_path(output);
+                let _ = std::fs::remove_file(&resume_path);
             }
         } else if !is_user_cancel {
             // Non-transport error: the DA session itself is healthy; only log, do not reset

@@ -61,7 +61,7 @@ pub fn resolve_chip_payload(hw_code: u32, fallback_loader: &str) -> std::path::P
         for (key, hwstr) in &sd.support_chip {
             if let Some(h) = parse_hwcode(hwstr) {
                 // hit: a device-reported value, or a known hw_code/da_code of this chip (covers the da_code reporting case)
-                let hit = h == hw_code || probe.map_or(false, |(hw, da)| h == hw || h == da);
+                let hit = h == hw_code || probe.is_some_and(|(hw, da)| h == hw || h == da);
                 if hit {
                     keys.push(key.clone());
                 }
@@ -89,12 +89,12 @@ pub fn resolve_chip_payload(hw_code: u32, fallback_loader: &str) -> std::path::P
 ///
 /// if sdata.json is missing or lacks the key, fall back to the legacy `payload/<fallback_filename>` directory.
 pub fn resolve_named_payload(sdata_key: &str, fallback_filename: &str) -> std::path::PathBuf {
-    if let Some(sd) = sdata() {
-        if let Some(rel) = sd.payloads.get(sdata_key) {
-            let data_path = get_exe_relative_path(&format!("data/{}", normalize_sep(rel)));
-            if data_path.exists() {
-                return data_path;
-            }
+    if let Some(sd) = sdata()
+        && let Some(rel) = sd.payloads.get(sdata_key)
+    {
+        let data_path = get_exe_relative_path(&format!("data/{}", normalize_sep(rel)));
+        if data_path.exists() {
+            return data_path;
         }
     }
     get_exe_relative_path(&format!("payload/{}", fallback_filename))
@@ -381,10 +381,10 @@ mod tests {
         let hw = 0x788u32;
         let mut found = None;
         for (key, hwstr) in &support_chip {
-            if let Some(h) = parse_hwcode(hwstr) {
-                if h == hw {
-                    found = payloads.get(key).cloned();
-                }
+            if let Some(h) = parse_hwcode(hwstr)
+                && h == hw
+            {
+                found = payloads.get(key).cloned();
             }
         }
         assert_eq!(found, Some("mt6771\\mt6771_payload.bin".to_string()));
