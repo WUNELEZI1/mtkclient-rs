@@ -191,3 +191,20 @@ clippy `-D warnings` 干净、fmt 干净、Windows x64 交叉编译通过。
 - 无真机：heapb8 成功路径、boot_to 修复、9 位安全标志仍需 MT6768/eMMC 实机对拍。
 - fs 依旧冻结：sparse 写入链路、lunpack/lpack、erofs 等用户大 fs crate 完成后统一接线。
 - CLI 别名只是命令名归一化，不改任何参数语义/执行行为；原有短命令 100% 兼容。
+
+## Phase U2（2026-12-03）：userdata 离线解密门1 接线 + 门2 stub 契约
+
+用户指示："fs_toolkit-rs 未实现的部分如果需要就打 stub，其他继续推进"。按一次一 Phase / 仿真先行 / 绝对防御推进：
+
+| 项 | 落地 | 内容 | 关键决策 |
+|---|---|---|---|
+| U2-a | `src/crypto/xts_io.rs` | **门1 块层 XTS 透明读适配器** `XtsBlockReader` / `decrypt_range`：任意 `(offset,len)` 按扇区对齐读密文→逐扇区 AES-256-XTS 解密（tweak=物理扇区号）→裁回精确范围；`base_sector` 支持整盘镜像分区起点 | 纯 `read_fn` 包装，直接适配 explorer 回调；sector_size 参数化（默认 dm-crypt 512，可 4096），绝不猜测；10 测试（oracle/非对齐跨扇区/多扇区 tweak/4096/合成加密 ext4 superblock 端到端/绝对防御） |
+| U2-b | `src/fskit/fscrypt_resolver.rs` | **门2 stub 契约** `FscryptResolver` + `UnimplementedFscryptResolver`：声明 `raw_filename` / `file_nonce` / `decrypt_filename` / `decrypt_contents` | fs_toolkit-rs 的目录名走 `from_utf8_lossy`、未暴露密文 raw name；CE/DE key 需 KeyProvider。guard-first 后一律 `Unsupported`，绝不伪造明文/密钥；4 token 入 `FSCRYPT_CAPABILITIES` 单一数据源，覆盖测试 |
+| U2-c | `src/ops/fsshell.rs` + `main.rs` + `cmd/dispatch.rs` | **离线解密浏览命令** `fs_shell userdata <info\|ls\|cat> <img> --key <hex64> [path]`：main 在 USB 初始化前拦截（设备无关），`XtsBlockReader` 包装定位读后交 explorer ext4 解析 | 仅门1 解密；门2 明文在输出中明确标注未接入。4 端到端测试（info/ls/wrong-key-拒绝/参数防御）；解析集中一处 `cmd_fs_shell_decrypt` |
+
+测试 616 单测 + 5 集成全绿，clippy `-D warnings` 零 allow、fmt 干净、Windows x64 交叉编译通过。
+
+### U2 诚实边界
+- **门1 已可离线端到端验证**：用合成加密 ext4 镜像经 CLI 实测——错误 key 触发 magic 不匹配硬错误，正确 key 解出明文 superblock/目录结构。
+- **门2 仍是 stub**：文件名/内容为 fscrypt 密文，需 (a) fs_toolkit-rs 暴露 raw name 钩子、(b) KeyProvider 供给真机 CE/DE master key；无真机不出明文 POC。
+- **真机 userdata 镜像未验证**：本轮为算法/管道验证，用户需在 MT6768 真机 dump 的加密 userdata 上用已解出的 metadata key 跑 `fs_shell userdata info <img> --key <hex>` 确认。

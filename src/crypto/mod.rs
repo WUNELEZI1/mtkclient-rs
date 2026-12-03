@@ -22,6 +22,7 @@ pub mod hash;
 pub mod layout;
 pub mod metadata;
 pub mod xts;
+pub mod xts_io;
 
 #[cfg(test)]
 mod tests;
