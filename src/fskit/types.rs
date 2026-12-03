@@ -79,6 +79,17 @@ pub const KEY_PROVIDER_CAPABILITIES: &[&str] = &[
     "detect_weaver",
 ];
 
+/// Gate-2 (fscrypt FBE) capability tokens, declared by
+/// [`crate::fskit::fscrypt_resolver`]. Kept separate because filesystem-side
+/// raw-name / nonce plumbing is a different concern from key supply (`KeyProvider`)
+/// and from bulk filesystem parsing (`CAPABILITIES`).
+pub const FSCRYPT_CAPABILITIES: &[&str] = &[
+    "raw_filename",
+    "file_nonce",
+    "decrypt_filename",
+    "decrypt_contents",
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,7 +114,7 @@ mod tests {
     }
 
     #[test]
-    fn key_provider_capabilities_are_unique_and_disjoint() {
+    fn capability_inventories_are_unique_and_disjoint() {
         let mut seen: std::collections::HashSet<&str> = CAPABILITIES.iter().copied().collect();
         for cap in KEY_PROVIDER_CAPABILITIES {
             assert!(
@@ -111,9 +122,15 @@ mod tests {
                 "duplicate or colliding capability: {cap}"
             );
         }
+        for cap in FSCRYPT_CAPABILITIES {
+            assert!(
+                seen.insert(*cap),
+                "duplicate or colliding capability: {cap}"
+            );
+        }
         assert_eq!(
             seen.len(),
-            CAPABILITIES.len() + KEY_PROVIDER_CAPABILITIES.len()
+            CAPABILITIES.len() + KEY_PROVIDER_CAPABILITIES.len() + FSCRYPT_CAPABILITIES.len()
         );
     }
 }
