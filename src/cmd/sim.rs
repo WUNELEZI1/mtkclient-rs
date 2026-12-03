@@ -201,6 +201,7 @@ pub fn run_sim(
                     target,
                     file: None,
                     action,
+                    metadata_key: None,
                 },
                 &mut session,
                 true,

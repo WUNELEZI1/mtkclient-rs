@@ -393,6 +393,7 @@ mod tests {
                     target: fsshell::FsTarget::Boot,
                     file: None,
                     action: fsshell::FsAction::Info,
+                    metadata_key: None,
                 }
                 .required_caps(),
             ),

@@ -376,6 +376,23 @@ fn dispatch_fs_shell(
     // Extended mode: fs_shell boot [file] / fs_shell proinfo [file]
     // —— besides super, also supports boot ramdisk (cpio) and proinfo NV browsing
     if let Some(mode) = args.first().map(|s| s.as_str()) {
+        // Gate-1 decrypted browsing (--key): delegate to the device-free shared
+        // entry point so parsing lives in exactly one place. The main() path
+        // already intercepts this before USB init; this arm covers callers that
+        // reach dispatch directly.
+        if mode == "userdata" {
+            let key_hex = args
+                .iter()
+                .position(|a| a == "--key")
+                .and_then(|p| args.get(p + 1));
+            if key_hex.is_some() {
+                let outcome = crate::ops::fsshell::cmd_fs_shell_decrypt(args)
+                    .map_err(crate::error::AppError::Protocol)?;
+                info!("{}", outcome.summary);
+                return Ok(());
+            }
+        }
+
         // Non-interactive actions: fs_shell boot ls|cat|info / fs_shell proinfo show
         let action = match args.get(1).map(|s| s.as_str()) {
             Some("ls") => Some(crate::ops::fsshell::FsAction::List(
@@ -414,6 +431,7 @@ fn dispatch_fs_shell(
                     target,
                     file,
                     action,
+                    metadata_key: None,
                 },
                 app_config,
                 log_level,

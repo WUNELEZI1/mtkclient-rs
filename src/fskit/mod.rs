@@ -23,6 +23,7 @@
 
 pub mod capability;
 pub mod error;
+pub mod fscrypt_resolver;
 pub mod guard;
 pub mod key_provider;
 pub mod stub;
@@ -35,6 +36,8 @@ mod tests;
 pub use capability::FsToolkit;
 #[allow(unused_imports)]
 pub use error::FsError;
+#[allow(unused_imports)]
+pub use fscrypt_resolver::{FscryptResolver, UnimplementedFscryptResolver};
 #[allow(unused_imports)]
 pub use key_provider::{KeyProvider, UnimplementedKeyProvider};
 #[allow(unused_imports)]
