@@ -17,7 +17,12 @@ pub(crate) struct Ext4Superblock {
 pub(crate) struct DirEntry {
     pub(crate) inode: u32,
     pub(crate) file_type: u8, // 1=file, 2=dir, 7=symlink
+    /// Lossy display name (unchanged; safe for plaintext filesystems).
     pub(crate) name: String,
+    /// Raw `d_name` bytes, preserved verbatim. For fscrypt-encrypted directories
+    /// this is the CTS ciphertext needed by gate-2 filename decryption; it must
+    /// not go through `from_utf8_lossy`. Empty only for synthesized entries.
+    pub(crate) name_raw: Vec<u8>,
 }
 
 pub(crate) fn read_ext4_superblock<F>(
@@ -259,6 +264,36 @@ where
     Ok(data)
 }
 
+/// Read an inode's fscrypt policy (gate-2), from inline xattrs first, then the
+/// external xattr block (`i_file_acl_lo`).
+///
+/// Returns `Ok(None)` when the inode is not encrypted. Errors are hard failures
+/// (bad magic / overruns) per the absolute-defense rule.
+pub(crate) fn read_inode_fscrypt_policy<F>(
+    read_fn: &mut F,
+    lp: &LpTranslator,
+    sb: &Ext4Superblock,
+    inode_raw: &[u8],
+) -> Result<Option<crate::crypto::fscrypt_policy::FscryptPolicy>, String>
+where
+    F: FnMut(u64, u64) -> Result<Vec<u8>, String>,
+{
+    use crate::crypto::fscrypt_policy as fp;
+    // Inline xattr area inside the inode body.
+    if let Some(p) = fp::policy_from_inode_inline(inode_raw).map_err(|e| e.to_string())? {
+        return Ok(Some(p));
+    }
+    // External xattr block.
+    if let Some(block_num) = fp::inode_external_xattr_block(inode_raw).map_err(|e| e.to_string())? {
+        let off = lp
+            .logical_to_abs(block_num as u64 * sb.block_size as u64)
+            .map_err(|e| e.to_string())?;
+        let block = read_fn(off, sb.block_size as u64)?;
+        return fp::policy_from_xattr_block(&block).map_err(|e| e.to_string());
+    }
+    Ok(None)
+}
+
 /// Parse directory entries
 pub(crate) fn parse_dir(data: &[u8]) -> Vec<DirEntry> {
     let mut entries = Vec::new();
@@ -272,13 +307,20 @@ pub(crate) fn parse_dir(data: &[u8]) -> Vec<DirEntry> {
         if inode != 0 {
             let name_len = data[offset + 6] as usize;
             let file_type = data[offset + 7];
-            let name = String::from_utf8_lossy(&data[offset + 8..offset + 8 + name_len])
+            if offset + 8 + name_len > data.len() {
+                break;
+            }
+            // Preserve the raw d_name bytes verbatim: fscrypt ciphertext names
+            // are arbitrary bytes and MUST NOT pass through from_utf8_lossy.
+            let name_raw = data[offset + 8..offset + 8 + name_len].to_vec();
+            let name = String::from_utf8_lossy(&name_raw)
                 .trim_end_matches('\0')
                 .to_string();
             entries.push(DirEntry {
                 inode,
                 file_type,
                 name,
+                name_raw,
             });
         }
         offset += rec_len as usize;
@@ -309,4 +351,46 @@ where
         current_inode = found.inode;
     }
     Ok(current_inode)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Build one ext4_dir_entry_2: inode, rec_len, name_len, file_type, name.
+    fn dirent(ino: u32, name: &[u8]) -> Vec<u8> {
+        let mut v = Vec::new();
+        v.extend_from_slice(&ino.to_le_bytes());
+        // rec_len = 8 + name_len, rounded up to 4.
+        let rec = (8 + name.len() + 3) & !3;
+        v.extend_from_slice(&(rec as u16).to_le_bytes());
+        v.push(name.len() as u8);
+        v.push(2); // dir
+        v.extend_from_slice(name);
+        v.resize(rec, 0);
+        v
+    }
+
+    #[test]
+    fn parse_dir_preserves_raw_bytes_for_ciphertext_names() {
+        // An fscrypt ciphertext name is arbitrary bytes (invalid UTF-8).
+        let cipher_name: &[u8] = &[0xFF, 0xFE, 0x80, 0x11, 0x00, 0x00, 0xAB, 0xCD];
+        let mut data = dirent(2, b".");
+        data.extend_from_slice(&dirent(100, cipher_name));
+        let entries = parse_dir(&data);
+        assert_eq!(entries.len(), 2);
+        // name (lossy) is for display only; name_raw keeps every byte.
+        assert_eq!(entries[1].name_raw, cipher_name);
+        assert_eq!(entries[1].inode, 100);
+        assert_ne!(entries[1].name.as_bytes(), cipher_name);
+    }
+
+    #[test]
+    fn parse_dir_plaintext_name_matches_raw() {
+        let data = dirent(5, b"hello.txt");
+        let entries = parse_dir(&data);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].name, "hello.txt");
+        assert_eq!(entries[0].name_raw, b"hello.txt");
+    }
 }
