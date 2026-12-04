@@ -17,6 +17,8 @@
 
 pub mod cts;
 pub mod fscrypt;
+pub mod fscrypt_io;
+pub mod fscrypt_policy;
 pub mod fstab;
 pub mod hash;
 pub mod layout;
