@@ -1,22 +1,26 @@
 # mtkclient-rs 剩余缺口清单（2026-12-04）
 
-> 核对口径：基于当前 HEAD `42efd27`、616 单测 + 5 集成全绿、源码逐项 grep 验证。
+> 核对口径：源码逐项 grep 验证。
 > 分类标准：**A = 纯工程侧可离线推进**（无需真机）；**B = 需真机数据/设备**；
 > **C = 需外部依赖就位**（用户的大 fs crate / fs_toolkit-rs 改动）；**D = 已取消或已冻结，不建议动**。
+>
+> **2026-12-04 进展**：按用户指示"除 fs 相关外全部开始"，已完成 **G3 / G8 / G9**，
+> 并为 **G2 / G7** 备好真机验证手册（`docs/REAL_DEVICE_CHECKLIST.md`）。
+> **G1 / G4 / G5 / G6 属 fs 相关，按用户指示跳过**（在 GitHub 端 fs_toolkit-rs 补齐）。
 
 ## 总览
 
-| 编号 | 缺口 | 分类 | 现状 | 可交付增量 |
+| 编号 | 缺口 | 分类 | 现状 | 结果 |
 |---|---|---|---|---|
-| G1 | userdata 门2 fscrypt 明文 | C+B | stub 契约就位，未接真 key | 编排层可先做；明文必须真机 |
-| G2 | 真机 userdata 全盘端到端 | B | 仅合成镜像验证过门1 | 需 MT6768 dump 镜像 |
-| G3 | 补齐 4 个缺失 payload | **A** | 报告包内 4 个 bin 已就位 | 立即可做，纯资源+注册 |
-| G4 | sparse 写入链路接线 | **A** | `sparse.rs` 能展开，未接 `ops::write` | 立即可做，需仿真先行 |
-| G5 | lunpack/lpack 命令层 | C | `dynpart/` 仅 16 行 stub | 依赖用户大 fs crate |
-| G6 | explorer erofs 支持 | D | 未移植，与 shell 架构冲突 | 已评估暂缓，不建议动 |
-| G7 | heapb8 成功路径 + 设备下发 | B | 编排已接线，防御路径已测 | 需真机 DA2 |
-| G8 | Windows x64 交叉编译复验 | **A** | 本轮沙箱 nightly 缺 std target | 换环境即可，低价值 |
-| G9 | blobs AGPL 许可证合规 | **A** | `blobs/` 当前为空 | 分发前法律评估 |
+| G1 | userdata 门2 fscrypt 明文 | C+B | stub 契约就位，未接真 key | **跳过（fs 相关，用户在 fs_toolkit-rs 补）** |
+| G2 | 真机 userdata 全盘端到端 | B | 仅合成镜像验证过门1 | **已备真机手册，待设备** |
+| G3 | 补齐 4 个缺失 payload | A | 4 个 bin 已入库 + SHA256 清单 | ✅ **完成**（`37f518d`） |
+| G4 | sparse 写入链路接线 | A | `sparse.rs` 能展开，未接 `ops::write` | **跳过（fs 相关）** |
+| G5 | lunpack/lpack 命令层 | C | `dynpart/` 仅 16 行 stub | **跳过（fs 相关）** |
+| G6 | explorer erofs 支持 | D | 未移植，与 shell 架构冲突 | 不建议动 |
+| G7 | heapb8 成功路径 + 设备下发 | B | 编排已接线，防御路径已测 | **已备真机手册，待设备** |
+| G8 | Windows x64 交叉编译复验 | A | 本轮沙箱 nightly 缺 std target | ✅ **完成**（rsproxy 装 target，`RC=0`） |
+| G9 | blobs AGPL 许可证合规 | A | `blobs/` 当前为空 | ✅ **完成**（`ed0d474`，NOTICE + AGPL 全文） |
 
 ---
 

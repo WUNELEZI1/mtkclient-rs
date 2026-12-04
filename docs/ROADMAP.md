@@ -208,3 +208,21 @@ clippy `-D warnings` 干净、fmt 干净、Windows x64 交叉编译通过。
 - **门1 已可离线端到端验证**：用合成加密 ext4 镜像经 CLI 实测——错误 key 触发 magic 不匹配硬错误，正确 key 解出明文 superblock/目录结构。
 - **门2 仍是 stub**：文件名/内容为 fscrypt 密文，需 (a) fs_toolkit-rs 暴露 raw name 钩子、(b) KeyProvider 供给真机 CE/DE master key；无真机不出明文 POC。
 - **真机 userdata 镜像未验证**：本轮为算法/管道验证，用户需在 MT6768 真机 dump 的加密 userdata 上用已解出的 metadata key 跑 `fs_shell userdata info <img> --key <hex>` 确认。
+
+## Phase G（2026-12-04）：缺口清单的非 fs 项收口
+
+用户指示："除了文件系统相关（在 GitHub 端 fs_toolkit-rs 补），其他都开始"。
+按此完成 `docs/GAP_INVENTORY.md` 中全部 A 类 + 真机项预备，fs 相关（G1/G4/G5/G6）按指示跳过。
+
+| 项 | 提交 | 内容 | 关键决策 |
+|---|---|---|---|
+| G3 | `37f518d` | 补齐 4 个 payload（`brom_defuse`/`extloader_v5`/`da_x`/`da_xml`），7 个 blob 全部 SHA256 入库；`blobs/mod.rs` 资源清单 + `orchestrate()` 完整性前置守卫 | 资源清单 ≠ exploit 清单：LineCode/DA 资源齐备但无 host 实现，绝不注册为可规划 exploit；37 heapbait 测试绿 |
+| G8 | 环境 | 通过 rsproxy 给 nightly 装 `x86_64-pc-windows-msvc` target，`cargo check` 通过 | 前一轮未能复验的环境限制已解除 |
+| G9 | `ed0d474` | `NOTICE-THIRD-PARTY.md` 逐 blob 标注 SPDX/版权人/出处；`licenses/PAYLOADS-AGPL-3.0.txt` 全文 | 明确 AGPL/GPL 单向不兼容的分发风险，算法代码独立重写、仅 blob 保留为资源 |
+| G2/G7 | `433d4de` | `docs/REAL_DEVICE_CHECKLIST.md`：采集输入、离线命令、成功/防御判定标准 | 不伪造 POC；门2 明文标注为 fs_toolkit-rs 范畴 |
+
+测试 616 → **626 单测** + 5 集成（+9 blobs 清单 +1 编排守卫），clippy `-D warnings` 零 allow、fmt 干净、Windows x64 交叉编译通过。
+
+### 本轮诚实边界
+- fs 相关四项（门2 raw name / sparse 写入链路 / lunpack-lpack / erofs）按用户指示不在本仓推进。
+- G2/G7 需真机数据（加密 userdata 镜像 + metadata key / 真实 DA1-DA2），已备好手册，等用户采集。
