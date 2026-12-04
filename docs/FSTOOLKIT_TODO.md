@@ -4,6 +4,19 @@
 > `src/image/sparse.rs` / `src/image/superimg.rs`）与 mtkclient-rs 的 stub 契约
 > （`src/fskit/fscrypt_resolver.rs`）。不凭记忆。
 
+> **⚠️ 2026-12-04 重大更新（请以本条为准）**
+>
+> 按照用户上传的 `MTK_USERDATA_DECRYPT_SPEC.md` 实现本仓的 `fs_shell userdata` 后，
+> **门2（fscrypt FBE）已在本仓闭环，不再依赖 fs_toolkit-rs**：
+> - 新增 `crypto/fscrypt_policy.rs`：`fscrypt_context` v1/v2 解析 + `"c"`(index 9) xattr 读取；
+> - 新增 `crypto/fscrypt_io.rs`：identifier 选 key、IV/padding、文件名 CTS + 内容 XTS 解密编排；
+> - 本仓 `partition/explorer/ext4.rs` 的 `parse_dir` 已保留 `d_name` 原始字节（`name_raw`）；
+> - `fs_shell userdata ... --fbe-key <hex64>` 已能解出明文文件名与内容（有 oracle 对拍 + 端到端单测）。
+>
+> 因此**下面这份清单仅在"想把 fs_toolkit-rs 当作 ext4 后端接入 mtkclient-rs"时才需要**。
+> 当前 mtkclient-rs 自带 explorer 已完成同样能力，本清单从"阻塞项"降级为"可选对接项"。
+> 三处历史分歧的实证结论见 `docs/SPEC_CROSSCHECK.md`。
+
 ## 0. 职责边界（先定这条，避免做错方向）
 
 userdata 离线解密有两道门：

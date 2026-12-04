@@ -226,3 +226,26 @@ clippy `-D warnings` 干净、fmt 干净、Windows x64 交叉编译通过。
 ### 本轮诚实边界
 - fs 相关四项（门2 raw name / sparse 写入链路 / lunpack-lpack / erofs）按用户指示不在本仓推进。
 - G2/G7 需真机数据（加密 userdata 镜像 + metadata key / 真实 DA1-DA2），已备好手册，等用户采集。
+
+## Phase U3（2026-12-04）：按 MTK_USERDATA_DECRYPT_SPEC 实现 fs_shell userdata 门2
+
+用户提供 `MTK_USERDATA_DECRYPT_SPEC.md`（bootrom 版 / udecrypt.c 实测），要求按其实现
+`fs_shell userdata`。先做三处冲突实证（见 `docs/SPEC_CROSSCHECK.md`），再落地门2。
+
+| 项 | 内容 | 关键决策 |
+|---|---|---|
+| 实证 | CTS 变体 / dm data unit / policy xattr index | `CbcCs1` 实测就是标准 CS3(nistcts128)，5/5 oracle 全中 → 不改；data unit 4096；xattr `"c"`/index9 |
+| `crypto/fscrypt_policy.rs` | v1/v2 policy 解析 + `"c"` xattr(inline/external) | 14 测试；version/长度/魔法强校验 |
+| `crypto/fscrypt_io.rs` | identifier 选 key + IV(flags) + filename CTS 去 padding + content XTS | 14 测试含完整门2 调用链 oracle |
+| `partition/explorer/ext4.rs` | `parse_dir` 保留 `name_raw` + `read_inode_fscrypt_policy` | 明文零回归；2 测试 |
+| `ops/fsshell.rs` | `fs_shell userdata ... --fbe-key <hex64> [--sector-size <n>]` | CLI 默认 data unit 4096（规范），旧 fixture 走 512 零回归 |
+| 文档 | `FSTOOLKIT_TODO.md` 顶部更新 + `SPEC_CROSSCHECK.md` | 门2 已在本仓闭环，fs_toolkit-rs 清单降级为可选对接 |
+
+`fscrypt_resolver.rs` 的 fskit stub 保留（它是给外部 fs_toolkit-rs 后端的契约）；
+真实门2 走 `crypto::fscrypt_io` + 本仓 explorer，已在 fs_shell 接线。
+
+### 本轮诚实边界
+- FBE master key 仍需用户提供（`--fbe-key <hex64>`，CE/DE 64B）；规范里的从
+  `/data/unencrypted/key` 解包 FBE key 属真机数据链，本仓只接受已解出的 key，不伪造。
+- IV_INO_LBLK_32 / DIRECT_KEY / Adiantum / HCTR2 明确拒绝（绝对防御）。
+- 内容解密按 extent 顺序推断 lblk（单 extent 文件正确；碎片化文件待真机验证）。

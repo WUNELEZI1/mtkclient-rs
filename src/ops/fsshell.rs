@@ -131,19 +131,50 @@ fn read_image_at(
     Ok(buf)
 }
 
-/// Browse a decrypted userdata image: wrap the raw (encrypted) read with the
-/// XTS transparent adapter, then reuse the existing ext4 explorer functions on
-/// the plaintext. Only the block layer (gate 1) is removed; fscrypt FBE
-/// (gate 2 — filenames / contents) stays `Unsupported` via `FscryptResolver`.
+/// dm-default-key data unit size per MTK userdata spec: 4096 bytes. The XTS
+/// tweak is `LE64(byte_offset / sector_size)`; Android metadata encryption
+/// uses a 4096-byte data unit, so this is the correct default for real images.
+/// Test fixtures may use 512 via an explicit parameter.
+pub const DEFAULT_DM_SECTOR_SIZE: u64 = 4096;
+
+/// Browse a decrypted userdata image (block layer only, legacy 512 fixture).
+///
+/// Kept for the existing synthetic fixtures (encrypted at 512-byte sectors).
+/// The CLI path uses [`browse_decrypted_userdata_ex`] with the spec-correct
+/// 4096-byte data unit.
 fn browse_decrypted_userdata(
     path: &str,
     key: &[u8; 64],
     action: &FsAction,
 ) -> Result<crate::ops::OpOutcome, String> {
+    browse_decrypted_userdata_ex(
+        path,
+        key,
+        None,
+        crate::crypto::xts_io::DEFAULT_SECTOR_SIZE,
+        action,
+    )
+}
+
+/// Browse a decrypted userdata image with optional gate-2 (fscrypt FBE) support.
+///
+/// - `key`: 64-byte dm-default-key metadata key (gate 1, always required).
+/// - `fbe_key`: optional 64-byte CE/DE master key (gate 2). When present and an
+///   inode carries an fscrypt policy whose identifier matches, filenames and
+///   file contents are decrypted; otherwise the gate-2 boundary is reported
+///   honestly.
+/// - `sector_size`: dm-crypt data unit (4096 per spec; 512 for legacy fixtures).
+fn browse_decrypted_userdata_ex(
+    path: &str,
+    key: &[u8; 64],
+    fbe_key: Option<&[u8; 64]>,
+    sector_size: u64,
+    action: &FsAction,
+) -> Result<crate::ops::OpOutcome, String> {
     use crate::crypto::xts_io::XtsBlockReader;
     use crate::partition::explorer::ext4::{
         ROOT_INODE, get_inode_mode, get_inode_size, parse_dir, read_ext4_superblock, read_inode,
-        read_inode_data, resolve_path,
+        read_inode_data, read_inode_fscrypt_policy, resolve_path,
     };
     use crate::partition::explorer::lp::LpTranslator;
 
@@ -155,11 +186,10 @@ fn browse_decrypted_userdata(
     }
 
     // Positioned raw read over the encrypted image; the XTS adapter decrypts
-    // whole sectors transparently. dm-crypt default sector size is 512 bytes.
+    // whole data units transparently (tweak = physical offset / sector_size).
     let mut raw = |off: u64, len: u64| read_image_at(p, size, off, len);
     let mut reader =
-        XtsBlockReader::new(key, crate::crypto::xts_io::DEFAULT_SECTOR_SIZE, 0, &mut raw)
-            .map_err(|e| e.to_string())?;
+        XtsBlockReader::new(key, sector_size, 0, &mut raw).map_err(|e| e.to_string())?;
     let mut dec = |off: u64, len: u64| reader.read_string(off, len);
 
     let lp = LpTranslator::identity(size);
@@ -169,25 +199,39 @@ fn browse_decrypted_userdata(
         sb.block_size, sb.inode_size, sb.bgd_entry_size
     );
 
+    let gate2 = if fbe_key.is_some() {
+        "key-supplied"
+    } else {
+        "unsupported"
+    };
     match action {
         FsAction::Info => {
             println!("  ── 门1（块层 XTS）已解开 ──");
             println!("  ext4 block_size : {}", sb.block_size);
             println!("  inode_size      : {}", sb.inode_size);
             println!("  bgd_entry_size  : {}", sb.bgd_entry_size);
+            println!("  dm data unit    : {} bytes", sector_size);
             println!("  ── 门2（fscrypt FBE）──");
-            println!("  文件名/内容仍为密文：raw_name 依赖 fs_toolkit-rs 未实现的钩子，");
-            println!("  且 CE/DE master key 需 KeyProvider 供给；本命令不做伪造解密。");
+            if fbe_key.is_some() {
+                println!(
+                    "  已提供 FBE master key；ls/cat 遇到匹配 policy 的 inode 时解密文件名/内容。"
+                );
+            } else {
+                println!("  未提供 --fbe-key：文件名/内容仍为 fscrypt 密文（不伪造解密）。");
+                println!("  提供 --fbe-key <hex64>（CE/DE master key）以启用门2 明文浏览。");
+            }
             Ok(crate::ops::OpOutcome {
-                summary: "块层解密成功，ext4 结构可见（门2 仍为 stub）".into(),
+                summary: format!("块层解密成功，ext4 结构可见（gate2={}）", gate2),
                 artifacts: Vec::new(),
                 facts: vec![
                     ("block_size".into(), sb.block_size.to_string()),
-                    ("gate2".into(), "unsupported".into()),
+                    ("data_unit".into(), sector_size.to_string()),
+                    ("gate2".into(), gate2.into()),
                 ],
             })
         }
         FsAction::List(dir) => {
+            use crate::crypto::fscrypt_io as fio;
             let target = dir.trim().trim_matches('/');
             let dir_inode = if target.is_empty() {
                 ROOT_INODE
@@ -198,13 +242,41 @@ fn browse_decrypted_userdata(
             if (get_inode_mode(&inode) & 0xF000) != 0x4000 {
                 return Err(format!("{} 不是目录", dir));
             }
+            // Gate-2: a directory's own policy/nonce decrypts all child names.
+            let policy = read_inode_fscrypt_policy(&mut dec, &lp, &sb, &inode)
+                .map_err(|e| format!("读取目录 fscrypt policy 失败: {}", e))?;
+            let fbe = match (policy.as_ref(), fbe_key) {
+                (Some(p), Some(k)) => {
+                    let cands = [fio::MasterKeyCandidate {
+                        label: "cli",
+                        key: k,
+                    }];
+                    let sel = fio::select_master_key(p, &cands)
+                        .map_err(|e| format!("FBE 密钥与 policy 不匹配: {}", e))?;
+                    Some((p.clone(), sel))
+                }
+                _ => None,
+            };
+
             let dir_data = read_inode_data(&mut dec, &lp, &sb, &inode)?;
             let entries = parse_dir(&dir_data);
             let mut n = 0;
+            let mut decrypted = 0;
             for e in &entries {
                 if e.name == "." || e.name == ".." {
                     continue;
                 }
+                let display_name = if let Some((p, sel)) = &fbe {
+                    match fio::decrypt_filename(p, sel.key, dir_inode as u64, &e.name_raw) {
+                        Ok(plain) => {
+                            decrypted += 1;
+                            String::from_utf8_lossy(&plain).into_owned()
+                        }
+                        Err(_) => format!("<密文:{}>", e.name),
+                    }
+                } else {
+                    e.name.clone()
+                };
                 let display_size = match read_inode(&mut dec, &lp, &sb, e.inode) {
                     Ok(ino) => {
                         let s = get_inode_size(&ino);
@@ -212,14 +284,25 @@ fn browse_decrypted_userdata(
                     }
                     Err(_) => 0,
                 };
-                println!("{:>12}  {:<8}  {}", display_size, e.file_type, e.name);
+                println!("{:>12}  {:<8}  {}", display_size, e.file_type, display_name);
                 n += 1;
             }
-            println!("  （共 {} 项；若名称为乱码，说明处于 fscrypt 门2 之下）", n);
+            let note = if fbe.is_some() {
+                format!("共 {} 项，其中 {} 项文件名已解密", n, decrypted)
+            } else {
+                format!(
+                    "共 {} 项（文件名可能为 fscrypt 密文，提供 --fbe-key 解密）",
+                    n
+                )
+            };
+            println!("  （{}）", note);
             Ok(crate::ops::OpOutcome {
-                summary: format!("解密列出 {} 项（门2 文件名仍可能加密）", n),
+                summary: format!("解密列出 {} 项（gate2={}）", n, gate2),
                 artifacts: Vec::new(),
-                facts: vec![("listed".into(), n.to_string())],
+                facts: vec![
+                    ("listed".into(), n.to_string()),
+                    ("decrypted".into(), decrypted.to_string()),
+                ],
             })
         }
         FsAction::Cat(file) => {
@@ -229,19 +312,54 @@ fn browse_decrypted_userdata(
             if (get_inode_mode(&inode) & 0xF000) == 0x4000 {
                 return Err(format!("{} 是目录", file));
             }
-            let data = read_inode_data(&mut dec, &lp, &sb, &inode)?;
+            let mut data = read_inode_data(&mut dec, &lp, &sb, &inode)?;
+            // Gate-2: decrypt file contents per data unit when policy + key match.
+            let mut decrypted = false;
+            if let Some(k) = fbe_key
+                && let Some(p) = read_inode_fscrypt_policy(&mut dec, &lp, &sb, &inode)
+                    .map_err(|e| format!("读取文件 fscrypt policy 失败: {}", e))?
+            {
+                use crate::crypto::fscrypt_io as fio;
+                let cands = [fio::MasterKeyCandidate {
+                    label: "cli",
+                    key: k,
+                }];
+                let sel = fio::select_master_key(&p, &cands)
+                    .map_err(|e| format!("FBE 密钥与 policy 不匹配: {}", e))?;
+                info!("门2 文件解密: 使用密钥 {}", sel.label);
+                let unit = p.data_unit_size().map_err(|e| e.to_string())? as usize;
+                // Content ciphertext is laid out as consecutive data units;
+                // lblk index follows the physical-to-logical sequence.
+                for (lblk, chunk) in data.as_chunks_mut::<4096>().0.iter_mut().enumerate() {
+                    if chunk.len() == unit {
+                        fio::decrypt_content_block(
+                            &p,
+                            sel.key,
+                            inode_num as u64,
+                            lblk as u64,
+                            chunk,
+                        )
+                        .map_err(|e| format!("文件内容解密失败(lblk {}): {}", lblk, e))?;
+                    }
+                }
+                decrypted = true;
+            }
             use std::io::Write as _;
             std::io::stdout()
                 .write_all(&data)
                 .map_err(|e| format!("输出失败: {}", e))?;
             Ok(crate::ops::OpOutcome {
                 summary: format!(
-                    "解密读取 {}（{} 字节，门2 内容仍可能加密）",
+                    "解密读取 {}（{} 字节，gate2={}）",
                     file,
-                    data.len()
+                    data.len(),
+                    if decrypted { "decrypted" } else { gate2 }
                 ),
                 artifacts: Vec::new(),
-                facts: vec![("bytes".into(), data.len().to_string())],
+                facts: vec![
+                    ("bytes".into(), data.len().to_string()),
+                    ("decrypted".into(), decrypted.to_string()),
+                ],
             })
         }
         FsAction::Show => Err("userdata 目标不支持 show".to_string()),
@@ -387,24 +505,34 @@ impl Op for FsShellOp {
     }
 }
 
-/// Offline entry point for gate-1 decrypted userdata browsing.
+/// Offline entry point for decrypted userdata browsing (gate 1 + optional gate 2).
 ///
-/// Syntax: `fs_shell userdata <info|ls|cat> <file> [--key <hex64>] [path]`
-/// - `info <file> --key <hex>`  — show the decrypted ext4 geometry + gate boundary
-/// - `ls <file> --key <hex> [dir]` — list a directory in the decrypted fs
-/// - `cat <file> --key <hex> <path>` — read a file in the decrypted fs
+/// Syntax: `fs_shell userdata <info|ls|cat> <file> [--key <hex64>] [--fbe-key <hex64>] [--sector-size <n>] [path]`
+/// - `--key`       : 64-byte dm-default-key metadata key (gate 1, required).
+/// - `--fbe-key`   : 64-byte CE/DE master key (gate 2, optional).
+/// - `--sector-size`: dm-crypt data unit (default 4096 per spec; 512 for legacy).
 ///
-/// The `--key` pair may appear anywhere after `userdata`; it is stripped before
+/// Flag pairs may appear anywhere after `userdata`; they are stripped before
 /// parsing. Device-free by design (positioned reads over the image file only).
 pub fn cmd_fs_shell_decrypt(args: &[String]) -> Result<crate::ops::OpOutcome, String> {
     let mut key_hex: Option<&str> = None;
+    let mut fbe_hex: Option<&str> = None;
+    let mut sector_size = DEFAULT_DM_SECTOR_SIZE;
     let mut rest: Vec<String> = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
-        if a == "--key" {
-            key_hex = it.next().map(|s| s.as_str());
-        } else {
-            rest.push(a.clone());
+        match a.as_str() {
+            "--key" => key_hex = it.next().map(|s| s.as_str()),
+            "--fbe-key" => fbe_hex = it.next().map(|s| s.as_str()),
+            "--sector-size" => {
+                let v = it
+                    .next()
+                    .ok_or_else(|| "--sector-size 缺少数值".to_string())?;
+                sector_size = v
+                    .parse::<u64>()
+                    .map_err(|_| format!("无效 sector size: {}", v))?;
+            }
+            _ => rest.push(a.clone()),
         }
     }
     let kh = key_hex.ok_or_else(|| "解密浏览缺少 --key <hex64>".to_string())?;
@@ -412,6 +540,15 @@ pub fn cmd_fs_shell_decrypt(args: &[String]) -> Result<crate::ops::OpOutcome, St
     let key: [u8; 64] = key_vec
         .try_into()
         .map_err(|v: Vec<u8>| format!("metadata key 必须是 64 字节，实际 {} 字节", v.len()))?;
+
+    let fbe_key: Option<[u8; 64]> = if let Some(fh) = fbe_hex {
+        let v = crate::util::parse_hex(fh)?;
+        Some(v.try_into().map_err(|v: Vec<u8>| {
+            format!("FBE master key 必须是 64 字节，实际 {} 字节", v.len())
+        })?)
+    } else {
+        None
+    };
 
     if rest.first().map(|s| s.as_str()) != Some("userdata") {
         return Err("解密浏览仅支持 userdata 目标".to_string());
@@ -428,7 +565,7 @@ pub fn cmd_fs_shell_decrypt(args: &[String]) -> Result<crate::ops::OpOutcome, St
         "info" => FsAction::Info,
         other => return Err(format!("解密浏览仅支持 info|ls|cat，实际: {}", other)),
     };
-    browse_decrypted_userdata(&file, &key, &action)
+    browse_decrypted_userdata_ex(&file, &key, fbe_key.as_ref(), sector_size, &action)
 }
 
 #[cfg(test)]
