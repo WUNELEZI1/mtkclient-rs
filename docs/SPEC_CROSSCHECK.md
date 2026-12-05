@@ -7,7 +7,7 @@
 
 | # | 分歧点 | 规范说法 | 现有代码 | 实证结论 | 处理 |
 |---|---|---|---|---|---|
-| 1 | CTS 变体 | filenames mode 4 = CBC-CS3 | `cts` crate `CbcCs1` | **`CbcCs1` 就是标准 CS3 / openssl `CRYPTO_nistcts128`** | 不改代码，命名差异 |
+| 1 | CTS 变体 | filenames mode 4 = CBC-CS3 | `cts` crate `CbcCs1`（旧） | **旧结论错：CS1 块对齐不交换，内核 CS3 无条件交换最后两块；`CRYPTO_nistcts128` 是 CS1 不是 CS3** | 已改代码：`CbcCs1` → `CbcCs3`，用 OpenSSL 3.0 `ctsMode=CS3` 权威向量重验 |
 | 2 | dm data unit | 4096，IV=LE64(offset/4096) | 默认 512 扇区 | 规范对：真机 metadata encryption 用 4096 | CLI 默认改 4096，保留 `--sector-size` |
 | 3 | policy xattr | `"c"`，index 9 | 笔记写 `security.c`(index 6) | 规范对：内核 `FSCRYPT_XATTR_NAME="c"` + `EXT4_XATTR_INDEX_ENCRYPTION=9` | 按 `"c"/9` 实现 |
 
@@ -15,34 +15,41 @@
 
 ## 1. CTS 变体（最关键，解错则文件名全乱码）
 
-### 实证方法
-现有 `crypto/cts.rs` 内已有 5 组权威向量（注释标注来自 openssl `CRYPTO_nistcts128`，
-key=0x11×32、iv=0、openssl 实测密文），且当前测试全绿。用一个临时探针让 `cts` crate 的
-**`CbcCs1` 和 `CbcCs3` 分别解密同一批权威密文**，看谁还原出明文：
+### 旧结论（2026-12-04，已被推翻，保留作教训）
+旧文档断言 "`CbcCs1` 就是标准 CS3 / `CRYPTO_nistcts128`，保持不动"。
+该结论**错误**，根因是把 `CRYPTO_nistcts128` 误当成 CBC-CS3。
+
+### 修正实证（2026-12-05）
+用 OpenSSL 3.0 **EVP** API `EVP_aes_256_cbc_cts()` + `ctsMode` 参数现场生成权威向量
+（key=0x11×32、iv=0、plaintext=00 01 02 …），让 `cts` crate 的 `CbcCs1`/`CbcCs3`
+分别解密。关键分水岭是**块对齐多块**：
 
 ```
-len   CbcCs1  CbcCs3
-16B   MATCH   no
-17B   MATCH   no
-20B   MATCH   no
-32B   MATCH   no
-48B   MATCH   no
+len=32 (2 块, 块对齐):
+  openssl CS1 = 2169e247895c0845fddb880601db44 137c99f331cab06c306d3697c81e454d
+  openssl CS3 = 137c99f331cab06c306d3697c81e454d 2169e247895c0845fddb880601db445c
+                                                   ↑ 最后两块交换
 ```
 
-### 结论
-- **openssl `CRYPTO_nistcts128` = NIST SP 800-38A CTS = 规范所说 CBC-CS3**，
-  其密文只有 `cts` crate 的 **`CbcCs1`** 能还原，`CbcCs3` 5/5 全错。
-- 即 **`cts` crate 的命名与标准术语相反**：crate 的 `CbcCs1` 实现的是标准 CS3/nistcts
-  语义。现有代码选 `CbcCs1` 是**正确的**，规范的"CBC-CS3"描述与之一致。
-- 这是命名差异，不是算法分歧。**保持 `CbcCs1` 不动。**
-- 附：`crypto/cts.rs` 对 16 字节输入走普通 CBC 单块（内核 `crypto/cts.c` 的
-  `nbytes == bsize` 特判），也已包含在这些向量里验证。
+- 旧代码 `/crypto/cts.rs` 的 32B 向量是 `2169e247…454d…`（未交换）= **CS1**。
+- 内核 fscrypt 的 `cts(cbc(aes))` 是 **CBC-CS3**（kernel commit `ecd6d5c9`
+  "document NIST standard status" 明确：kernel 的 cts = CBC-CS3；RFC 3962/Kerberos
+  同样无条件交换最后两块）。
+- openssl `CRYPTO_nistcts128` = NIST SP 800-38A 原版 = **CS1**（块对齐不交换），
+  **不是** CBC-CS3；旧文档把它当 CS3 是根本性误判。
+- crate `CbcCs3` 逐字节匹配 openssl `ctsMode=CS3`（9 组 16..80 向量全中）。
 
-### 附注（尝试过但废弃的路径）
-尝试用 ctypes / C 直接调 openssl 3 的 `CRYPTO_nistcts128_encrypt` 现场生成向量，
-但该低层函数在 openssl 3 内部把 `EVP_CIPHER_CTX*` 强转为 `cbc128_f` 函数指针，
-签名敏感、易段错误（实测 core dump）。最终改用"已有权威向量 + crate 双变体交叉解密"
-的判据，更干净且同样确凿。
+### 结论（现行）
+- 已把 `crypto/cts.rs` 从 `CbcCs1` 改为 **`CbcCs3`**，并用 OpenSSL 3.0 `ctsMode=CS3`
+  的权威向量（16/17/31/32/33/48/64/65/80）替换测试，5/5 全绿。
+- 影响范围：**所有 ≥2 块（≥32 字节）的文件名**，包括 32/48/64 字节这种整块的——
+  CS3 对整块也交换最后两块，CS1 不交换。旧实现会把这些文件名全解错。
+- 16 字节单块仍走普通 CBC（内核 `crypto/cts.c` 的 `nbytes == bsize` 特判），无 padding。
+
+### 附注（正确生成向量的方式）
+直接调低层 `CRYPTO_nistcts128_encrypt` 需把 `EVP_CIPHER_CTX*` 强转 `cbc128_f`，
+签名敏感、实测 core dump。改用高层 **EVP fetch + `OSSL_CIPHER_PARAM_CTS_MODE`**
+参数（`oracle.c`）干净且确凿；CS1/CS3 两组同时输出以交叉验证。
 
 ---
 

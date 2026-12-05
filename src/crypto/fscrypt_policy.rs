@@ -104,6 +104,16 @@ impl FscryptPolicy {
     pub fn direct_key(&self) -> bool {
         self.flags & FLAG_DIRECT_KEY != 0
     }
+
+    /// Whether this policy uses IV_INO_LBLK_64 (flag 0x08).
+    pub fn iv_ino_lblk_64(&self) -> bool {
+        self.flags & FLAG_IV_INO_LBLK_64 != 0
+    }
+
+    /// Whether this policy uses IV_INO_LBLK_32 (flag 0x10).
+    pub fn iv_ino_lblk_32(&self) -> bool {
+        self.flags & FLAG_IV_INO_LBLK_32 != 0
+    }
 }
 
 /// Parse a raw `fscrypt_context` xattr value.
@@ -200,6 +210,7 @@ fn find_fscrypt_xattr(region: &[u8]) -> Result<Option<Vec<u8>>, FsError> {
         let name_len = ifirst[pos] as usize;
         let name_index = ifirst[pos + 1];
         let value_offs = u16::from_le_bytes(ifirst[pos + 2..pos + 4].try_into().unwrap()) as usize;
+        let value_inum = u32::from_le_bytes(ifirst[pos + 4..pos + 8].try_into().unwrap());
         let value_size = u32::from_le_bytes(ifirst[pos + 8..pos + 12].try_into().unwrap()) as usize;
         if name_len == 0 && value_offs == 0 && value_size == 0 {
             break; // end marker
@@ -212,6 +223,14 @@ fn find_fscrypt_xattr(region: &[u8]) -> Result<Option<Vec<u8>>, FsError> {
         if name_index == FSCRYPT_XATTR_INDEX
             && &ifirst[name_start..name_end] == FSCRYPT_XATTR_NAME.as_bytes()
         {
+            // fscrypt "c" xattr must be a normal value in this block, never a
+            // value stored in a separate inode (e_value_inum != 0).
+            if value_inum != 0 {
+                return Err(FsError::InvalidInput(format!(
+                    "fscrypt xattr has e_value_inum={} (unsupported)",
+                    value_inum
+                )));
+            }
             // value = IFIRST + e_value_offs (Linux ext4 convention).
             let vstart = value_offs;
             let vend = vstart
@@ -247,9 +266,10 @@ fn check_region_len(len: usize) -> Result<(), FsError> {
 /// then try the external xattr block).
 pub fn policy_from_inode_inline(inode_raw: &[u8]) -> Result<Option<FscryptPolicy>, FsError> {
     if inode_raw.len() < INODE_EXTRA_ISIZE_OFF + 2 {
-        return Err(FsError::InvalidInput(
-            "inode too short for i_extra_isize".into(),
-        ));
+        // A 128-byte inode (i_extra_isize lives at 0x80) has NO inline xattr
+        // area at all. This is normal, not corruption: return None so the
+        // caller falls back to the external xattr block (i_file_acl_lo).
+        return Ok(None);
     }
     let extra = u16::from_le_bytes(
         inode_raw[INODE_EXTRA_ISIZE_OFF..INODE_EXTRA_ISIZE_OFF + 2]
@@ -290,6 +310,7 @@ pub fn policy_from_xattr_block(block: &[u8]) -> Result<Option<FscryptPolicy>, Fs
         let name_len = block[pos] as usize;
         let name_index = block[pos + 1];
         let value_offs = u16::from_le_bytes(block[pos + 2..pos + 4].try_into().unwrap()) as usize;
+        let value_inum = u32::from_le_bytes(block[pos + 4..pos + 8].try_into().unwrap());
         let value_size = u32::from_le_bytes(block[pos + 8..pos + 12].try_into().unwrap()) as usize;
         if name_len == 0 && value_offs == 0 && value_size == 0 {
             break;
@@ -302,6 +323,12 @@ pub fn policy_from_xattr_block(block: &[u8]) -> Result<Option<FscryptPolicy>, Fs
         if name_index == FSCRYPT_XATTR_INDEX
             && &block[name_start..name_end] == FSCRYPT_XATTR_NAME.as_bytes()
         {
+            if value_inum != 0 {
+                return Err(FsError::InvalidInput(format!(
+                    "fscrypt xattr has e_value_inum={} (unsupported)",
+                    value_inum
+                )));
+            }
             let vend = value_offs
                 .checked_add(value_size)
                 .ok_or_else(|| FsError::InvalidInput("xattr value offset overflow".into()))?;
@@ -347,9 +374,18 @@ pub fn ensure_supported(policy: &FscryptPolicy) -> Result<(), FsError> {
             policy.filenames_mode, MODE_AES_256_CTS
         )));
     }
-    if policy.direct_key() || policy.flags & FLAG_IV_INO_LBLK_32 != 0 {
+    if policy.direct_key() {
         return Err(FsError::InvalidInput(format!(
-            "unsupported fscrypt flags 0x{:02x} (DIRECT_KEY / IV_INO_LBLK_32)",
+            "unsupported fscrypt flags 0x{:02x} (DIRECT_KEY not supported)",
+            policy.flags
+        )));
+    }
+    // IV_INO_LBLK_64 (0x08) and IV_INO_LBLK_32 (0x10) ARE supported: they use
+    // a per-mode key derived from (master, mode_num, fs_uuid) plus an
+    // inode-dependent IV. They are mutually exclusive per the kernel ABI.
+    if policy.iv_ino_lblk_64() && policy.iv_ino_lblk_32() {
+        return Err(FsError::InvalidInput(format!(
+            "invalid fscrypt flags 0x{:02x}: IV_INO_LBLK_64 and IV_INO_LBLK_32 are mutually exclusive",
             policy.flags
         )));
     }
@@ -450,16 +486,28 @@ mod tests {
     fn unsupported_flags_are_rejected() {
         let p = parse_policy(&v2(1, 4, FLAG_DIRECT_KEY, 12, [0; 16], [0; 16])).unwrap();
         assert!(ensure_supported(&p).is_err());
-        let p = parse_policy(&v2(1, 4, FLAG_IV_INO_LBLK_32, 12, [0; 16], [0; 16])).unwrap();
+        // Both IV_INO_LBLK flags set is an invalid ABI combination.
+        let p = parse_policy(&v2(
+            1,
+            4,
+            FLAG_IV_INO_LBLK_64 | FLAG_IV_INO_LBLK_32,
+            12,
+            [0; 16],
+            [0; 16],
+        ))
+        .unwrap();
         assert!(ensure_supported(&p).is_err());
     }
 
     #[test]
-    fn iv_ino_lblk_64_is_accepted_for_iv_generation() {
-        // IV_INO_LBLK_64 is supported at the IV level (key derivation for the
-        // normal per-file case still uses context=2); ensure_supported allows it.
+    fn iv_ino_lblk_64_and_32_are_supported() {
         let p = parse_policy(&v2(1, 4, FLAG_IV_INO_LBLK_64, 12, [0; 16], [0; 16])).unwrap();
         assert!(ensure_supported(&p).is_ok());
+        assert!(p.iv_ino_lblk_64());
+
+        let p = parse_policy(&v2(1, 4, FLAG_IV_INO_LBLK_32, 12, [0; 16], [0; 16])).unwrap();
+        assert!(ensure_supported(&p).is_ok());
+        assert!(p.iv_ino_lblk_32());
     }
 
     #[test]
@@ -550,5 +598,65 @@ mod tests {
         let mut region = vec![0u8; 32];
         region[..4].copy_from_slice(&0xDEADBEEFu32.to_le_bytes());
         assert!(find_fscrypt_xattr(&region).is_err());
+    }
+
+    #[test]
+    fn inline_xattr_with_value_inum_is_rejected() {
+        // e_value_inum (offset 4..8) != 0 means the value lives in a separate
+        // inode; fscrypt never does that -> hard error, never misread.
+        let policy_val = v2(1, 4, 0x02, 12, [0xAA; 16], [0xBB; 16]);
+        let mut entry = xattr_entry(&policy_val);
+        let value_offs = entry.len();
+        entry[2..4].copy_from_slice(&(value_offs as u16).to_le_bytes());
+        entry[4..8].copy_from_slice(&42u32.to_le_bytes()); // e_value_inum != 0
+        let mut ifirst = entry;
+        ifirst.extend_from_slice(&policy_val);
+        let mut region = Vec::new();
+        region.extend_from_slice(&XATTR_IBODY_MAGIC.to_le_bytes());
+        region.extend_from_slice(&ifirst);
+        assert!(find_fscrypt_xattr(&region).is_err());
+    }
+
+    #[test]
+    fn external_xattr_with_value_inum_is_rejected() {
+        let policy_val = v2(1, 4, 0, 12, [0xCC; 16], [0xDD; 16]);
+        let mut entry = xattr_entry(&policy_val);
+        let value_offs = 16 + entry.len();
+        entry[2..4].copy_from_slice(&(value_offs as u16).to_le_bytes());
+        entry[4..8].copy_from_slice(&7u32.to_le_bytes());
+        let mut block = vec![0u8; value_offs + policy_val.len()];
+        block[..4].copy_from_slice(&XATTR_IBODY_MAGIC.to_le_bytes());
+        block[16..16 + entry.len()].copy_from_slice(&entry);
+        block[value_offs..].copy_from_slice(&policy_val);
+        assert!(policy_from_xattr_block(&block).is_err());
+    }
+
+    #[test]
+    fn inode_128_bytes_has_no_inline_policy() {
+        // No room for i_extra_isize -> no inline xattr area; caller must fall
+        // back to the external xattr block. Must be Ok(None), not an error.
+        let inode = vec![0u8; 128];
+        assert!(policy_from_inode_inline(&inode).unwrap().is_none());
+    }
+
+    #[test]
+    fn large_inode_inline_policy_still_parses() {
+        // 256-byte inode with i_extra_isize pointing past 128: inline xattrs
+        // at 128 + extra. This covers the "large inode > 256" style layout.
+        let policy_val = v2(1, 4, 0x02, 12, [0xEE; 16], [0xFF; 16]);
+        let entry = xattr_entry(&policy_val);
+        let value_offs = entry.len();
+        let mut ifirst = entry;
+        ifirst[2..4].copy_from_slice(&(value_offs as u16).to_le_bytes());
+        ifirst.extend_from_slice(&policy_val);
+        let extra = 4usize;
+        let start = 128 + extra;
+        let mut inode = vec![0u8; start + 4 + ifirst.len()];
+        inode[INODE_EXTRA_ISIZE_OFF..INODE_EXTRA_ISIZE_OFF + 2]
+            .copy_from_slice(&(extra as u16).to_le_bytes());
+        inode[start..start + 4].copy_from_slice(&XATTR_IBODY_MAGIC.to_le_bytes());
+        inode[start + 4..].copy_from_slice(&ifirst);
+        let p = policy_from_inode_inline(&inode).unwrap().unwrap();
+        assert_eq!(p.identifier, [0xEE; 16]);
     }
 }

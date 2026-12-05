@@ -34,6 +34,7 @@ aes-gcm = "0.11"
 # Ramdisk decompression (gzip/xz/lz4) is in-house (src/compress/) — zero dependency.
 # USB transport: pure-Rust nusb with the WinUSB backend; synchronous I/O only.
 nusb = { version = "0.2.5", default-features = false }
+siphasher = "1"
 # Progress bar (custom implementation, see src/progress.rs).
 
 # Windows-only dependencies. wdi-rs refuses to compile on other platforms.

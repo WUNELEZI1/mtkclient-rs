@@ -158,7 +158,7 @@ ext4 实现要点：
 fs_toolkit-rs 提供字节               mtkclient-rs 做密码学（成熟 crate）
 ─────────────────────────────        ──────────────────────────────────────
 raw_name(ino)       ──────────────▶  derive_filename_key(master, nonce)
-                                     → cts::decrypt_cts(CbcCs1) → 明文文件名
+                                     → cts::decrypt_cts(CbcCs3) → 明文文件名
 
 xattr_by_inode(ino, "security.c")──▶  16B nonce + master key
                                      → derive_contents_key(master, nonce) → [u8;64]
