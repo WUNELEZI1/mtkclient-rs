@@ -11,6 +11,9 @@ pub(crate) struct Ext4Superblock {
     pub(crate) inodes_per_group: u32,
     pub(crate) inode_size: u16,
     pub(crate) bgd_entry_size: u16, // 32 or 64, depending on INCOMPAT_64BIT
+    /// ext4 `s_uuid` (superblock byte offset 0x68, 16 bytes). Required by
+    /// fscrypt IV_INO_LBLK_64/32 per-mode key derivation (info=mode||uuid).
+    pub(crate) uuid: [u8; 16],
 }
 
 #[derive(Debug, Clone)]
@@ -54,11 +57,16 @@ where
     } else {
         32
     };
+    // ext4 s_uuid lives at byte offset 0x68 of the superblock (which starts
+    // at byte 1024 of the partition). `data` is the 1024-byte superblock.
+    let mut uuid = [0u8; 16];
+    uuid.copy_from_slice(&data[0x68..0x78]);
     Ok(Ext4Superblock {
         block_size,
         inodes_per_group,
         inode_size: if inode_size == 0 { 128 } else { inode_size },
         bgd_entry_size,
+        uuid,
     })
 }
 
@@ -136,19 +144,43 @@ fn is_symlink_mode(mode: u16) -> bool {
     (mode & 0xF000) == 0xA000
 }
 
-/// Recursively parse the extent tree, returning the (physical start, physical end) range list of all leaf nodes
+/// One extent from an inode's extent tree, carrying its **logical block
+/// number** (`ee_block`). This is what makes fragmented files decryptable:
+/// fscrypt IVs and data placement must follow lblk, not physical order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ExtentMap {
+    /// Starting logical block number (file-relative, in fs blocks).
+    pub(crate) lblk: u32,
+    /// Starting physical block number.
+    pub(crate) pblk: u64,
+    /// Number of blocks (unwritten flag already stripped).
+    pub(crate) len: u32,
+    /// `ee_len & 0x8000`: logically present but physically unallocated.
+    /// Its range must read as zeros and MUST NOT be fscrypt-decrypted.
+    pub(crate) unwritten: bool,
+}
+
+/// Recursively parse the extent tree into logical→physical mappings.
 ///
-/// Supports depth=0 (leaf nodes) and depth>=1 (index nodes).
-/// For index nodes, child blocks are read recursively and their extent entries parsed.
-fn parse_extent_tree<F>(
+/// Supports depth=0 (leaf `ext4_extent`) and depth>=1 (`ext4_extent_idx`
+/// index nodes, read recursively). `ee_len & 0x8000` marks an unwritten
+/// extent; real length is the low 15 bits. Index entries are parsed with the
+/// correct `ext4_extent_idx` layout (`ei_block | ei_leaf_lo | ei_leaf_hi |
+/// ei_unused`), not the leaf layout — the old code got child pblk wrong.
+fn parse_extent_map<F>(
     read_fn: &mut F,
     lp: &LpTranslator,
     sb: &Ext4Superblock,
     i_block_data: &[u8],
-) -> Result<Vec<(u64, u64)>, String>
+    depth: u32,
+) -> Result<Vec<ExtentMap>, String>
 where
     F: FnMut(u64, u64) -> Result<Vec<u8>, String>,
 {
+    // Defensive: ext4 max real depth is small (<8); a cycle must not spin.
+    if depth > 8 {
+        return Err("extent tree 深度超过 8（疑似环）".into());
+    }
     if i_block_data.len() < 12 {
         return Ok(vec![]);
     }
@@ -156,42 +188,128 @@ where
     if magic != EXTENT_HEADER_MAGIC {
         return Ok(vec![]);
     }
-    let entries = u16::from_le_bytes(i_block_data[2..4].try_into().unwrap());
-    let depth = u16::from_le_bytes(i_block_data[6..8].try_into().unwrap());
+    let entries = u16::from_le_bytes(i_block_data[2..4].try_into().unwrap()) as usize;
+    let node_depth = u16::from_le_bytes(i_block_data[6..8].try_into().unwrap());
     let block_size = sb.block_size as u64;
 
-    let mut ranges = Vec::new();
-
+    let mut maps = Vec::new();
     for i in 0..entries {
-        let off = 12 + (i as usize) * 12;
+        let off = 12 + i.saturating_mul(12);
         if off + 12 > i_block_data.len() {
             break;
         }
-        let _lblock = u32::from_le_bytes(i_block_data[off..off + 4].try_into().unwrap());
-        let len = u16::from_le_bytes(i_block_data[off + 4..off + 6].try_into().unwrap());
-        let start_hi = u16::from_le_bytes(i_block_data[off + 6..off + 8].try_into().unwrap());
-        let start_lo = u32::from_le_bytes(i_block_data[off + 8..off + 12].try_into().unwrap());
-        let pblock = ((start_hi as u64) << 32) | (start_lo as u64);
-
-        if depth == 0 {
-            // Leaf node: collect the physical range directly
-            let start = pblock * block_size;
-            let end = (pblock + len as u64) * block_size;
-            ranges.push((start, end));
+        if node_depth == 0 {
+            // ext4_extent: ee_block(4) | ee_len(2) | ee_start_hi(2) | ee_start_lo(4)
+            let ee_block = u32::from_le_bytes(i_block_data[off..off + 4].try_into().unwrap());
+            let ee_len_raw = u16::from_le_bytes(i_block_data[off + 4..off + 6].try_into().unwrap());
+            let ee_start_hi =
+                u16::from_le_bytes(i_block_data[off + 6..off + 8].try_into().unwrap());
+            let ee_start_lo =
+                u32::from_le_bytes(i_block_data[off + 8..off + 12].try_into().unwrap());
+            let unwritten = ee_len_raw & 0x8000 != 0;
+            let len = (ee_len_raw & 0x7fff) as u32;
+            let pblk = ((ee_start_hi as u64) << 32) | ee_start_lo as u64;
+            maps.push(ExtentMap {
+                lblk: ee_block,
+                pblk,
+                len,
+                unwritten,
+            });
         } else {
-            // Index node: read the child block and parse it recursively
-            let child_offset = pblock * block_size;
-            let fragments = lp.translate_range(child_offset, block_size);
+            // ext4_extent_idx: ei_block(4) | ei_leaf_lo(4) | ei_leaf_hi(2) | unused(2)
+            let ei_leaf_lo = u32::from_le_bytes(i_block_data[off + 4..off + 8].try_into().unwrap());
+            let ei_leaf_hi =
+                u16::from_le_bytes(i_block_data[off + 8..off + 10].try_into().unwrap());
+            let child_pblk = ((ei_leaf_hi as u64) << 32) | ei_leaf_lo as u64;
+            let child_offset = child_pblk * block_size;
             let mut child_data = Vec::new();
-            for (abs_off, frag_len) in fragments {
+            for (abs_off, frag_len) in lp.translate_range(child_offset, block_size) {
                 let chunk = read_fn(abs_off, frag_len)?;
                 child_data.extend_from_slice(&chunk);
             }
-            let child_ranges = parse_extent_tree(read_fn, lp, sb, &child_data)?;
-            ranges.extend_from_slice(&child_ranges);
+            let child = parse_extent_map(read_fn, lp, sb, &child_data, depth + 1)?;
+            maps.extend_from_slice(&child);
         }
     }
-    Ok(ranges)
+    Ok(maps)
+}
+
+/// One fs data block of an inode, emitted in **logical** block order.
+#[derive(Debug, Clone)]
+pub(crate) struct InodeBlock {
+    /// Logical block number (file-relative) — build the fscrypt IV from this.
+    pub(crate) lblk: u64,
+    /// Exactly `block_size` bytes. Zero-filled for holes / unwritten extents.
+    pub(crate) data: Vec<u8>,
+    /// True for hole or unwritten blocks: content is zeros, do NOT decrypt.
+    pub(crate) is_zero: bool,
+}
+
+/// Read an extent-mapped inode as logical blocks (lblk-faithful).
+///
+/// Blocks are emitted for every logical block `0..ceil(size/block_size)`.
+/// Gaps between extents (holes) and unwritten extents become zero blocks.
+/// This replaces the old "concatenate extents in physical order" logic,
+/// which silently corrupted fragmented files and broke fscrypt lblk IVs.
+fn read_inode_extent_blocks<F>(
+    read_fn: &mut F,
+    lp: &LpTranslator,
+    sb: &Ext4Superblock,
+    inode_data: &[u8],
+) -> Result<Vec<InodeBlock>, String>
+where
+    F: FnMut(u64, u64) -> Result<Vec<u8>, String>,
+{
+    let file_size = get_inode_size(inode_data);
+    if file_size == 0 {
+        return Ok(vec![]);
+    }
+    let block_size = sb.block_size as u64;
+    if block_size == 0 {
+        return Err("ext4 block_size 为 0".into());
+    }
+    let total_blocks = file_size.div_ceil(block_size);
+    // Defensive cap: never allocate an unbounded buffer from a corrupt i_size.
+    if total_blocks > (1u64 << 24) {
+        return Err(format!("inode 文件过大: {} blocks", total_blocks));
+    }
+
+    let i_block = &inode_data[40..100.min(inode_data.len())];
+    let mut maps = parse_extent_map(read_fn, lp, sb, i_block, 0)?;
+    maps.sort_by_key(|m| m.lblk);
+
+    let mut blocks = Vec::with_capacity(total_blocks as usize);
+    let mut mi = 0usize; // monotonic cursor: extents are sorted by lblk
+    for lb in 0..total_blocks {
+        while mi < maps.len() && lb >= maps[mi].lblk as u64 + maps[mi].len as u64 {
+            mi += 1;
+        }
+        let mut data = vec![0u8; block_size as usize];
+        let mut is_zero = true;
+        if let Some(m) = maps.get(mi)
+            && lb >= m.lblk as u64
+            && !m.unwritten
+        {
+            let pblk = m.pblk + (lb - m.lblk as u64);
+            let off = pblk * block_size;
+            let mut pos = 0usize;
+            for (abs_off, frag_len) in lp.translate_range(off, block_size) {
+                let chunk = read_fn(abs_off, frag_len)?;
+                if pos + chunk.len() > data.len() {
+                    return Err("extent 块读取越界".into());
+                }
+                data[pos..pos + chunk.len()].copy_from_slice(&chunk);
+                pos += chunk.len();
+            }
+            is_zero = false;
+        }
+        blocks.push(InodeBlock {
+            lblk: lb,
+            data,
+            is_zero,
+        });
+    }
+    Ok(blocks)
 }
 
 /// Read all data blocks of an inode (via extent + LP translation)
@@ -246,22 +364,62 @@ where
         return Ok(Vec::new());
     }
 
-    let ranges = parse_extent_tree(read_fn, lp, sb, i_block)?;
-
+    // Assemble in LOGICAL block order; holes / unwritten extents are zeros.
+    // The old physical-order concatenation broke fragmented files.
+    let blocks = read_inode_extent_blocks(read_fn, lp, sb, inode_data)?;
     let mut data = Vec::with_capacity(file_size as usize);
-    for (start, end) in ranges {
-        let read_len = end - start;
-        let fragments = lp.translate_range(start, read_len);
-        for (abs_off, frag_len) in fragments {
-            let chunk = read_fn(abs_off, frag_len)?;
-            data.extend_from_slice(&chunk);
+    for b in blocks {
+        data.extend_from_slice(&b.data);
+    }
+    data.truncate(file_size as usize);
+    Ok(data)
+}
+
+/// Read an inode's content as fscrypt **data units** with exact lblk, for
+/// gate-2 content decryption (B1).
+///
+/// Each returned `(lblk, bytes, is_zero)` uses the real logical block number
+/// from the extent tree, so a fragmented file decrypts correctly: the fscrypt
+/// IV is built per data unit from `lblk`, never from file position. `is_zero`
+/// marks a hole/unwritten block that is already plaintext zeros and MUST NOT
+/// be XTS-decrypted. `unit` is the filesystem block size (Android default
+/// 4096, matching the fscrypt data unit). Output is truncated to `i_size`.
+pub(crate) fn read_inode_data_units<F>(
+    read_fn: &mut F,
+    lp: &LpTranslator,
+    sb: &Ext4Superblock,
+    inode_data: &[u8],
+) -> Result<Vec<(u64, Vec<u8>, bool)>, String>
+where
+    F: FnMut(u64, u64) -> Result<Vec<u8>, String>,
+{
+    let flags = get_inode_flags(inode_data);
+    if flags & EXT4_INODE_FLAG_EXTENTS == 0 {
+        return Err("inode 不使用 extents（不支持旧版 ext 格式）".into());
+    }
+    if inode_data.len() < 42 {
+        return Err("inode 数据不足 42 字节".into());
+    }
+    let i_block = &inode_data[40..100.min(inode_data.len())];
+    if u16::from_le_bytes(i_block[0..2].try_into().unwrap()) != EXTENT_HEADER_MAGIC {
+        return Ok(Vec::new());
+    }
+    let file_size = get_inode_size(inode_data);
+    let mut out = Vec::new();
+    for b in read_inode_extent_blocks(read_fn, lp, sb, inode_data)? {
+        out.push((b.lblk, b.data, b.is_zero));
+    }
+    // Trim the tail unit to the exact inode size.
+    let mut remaining = file_size as usize;
+    for (_, bytes, _) in out.iter_mut() {
+        if remaining >= bytes.len() {
+            remaining -= bytes.len();
+        } else {
+            bytes.truncate(remaining);
+            remaining = 0;
         }
     }
-
-    if data.len() > file_size as usize {
-        data.truncate(file_size as usize);
-    }
-    Ok(data)
+    Ok(out)
 }
 
 /// Read an inode's fscrypt policy (gate-2), from inline xattrs first, then the
@@ -392,5 +550,138 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].name, "hello.txt");
         assert_eq!(entries[0].name_raw, b"hello.txt");
+    }
+
+    // ---- B1: extent-tree lblk fidelity ------------------------------------
+
+    const BS: usize = 4096;
+
+    /// Build an inode body with `i_flags |= EXTENTS` and a depth-0 extent tree
+    /// holding the given leaf extents `(lblk, len, pblk, unwritten)`.
+    fn inode_with_extents(file_size: u64, extents: &[(u32, u16, u32, bool)]) -> Vec<u8> {
+        let mut ino = vec![0u8; 128];
+        ino[4..8].copy_from_slice(&(file_size as u32).to_le_bytes()); // i_size_lo
+        ino[0x20..0x24].copy_from_slice(&EXT4_INODE_FLAG_EXTENTS.to_le_bytes());
+        let ib = &mut ino[40..100];
+        ib[0..2].copy_from_slice(&EXTENT_HEADER_MAGIC.to_le_bytes());
+        ib[2..4].copy_from_slice(&(extents.len() as u16).to_le_bytes());
+        ib[4..6].copy_from_slice(&(extents.len() as u16).to_le_bytes());
+        ib[6..8].copy_from_slice(&0u16.to_le_bytes()); // depth = 0
+        for (i, &(lblk, len, pblk, unwritten)) in extents.iter().enumerate() {
+            let o = 12 + i * 12;
+            ib[o..o + 4].copy_from_slice(&lblk.to_le_bytes());
+            let raw_len = len | if unwritten { 0x8000 } else { 0 };
+            ib[o + 4..o + 6].copy_from_slice(&raw_len.to_le_bytes());
+            ib[o + 6..o + 8].copy_from_slice(&0u16.to_le_bytes()); // start_hi
+            ib[o + 8..o + 12].copy_from_slice(&pblk.to_le_bytes()); // start_lo
+        }
+        ino
+    }
+
+    /// A memory "disk": block N is filled with byte (N & 0xff), so we can
+    /// verify which physical block each logical block came from.
+    fn mem_disk(nblocks: usize) -> Vec<u8> {
+        let mut d = vec![0u8; nblocks * BS];
+        for b in 0..nblocks {
+            let fill = (b & 0xff) as u8;
+            d[b * BS..(b + 1) * BS].fill(fill);
+        }
+        d
+    }
+
+    fn mem_read(disk: &[u8]) -> impl FnMut(u64, u64) -> Result<Vec<u8>, String> + '_ {
+        move |off, len| {
+            let a = off as usize;
+            let b = a + len as usize;
+            disk.get(a..b)
+                .map(|s| s.to_vec())
+                .ok_or_else(|| "read out of range".to_string())
+        }
+    }
+
+    fn sb() -> Ext4Superblock {
+        Ext4Superblock {
+            block_size: BS as u32,
+            inodes_per_group: 1024,
+            inode_size: 128,
+            bgd_entry_size: 32,
+            uuid: [0u8; 16],
+        }
+    }
+
+    #[test]
+    fn fragmented_file_assembles_in_logical_order() {
+        // lblk 0->pblk 7, lblk 1->pblk 2, lblk 2->pblk 9 (deliberately
+        // non-monotonic physical order). Data must come out 7,2,9.
+        let ino = inode_with_extents(
+            3 * BS as u64,
+            &[(0, 1, 7, false), (1, 1, 2, false), (2, 1, 9, false)],
+        );
+        let disk = mem_disk(12);
+        let lp = LpTranslator::identity(disk.len() as u64);
+        let mut rd = mem_read(&disk);
+        let sb = sb();
+        let units = read_inode_data_units(&mut rd, &lp, &sb, &ino).unwrap();
+        assert_eq!(units.len(), 3);
+        let mut fills = Vec::new();
+        for (i, (lblk, bytes, zero)) in units.iter().enumerate() {
+            assert_eq!(*lblk as usize, i, "logical block numbers must be 0,1,2");
+            assert!(!zero, "lblk {lblk} should not be zero");
+            fills.push(bytes[0]);
+        }
+        assert_eq!(
+            fills,
+            vec![7, 2, 9],
+            "physical blocks must follow lblk order"
+        );
+    }
+
+    #[test]
+    fn holes_and_unwritten_extents_read_as_zeros() {
+        // lblk 0->pblk 5, lblk 1 = hole (no extent), lblk 2 = unwritten.
+        let ino = inode_with_extents(3 * BS as u64, &[(0, 1, 5, false), (2, 1, 6, true)]);
+        let disk = mem_disk(12);
+        let lp = LpTranslator::identity(disk.len() as u64);
+        let mut rd = mem_read(&disk);
+        let sb = sb();
+        let units = read_inode_data_units(&mut rd, &lp, &sb, &ino).unwrap();
+        assert_eq!(units.len(), 3);
+        assert!(!units[0].2);
+        assert_eq!(units[0].1[0], 5);
+        assert!(units[1].2, "hole must be marked zero");
+        assert!(units[1].1.iter().all(|&b| b == 0));
+        assert!(units[2].2, "unwritten must be marked zero");
+        assert!(units[2].1.iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn read_inode_data_matches_units_concatenation() {
+        let ino = inode_with_extents(
+            3 * BS as u64,
+            &[(0, 1, 7, false), (1, 1, 2, false), (2, 1, 9, false)],
+        );
+        let disk = mem_disk(12);
+        let lp = LpTranslator::identity(disk.len() as u64);
+        let sb = sb();
+        let mut rd1 = mem_read(&disk);
+        let flat = read_inode_data(&mut rd1, &lp, &sb, &ino).unwrap();
+        let mut rd2 = mem_read(&disk);
+        let units = read_inode_data_units(&mut rd2, &lp, &sb, &ino).unwrap();
+        let joined: Vec<u8> = units.into_iter().flat_map(|(_, b, _)| b).collect();
+        assert_eq!(flat, joined);
+    }
+
+    #[test]
+    fn truncation_to_inode_size() {
+        // i_size = 1.5 blocks: the last unit must be trimmed to 2048 bytes.
+        let ino = inode_with_extents(BS as u64 + 2048, &[(0, 2, 3, false)]);
+        let disk = mem_disk(12);
+        let lp = LpTranslator::identity(disk.len() as u64);
+        let mut rd = mem_read(&disk);
+        let sb = sb();
+        let units = read_inode_data_units(&mut rd, &lp, &sb, &ino).unwrap();
+        assert_eq!(units.len(), 2);
+        assert_eq!(units[0].1.len(), BS);
+        assert_eq!(units[1].1.len(), 2048);
     }
 }

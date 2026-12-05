@@ -147,6 +147,10 @@ pub mod context {
     pub const IV_INO_LBLK_64_KEY: u8 = 4;
     /// directory hash key; info = 16-byte file nonce.
     pub const DIRHASH_KEY: u8 = 5;
+    /// IV_INO_LBLK_32 key; info = mode number || fs UUID.
+    pub const IV_INO_LBLK_32_KEY: u8 = 6;
+    /// inode-number hash key (for IV_INO_LBLK_32); info = empty.
+    pub const INODE_HASH_KEY: u8 = 7;
 }
 
 /// The 8-byte prefix fscrypt adds to every HKDF info string (note the NUL).
@@ -230,6 +234,72 @@ pub fn derive_per_file_key_v2(
     nonce: &[u8; 16],
 ) -> Result<[u8; PER_FILE_KEY_LEN], FsError> {
     derive_filename_key(master, nonce)
+}
+
+// ---- Per-mode keys for IV_INO_LBLK_64 / IV_INO_LBLK_32 / DIRECT_KEY -------
+//
+// Linux `fs/crypto/keysetup.c::setup_per_mode_enc_key()`: these policies do
+// NOT derive a per-file key (context 2). Instead they derive ONE key per
+// (master key, mode, [fs UUID]) and vary only the IV per file. The old code
+// incorrectly reused the per-file key for IV_INO_LBLK_64.
+//
+// info = mode_num(1) || fs_uuid(16)  when include_fs_uuid = true
+// info = mode_num(1)                 when include_fs_uuid = false (DIRECT_KEY)
+
+/// Derive a per-mode encryption key (kernel `setup_per_mode_enc_key`).
+///
+/// - `context`: `DIRECT_KEY`(3) / `IV_INO_LBLK_64_KEY`(4) /
+///   `IV_INO_LBLK_32_KEY`(6).
+/// - `mode_num`: `MODE_AES_256_XTS`(1) for contents, `MODE_AES_256_CTS`(4)
+///   for filenames (index in kernel `fscrypt_modes[]`).
+/// - `fs_uuid`: the 16-byte ext4 `s_uuid`. Ignored when `include_fs_uuid`
+///   is false. We REQUIRE it explicitly for the true variants so a missing
+///   UUID is a hard error rather than a silently wrong key.
+/// - `out_len`: mode key size (64 for XTS contents, 32 for CTS filenames).
+pub fn derive_mode_key(
+    master: &[u8],
+    context: u8,
+    mode_num: u8,
+    fs_uuid: &[u8; 16],
+    include_fs_uuid: bool,
+    out_len: usize,
+) -> Result<Vec<u8>, FsError> {
+    if out_len == 0 || out_len > CONTENTS_KEY_LEN {
+        return Err(FsError::InvalidInput(format!(
+            "invalid per-mode key length {out_len}"
+        )));
+    }
+    let mut info = Vec::with_capacity(17);
+    info.push(mode_num);
+    if include_fs_uuid {
+        info.extend_from_slice(fs_uuid);
+    }
+    let mut out = vec![0u8; out_len];
+    fscrypt_hkdf(master, context, &info, &mut out)?;
+    Ok(out)
+}
+
+/// Derive the inode-number hash key for IV_INO_LBLK_32
+/// (kernel `HKDF_CONTEXT_INODE_HASH_KEY` = 7, empty info, 16-byte output).
+pub fn derive_inode_hash_key(master: &[u8]) -> Result<[u8; 16], FsError> {
+    let mut out = [0u8; 16];
+    fscrypt_hkdf(master, context::INODE_HASH_KEY, &[], &mut out)?;
+    Ok(out)
+}
+
+/// Hash an inode number exactly like kernel `fscrypt_hash_inode_number()`:
+/// `(u32) siphash_1u64(ino, &mk_ino_hash_key)`.
+///
+/// The kernel stores the 16-byte HKDF output as `siphash_key_t { u64 key[2] }`
+/// after `le64_to_cpus()`, i.e. two little-endian u64s. `siphasher`'s
+/// `SipHasher24::new_with_key(&[u8;16])` applies the same little-endian
+/// interpretation, and `siphash_1u64(v)` hashes the LE bytes of `v`.
+pub fn hash_inode_number(key: &[u8; 16], ino: u64) -> u32 {
+    use siphasher::sip::SipHasher24;
+    use std::hash::Hasher as _;
+    let mut h = SipHasher24::new_with_key(key);
+    h.write(&ino.to_le_bytes());
+    h.finish() as u32
 }
 
 #[cfg(test)]
@@ -371,5 +441,68 @@ mod tests {
         assert_eq!(contents.len(), 64);
         assert_eq!(filename.len(), 32);
         assert_eq!(&contents[..32], &filename[..]);
+    }
+
+    // ---- IV_INO_LBLK_64/32 per-mode key derivation (B2) -------------------
+
+    #[test]
+    fn siphash24_matches_standard_vector() {
+        // SipHash-2-4 reference vectors (key = 000102..0f, keyed hash of i).
+        // Source: siphasher crate's own documented vectors / Aumasson-Bernstein.
+        let key: [u8; 16] = (0..16u8).collect::<Vec<_>>().try_into().unwrap();
+        // SipHash-2-4(k, empty) = 0x726fdb47dd0e0e31 (low u32 = 0xdd0e0e31)
+        use siphasher::sip::SipHasher24;
+        use std::hash::Hasher as _;
+        let mut h = SipHasher24::new_with_key(&key);
+        h.write(&[]);
+        assert_eq!(h.finish(), 0x726f_db47_dd0e_0e31);
+    }
+
+    #[test]
+    fn hash_inode_number_is_u32_of_siphash24() {
+        let key: [u8; 16] = (0..16u8).collect::<Vec<_>>().try_into().unwrap();
+        use siphasher::sip::SipHasher24;
+        use std::hash::Hasher as _;
+        let mut h = SipHasher24::new_with_key(&key);
+        h.write(&42u64.to_le_bytes());
+        let expected = h.finish() as u32;
+        assert_eq!(hash_inode_number(&key, 42), expected);
+    }
+
+    #[test]
+    fn per_mode_key_depends_on_context_mode_and_uuid() {
+        let master = hex(METADATA_KEY_HEX);
+        let uuid = [0xABu8; 16];
+        let k1 = derive_mode_key(&master, context::IV_INO_LBLK_64_KEY, 1, &uuid, true, 64).unwrap();
+        let k2 = derive_mode_key(&master, context::IV_INO_LBLK_32_KEY, 1, &uuid, true, 64).unwrap();
+        let k3 = derive_mode_key(&master, context::IV_INO_LBLK_64_KEY, 4, &uuid, true, 32).unwrap();
+        let uuid2 = [0xCDu8; 16];
+        let k4 =
+            derive_mode_key(&master, context::IV_INO_LBLK_64_KEY, 1, &uuid2, true, 64).unwrap();
+        assert_eq!(k1.len(), 64);
+        assert_eq!(k3.len(), 32);
+        assert_ne!(k1, k2, "context 4 vs 6 must differ");
+        assert_ne!(k1, k3, "mode 1 vs 4 must differ");
+        assert_ne!(k1, k4, "different fs_uuid must differ");
+        // Per-mode key must NOT equal the per-file key (context 2).
+        let pf = derive_contents_key(&master, &[0u8; 16]).unwrap();
+        assert_ne!(k1.as_slice(), &pf[..]);
+    }
+
+    #[test]
+    fn per_mode_key_rejects_bad_length() {
+        let master = hex(METADATA_KEY_HEX);
+        assert!(derive_mode_key(&master, 4, 1, &[0; 16], true, 0).is_err());
+        assert!(derive_mode_key(&master, 4, 1, &[0; 16], true, 65).is_err());
+    }
+
+    #[test]
+    fn inode_hash_key_is_deterministic_and_context_isolated() {
+        let master = hex(METADATA_KEY_HEX);
+        let k = derive_inode_hash_key(&master).unwrap();
+        assert_eq!(k, derive_inode_hash_key(&master).unwrap());
+        // context 7 output must differ from context 1 (identifier) prefix.
+        let id = key_identifier(&master).unwrap();
+        assert_ne!(&k[..16], &id[..]);
     }
 }

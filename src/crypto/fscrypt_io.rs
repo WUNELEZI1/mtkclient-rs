@@ -12,24 +12,38 @@
 //!
 //! # Supported policy subset
 //! v2, contents=AES-256-XTS(1), filenames=AES-256-CTS(4),
-//! flags ∈ {PAD_MASK, IV_INO_LBLK_64}. DIRECT_KEY / IV_INO_LBLK_32 /
+//! flags ∈ {PAD_MASK, IV_INO_LBLK_64, IV_INO_LBLK_32}. DIRECT_KEY /
 //! Adiantum / HCTR2 are rejected with a clear error — never silently guessed.
 //!
+//! # Key derivation (kernel-faithful, `fs/crypto/keysetup.c`)
+//! - normal/PAD flags: per-file key = HKDF(context 2, nonce), 64B contents /
+//!   32B filenames.
+//! - IV_INO_LBLK_64/32: per-mode key = HKDF(context 4/6, mode_num||fs_uuid),
+//!   shared by all files; the file is distinguished only by its IV. Thus these
+//!   variants REQUIRE the filesystem UUID (`s_uuid`) as an input.
+//! - IV_INO_LBLK_32 additionally hashes the inode number:
+//!   `hashed_ino = (u32)SipHash-2-4(ino, HKDF(context 7, ""))`, and the IV's
+//!   low 32 bits become `(hashed_ino + lblk) mod 2^32`.
+//!
 //! # Absolute Defense
-//! - Master keys must be 64 bytes; nonces 16 bytes; lblk/ino checked for
+//! - Master keys must be 64 bytes; fs_uuid 16 bytes; lblk/ino checked for
 //!   overflow; content slices capped at [`MAX_CONTENT_BLOCK`].
 //! - An identifier mismatch is a hard error (wrong key must never produce
-//!   plausible-looking garbage). Filename plaintext must be printable-ish
-//!   and non-empty after de-padding, or it is rejected.
+//!   plausible-looking garbage). A per-mode policy with a missing UUID is a
+//!   hard error — never fall back to the per-file key.
 //!
 //! Dependency direction: only crypto primitives + policy + `fskit::error`.
 //! No I/O, no device, no filesystem parsing.
 
 use crate::crypto::cts::{MAX_FILENAME_BYTES, decrypt_cts};
 use crate::crypto::fscrypt::{
-    CONTENTS_KEY_LEN, MASTER_KEY_LEN, derive_contents_key, derive_filename_key, key_identifier,
+    CONTENTS_KEY_LEN, MASTER_KEY_LEN, PER_FILE_KEY_LEN, derive_contents_key, derive_filename_key,
+    derive_inode_hash_key, derive_mode_key, hash_inode_number, key_identifier,
 };
-use crate::crypto::fscrypt_policy::{FLAG_IV_INO_LBLK_64, FscryptPolicy, ensure_supported};
+use crate::crypto::fscrypt_policy::{
+    FLAG_IV_INO_LBLK_32, FLAG_IV_INO_LBLK_64, FscryptPolicy, MODE_AES_256_CTS, MODE_AES_256_XTS,
+    ensure_supported,
+};
 use crate::crypto::xts::{MAX_SECTOR_BYTES, decrypt_xts};
 use crate::fskit::error::FsError;
 
@@ -77,18 +91,36 @@ pub fn select_master_key<'a>(
     })
 }
 
-/// Build the 16-byte contents IV for logical data unit `lblk`.
+/// Build the 16-byte contents IV for logical data unit `lblk`
+/// (kernel `fscrypt_generate_iv`, lblk-based branch).
 ///
-/// - `flags == 0`: `LE64(lblk)`, high 8 bytes zero.
+/// - normal / PAD: `LE64(lblk)`, high 8 bytes zero.
 /// - `IV_INO_LBLK_64`: `LE64(lblk | (ino << 32))`.
-pub fn content_iv(policy: &FscryptPolicy, ino: u64, lblk: u64) -> Result<[u8; 16], FsError> {
+/// - `IV_INO_LBLK_32`: `LE64((u32)(hashed_ino + lblk))` (32-bit wrap).
+///
+/// `hashed_ino` is `(u32)SipHash-2-4(ino, inode_hash_key)`; only used by
+/// `IV_INO_LBLK_32`, ignored otherwise. Compute it via [`inode_hash_for`].
+pub fn content_iv(
+    policy: &FscryptPolicy,
+    ino: u64,
+    lblk: u64,
+    hashed_ino: u32,
+) -> Result<[u8; 16], FsError> {
     ensure_supported(policy)?;
     let value = if policy.flags & FLAG_IV_INO_LBLK_64 != 0 {
-        let hi = ino
-            .checked_shl(32)
-            .ok_or_else(|| FsError::InvalidInput("inode overflow in IV_INO_LBLK_64".into()))?;
-        lblk.checked_add(hi)
-            .ok_or_else(|| FsError::InvalidInput("IV_INO_LBLK_64 lblk overflow".into()))?
+        if lblk > u32::MAX as u64 || ino > u32::MAX as u64 {
+            return Err(FsError::InvalidInput(
+                "IV_INO_LBLK_64 requires lblk and ino <= 2^32-1".into(),
+            ));
+        }
+        lblk | (ino << 32)
+    } else if policy.flags & FLAG_IV_INO_LBLK_32 != 0 {
+        if lblk > u32::MAX as u64 {
+            return Err(FsError::InvalidInput(
+                "IV_INO_LBLK_32 requires lblk <= 2^32-1".into(),
+            ));
+        }
+        (hashed_ino as u64).wrapping_add(lblk) as u32 as u64
     } else {
         lblk
     };
@@ -97,20 +129,104 @@ pub fn content_iv(policy: &FscryptPolicy, ino: u64, lblk: u64) -> Result<[u8; 16
     Ok(iv)
 }
 
-/// Build the 16-byte filename IV.
+/// Build the 16-byte filename IV (lblk_num == 0 in the kernel).
 ///
 /// - normal / PAD: all zeros.
 /// - `IV_INO_LBLK_64`: `LE64(dir_ino << 32)`.
-pub fn filename_iv(policy: &FscryptPolicy, dir_ino: u64) -> Result<[u8; 16], FsError> {
+/// - `IV_INO_LBLK_32`: `LE64(hashed_ino)` where `hashed_ino` is derived from
+///   the directory inode.
+pub fn filename_iv(
+    policy: &FscryptPolicy,
+    dir_ino: u64,
+    hashed_ino: u32,
+) -> Result<[u8; 16], FsError> {
     ensure_supported(policy)?;
     let mut iv = [0u8; 16];
     if policy.flags & FLAG_IV_INO_LBLK_64 != 0 {
-        let v = dir_ino
-            .checked_shl(32)
-            .ok_or_else(|| FsError::InvalidInput("dir inode overflow in filename IV".into()))?;
-        iv[..8].copy_from_slice(&v.to_le_bytes());
+        if dir_ino > u32::MAX as u64 {
+            return Err(FsError::InvalidInput(
+                "IV_INO_LBLK_64 filename dir inode overflow".into(),
+            ));
+        }
+        iv[..8].copy_from_slice(&(dir_ino << 32).to_le_bytes());
+    } else if policy.flags & FLAG_IV_INO_LBLK_32 != 0 {
+        iv[..8].copy_from_slice(&(hashed_ino as u64).to_le_bytes());
     }
     Ok(iv)
+}
+
+/// Compute `(u32)SipHash-2-4(ino, inode_hash_key)` for an IV_INO_LBLK_32
+/// policy. The key is derived from the master key (context 7, empty info).
+pub fn inode_hash_for(
+    policy: &FscryptPolicy,
+    master: &[u8; MASTER_KEY_LEN],
+    ino: u64,
+) -> Result<u32, FsError> {
+    ensure_supported(policy)?;
+    if !policy.iv_ino_lblk_32() {
+        return Ok(0);
+    }
+    let key = derive_inode_hash_key(master)?;
+    Ok(hash_inode_number(&key, ino))
+}
+
+/// Derive the contents key for a policy, choosing per-file vs per-mode per
+/// the kernel's `fscrypt_setup_v2_file_key()`.
+fn contents_key_for(
+    policy: &FscryptPolicy,
+    master: &[u8; MASTER_KEY_LEN],
+    fs_uuid: &[u8; 16],
+) -> Result<Vec<u8>, FsError> {
+    if policy.iv_ino_lblk_64() {
+        derive_mode_key(
+            master,
+            crate::crypto::fscrypt::context::IV_INO_LBLK_64_KEY,
+            MODE_AES_256_XTS,
+            fs_uuid,
+            true,
+            CONTENTS_KEY_LEN,
+        )
+    } else if policy.iv_ino_lblk_32() {
+        derive_mode_key(
+            master,
+            crate::crypto::fscrypt::context::IV_INO_LBLK_32_KEY,
+            MODE_AES_256_XTS,
+            fs_uuid,
+            true,
+            CONTENTS_KEY_LEN,
+        )
+    } else {
+        Ok(derive_contents_key(master, &policy.nonce)?.to_vec())
+    }
+}
+
+/// Derive the filename key for a policy (per-file vs per-mode).
+fn filename_key_for(
+    policy: &FscryptPolicy,
+    master: &[u8; MASTER_KEY_LEN],
+    fs_uuid: &[u8; 16],
+) -> Result<Vec<u8>, FsError> {
+    if policy.iv_ino_lblk_64() {
+        derive_mode_key(
+            master,
+            crate::crypto::fscrypt::context::IV_INO_LBLK_64_KEY,
+            MODE_AES_256_CTS,
+            fs_uuid,
+            true,
+            PER_FILE_KEY_LEN,
+        )
+    } else if policy.iv_ino_lblk_32() {
+        derive_mode_key(
+            master,
+            crate::crypto::fscrypt::context::IV_INO_LBLK_32_KEY,
+            MODE_AES_256_CTS,
+            fs_uuid,
+            true,
+            PER_FILE_KEY_LEN,
+        )
+    } else {
+        Ok(derive_filename_key(master, &policy.nonce)?.to_vec())
+    }
 }
 
 /// Decrypt one fscrypt filename (raw `d_name` ciphertext) to plaintext bytes.
@@ -121,6 +237,7 @@ pub fn filename_iv(policy: &FscryptPolicy, dir_ino: u64) -> Result<[u8; 16], FsE
 pub fn decrypt_filename(
     policy: &FscryptPolicy,
     master_key: &[u8; MASTER_KEY_LEN],
+    fs_uuid: &[u8; 16],
     dir_ino: u64,
     ciphertext: &[u8],
 ) -> Result<Vec<u8>, FsError> {
@@ -141,8 +258,9 @@ pub fn decrypt_filename(
             pad
         )));
     }
-    let fname_key = derive_filename_key(master_key, &policy.nonce)?;
-    let iv = filename_iv(policy, dir_ino)?;
+    let fname_key = filename_key_for(policy, master_key, fs_uuid)?;
+    let hashed_ino = inode_hash_for(policy, master_key, dir_ino)?;
+    let iv = filename_iv(policy, dir_ino, hashed_ino)?;
     let mut plain = decrypt_cts(&fname_key, &iv, ciphertext)?;
 
     // Strip fscrypt padding: olen = round_up(max(len,16), pad); the plaintext
@@ -165,6 +283,7 @@ pub fn decrypt_filename(
 pub fn decrypt_content_block(
     policy: &FscryptPolicy,
     master_key: &[u8; MASTER_KEY_LEN],
+    fs_uuid: &[u8; 16],
     ino: u64,
     lblk: u64,
     block: &mut [u8],
@@ -185,9 +304,13 @@ pub fn decrypt_content_block(
             got: block.len() as u64,
         });
     }
-    let contents_key: [u8; CONTENTS_KEY_LEN] = derive_contents_key(master_key, &policy.nonce)?;
-    let iv = content_iv(policy, ino, lblk)?;
-    decrypt_xts(&contents_key, &iv, block)
+    let contents_key = contents_key_for(policy, master_key, fs_uuid)?;
+    let contents_key_arr: [u8; CONTENTS_KEY_LEN] = contents_key
+        .try_into()
+        .map_err(|_| FsError::InvalidInput("contents key length".into()))?;
+    let hashed_ino = inode_hash_for(policy, master_key, ino)?;
+    let iv = content_iv(policy, ino, lblk, hashed_ino)?;
+    decrypt_xts(&contents_key_arr, &iv, block)
 }
 
 #[cfg(test)]
@@ -199,6 +322,7 @@ mod tests {
     use crate::crypto::xts::encrypt_xts;
 
     const MASTER: [u8; MASTER_KEY_LEN] = [0x42u8; MASTER_KEY_LEN];
+    const UUID: [u8; 16] = [0u8; 16];
 
     fn policy(flags: u8) -> FscryptPolicy {
         let mut v = vec![2u8, 1, 4, flags, 12, 0, 0, 0];
@@ -249,26 +373,26 @@ mod tests {
 
     #[test]
     fn content_iv_normal_is_lblk_le64() {
-        let iv = content_iv(&policy(0), 5, 0x1234).unwrap();
+        let iv = content_iv(&policy(0), 5, 0x1234, 0).unwrap();
         assert_eq!(&iv[..8], &0x1234u64.to_le_bytes());
         assert_eq!(&iv[8..], &[0u8; 8]);
     }
 
     #[test]
     fn content_iv_ino_lblk_64_packs_inode() {
-        let iv = content_iv(&policy(FLAG_IV_INO_LBLK_64), 7, 0x1234).unwrap();
+        let iv = content_iv(&policy(FLAG_IV_INO_LBLK_64), 7, 0x1234, 0).unwrap();
         let expected = (0x1234u64 | (7u64 << 32)).to_le_bytes();
         assert_eq!(&iv[..8], &expected);
     }
 
     #[test]
     fn filename_iv_normal_is_zero() {
-        assert_eq!(filename_iv(&policy(0), 9).unwrap(), [0u8; 16]);
+        assert_eq!(filename_iv(&policy(0), 9, 0).unwrap(), [0u8; 16]);
     }
 
     #[test]
     fn filename_iv_ino_lblk_64() {
-        let iv = filename_iv(&policy(FLAG_IV_INO_LBLK_64), 9).unwrap();
+        let iv = filename_iv(&policy(FLAG_IV_INO_LBLK_64), 9, 0).unwrap();
         assert_eq!(&iv[..8], &(9u64 << 32).to_le_bytes());
     }
 
@@ -276,25 +400,87 @@ mod tests {
     fn filename_roundtrip_with_padding() {
         let p = policy(0x02); // pad 16
         let fk = derive_filename_key(&MASTER, &p.nonce).unwrap();
-        let iv = filename_iv(&p, 2).unwrap();
+        let iv = filename_iv(&p, 2, 0).unwrap();
         let plaintext = b"lost+found";
         // fscrypt pads plaintext to olen = round_up(max(len,16), pad) = 16, NUL-filled.
         let mut padded = vec![0u8; 16];
         padded[..plaintext.len()].copy_from_slice(plaintext);
         let ct = encrypt_cts(&fk, &iv, &padded).unwrap();
-        let dec = decrypt_filename(&p, &MASTER, 2, &ct).unwrap();
+        let dec = decrypt_filename(&p, &MASTER, &UUID, 2, &ct).unwrap();
         assert_eq!(dec, plaintext);
     }
 
     #[test]
     fn filename_roundtrip_ino_lblk_64() {
+        // IV_INO_LBLK_64 uses a per-mode key (context 4, info=mode||uuid),
+        // NOT the per-file key. Encrypt with the same key the decryptor uses.
         let p = policy(FLAG_IV_INO_LBLK_64 | 0x02);
-        let fk = derive_filename_key(&MASTER, &p.nonce).unwrap();
-        let iv = filename_iv(&p, 12).unwrap();
+        let fk = derive_mode_key(
+            &MASTER,
+            crate::crypto::fscrypt::context::IV_INO_LBLK_64_KEY,
+            MODE_AES_256_CTS,
+            &UUID,
+            true,
+            PER_FILE_KEY_LEN,
+        )
+        .unwrap();
+        let iv = filename_iv(&p, 12, 0).unwrap();
         let mut padded = vec![0u8; 16];
         padded[..3].copy_from_slice(b"abc");
         let ct = encrypt_cts(&fk, &iv, &padded).unwrap();
-        assert_eq!(decrypt_filename(&p, &MASTER, 12, &ct).unwrap(), b"abc");
+        assert_eq!(
+            decrypt_filename(&p, &MASTER, &UUID, 12, &ct).unwrap(),
+            b"abc"
+        );
+    }
+
+    #[test]
+    fn filename_and_content_roundtrip_ino_lblk_32() {
+        // IV_INO_LBLK_32: per-mode key (context 6) + SipHash inode in IV.
+        let p = policy(FLAG_IV_INO_LBLK_32 | 0x02);
+        let ino = 77u64;
+        let hashed = inode_hash_for(&p, &MASTER, ino).unwrap();
+        // filename: per-mode CTS key + IV = LE64(hashed_ino)
+        let fk = derive_mode_key(
+            &MASTER,
+            crate::crypto::fscrypt::context::IV_INO_LBLK_32_KEY,
+            MODE_AES_256_CTS,
+            &UUID,
+            true,
+            PER_FILE_KEY_LEN,
+        )
+        .unwrap();
+        let fiv = filename_iv(&p, ino, hashed).unwrap();
+        assert_eq!(&fiv[..8], &(hashed as u64).to_le_bytes());
+        let mut padded = vec![0u8; 16];
+        padded[..3].copy_from_slice(b"abc");
+        let ct = encrypt_cts(&fk, &fiv, &padded).unwrap();
+        assert_eq!(
+            decrypt_filename(&p, &MASTER, &UUID, ino, &ct).unwrap(),
+            b"abc"
+        );
+
+        // content: per-mode XTS key + IV = LE64((hashed_ino + lblk) mod 2^32)
+        let ck: [u8; CONTENTS_KEY_LEN] = derive_mode_key(
+            &MASTER,
+            crate::crypto::fscrypt::context::IV_INO_LBLK_32_KEY,
+            MODE_AES_256_XTS,
+            &UUID,
+            true,
+            CONTENTS_KEY_LEN,
+        )
+        .unwrap()
+        .try_into()
+        .unwrap();
+        let lblk = 5u64;
+        let civ = content_iv(&p, ino, lblk, hashed).unwrap();
+        let expected = (hashed as u64).wrapping_add(lblk) as u32 as u64;
+        assert_eq!(&civ[..8], &expected.to_le_bytes());
+        let plain: Vec<u8> = (0..4096u16).map(|i| (i % 131) as u8).collect();
+        let mut block = plain.clone();
+        crate::crypto::xts::encrypt_xts(&ck, &civ, &mut block).unwrap();
+        decrypt_content_block(&p, &MASTER, &UUID, ino, lblk, &mut block).unwrap();
+        assert_eq!(block, plain);
     }
 
     #[test]
@@ -307,7 +493,7 @@ mod tests {
         let wrong = [0x99u8; MASTER_KEY_LEN];
         // Wrong key -> decrypted bytes won't be clean NUL-padded printable; may
         // still succeed, so just assert it's not the original (never fabricate).
-        if let Ok(dec) = decrypt_filename(&p, &wrong, 2, &ct) {
+        if let Ok(dec) = decrypt_filename(&p, &wrong, &UUID, 2, &ct) {
             assert_ne!(dec, b"data");
         }
     }
@@ -316,11 +502,11 @@ mod tests {
     fn content_block_roundtrip() {
         let p = policy(0);
         let ck: [u8; CONTENTS_KEY_LEN] = derive_contents_key(&MASTER, &p.nonce).unwrap();
-        let iv = content_iv(&p, 3, 0).unwrap();
+        let iv = content_iv(&p, 3, 0, 0).unwrap();
         let plain: Vec<u8> = (0..4096u16).map(|i| (i % 251) as u8).collect();
         let mut block = plain.clone();
         encrypt_xts(&ck, &iv, &mut block).unwrap();
-        decrypt_content_block(&p, &MASTER, 3, 0, &mut block).unwrap();
+        decrypt_content_block(&p, &MASTER, &UUID, 3, 0, &mut block).unwrap();
         assert_eq!(block, plain);
     }
 
@@ -329,7 +515,7 @@ mod tests {
         let p = policy(0);
         let mut block = vec![0u8; 512]; // wrong: policy data unit is 4096
         assert!(matches!(
-            decrypt_content_block(&p, &MASTER, 3, 0, &mut block),
+            decrypt_content_block(&p, &MASTER, &UUID, 3, 0, &mut block),
             Err(FsError::LengthMismatch { .. })
         ));
     }
@@ -338,8 +524,8 @@ mod tests {
     fn unsupported_policy_is_rejected() {
         let mut p = policy(0);
         p.flags = 0x04; // DIRECT_KEY
-        assert!(content_iv(&p, 1, 0).is_err());
-        assert!(decrypt_filename(&p, &MASTER, 1, &[0u8; 16]).is_err());
+        assert!(content_iv(&p, 1, 0, 0).is_err());
+        assert!(decrypt_filename(&p, &MASTER, &UUID, 1, &[0u8; 16]).is_err());
     }
 
     /// Full gate-2 call chain, in the same order `fs_shell userdata` uses:
@@ -367,20 +553,20 @@ mod tests {
 
         // Encrypt a filename the way fscrypt would (pad to 16, CTS).
         let fk = derive_filename_key(sel.key, &p.nonce).unwrap();
-        let fiv = filename_iv(&p, 2).unwrap();
+        let fiv = filename_iv(&p, 2, 0).unwrap();
         let mut name_padded = vec![0u8; 16];
         name_padded[..10].copy_from_slice(b"secret.txt");
         let name_ct = encrypt_cts(&fk, &fiv, &name_padded).unwrap();
-        let name_plain = decrypt_filename(&p, sel.key, 2, &name_ct).unwrap();
+        let name_plain = decrypt_filename(&p, sel.key, &UUID, 2, &name_ct).unwrap();
         assert_eq!(name_plain, b"secret.txt");
 
         // Encrypt one 4096-byte content data unit the way fscrypt would.
         let ck: [u8; CONTENTS_KEY_LEN] = derive_contents_key(sel.key, &p.nonce).unwrap();
-        let civ = content_iv(&p, 11, 0).unwrap();
+        let civ = content_iv(&p, 11, 0, 0).unwrap();
         let content_plain: Vec<u8> = (0..4096u16).map(|i| (i % 97) as u8).collect();
         let mut content_ct = content_plain.clone();
         encrypt_xts(&ck, &civ, &mut content_ct).unwrap();
-        decrypt_content_block(&p, sel.key, 11, 0, &mut content_ct).unwrap();
+        decrypt_content_block(&p, sel.key, &UUID, 11, 0, &mut content_ct).unwrap();
         assert_eq!(content_ct, content_plain);
     }
 }

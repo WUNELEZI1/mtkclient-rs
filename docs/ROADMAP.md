@@ -234,7 +234,7 @@ clippy `-D warnings` 干净、fmt 干净、Windows x64 交叉编译通过。
 
 | 项 | 内容 | 关键决策 |
 |---|---|---|
-| 实证 | CTS 变体 / dm data unit / policy xattr index | `CbcCs1` 实测就是标准 CS3(nistcts128)，5/5 oracle 全中 → 不改；data unit 4096；xattr `"c"`/index9 |
+| 实证 | CTS 变体 / dm data unit / policy xattr index | 旧结论 `CbcCs1`=CS3 **错误**（2026-12-05 推翻）：CS1 块对齐不交换，内核 CS3 无条件交换最后两块；已改 `CbcCs3` 并用 OpenSSL EVP `ctsMode=CS3` 重验 5/5；data unit 4096；xattr `"c"`/index9 |
 | `crypto/fscrypt_policy.rs` | v1/v2 policy 解析 + `"c"` xattr(inline/external) | 14 测试；version/长度/魔法强校验 |
 | `crypto/fscrypt_io.rs` | identifier 选 key + IV(flags) + filename CTS 去 padding + content XTS | 14 测试含完整门2 调用链 oracle |
 | `partition/explorer/ext4.rs` | `parse_dir` 保留 `name_raw` + `read_inode_fscrypt_policy` | 明文零回归；2 测试 |
@@ -244,8 +244,32 @@ clippy `-D warnings` 干净、fmt 干净、Windows x64 交叉编译通过。
 `fscrypt_resolver.rs` 的 fskit stub 保留（它是给外部 fs_toolkit-rs 后端的契约）；
 真实门2 走 `crypto::fscrypt_io` + 本仓 explorer，已在 fs_shell 接线。
 
-### 本轮诚实边界
-- FBE master key 仍需用户提供（`--fbe-key <hex64>`，CE/DE 64B）；规范里的从
-  `/data/unencrypted/key` 解包 FBE key 属真机数据链，本仓只接受已解出的 key，不伪造。
-- IV_INO_LBLK_32 / DIRECT_KEY / Adiantum / HCTR2 明确拒绝（绝对防御）。
-- 内容解密按 extent 顺序推断 lblk（单 extent 文件正确；碎片化文件待真机验证）。
+### 本轮诚实边界（已被 Phase U4 更新，保留作历史）
+- FBE master key 仍需用户提供（`--fbe-key <hex64>`，CE/DE 64B）。
+- IV_INO_LBLK_32 / DIRECT_KEY / Adiantum / HCTR2 曾明确拒绝。
+- 内容解密曾按 extent 顺序推断 lblk（碎片化文件待真机验证）。
+
+## Phase U4（2026-12-05）：按用户逐条决定推进「确定项」
+
+用户逐条裁决 A/B 两组问题，纠正两个前提。本轮落地全部**不依赖真机**的确定项：
+
+| 项 | 决定 | 实现 |
+|---|---|---|
+| 前提1 | FBE key 是一条自动解链（metadata→块层→vold→FBE），手动参数仅 override | 记录为待办；自动链依赖真机 keymaster blob 格式/路径，属不确定项，未实现 |
+| 前提2 | CTS 是 CBC-CS3（RFC3962，无条件交换最后两块），不是 CS1 | `CbcCs1`→`CbcCs3`；用 OpenSSL 3.0 EVP `ctsMode=CS3` 生成 9 组权威向量（16..80）重验；修正 3 处文档错误结论 |
+| B1 | extent tree 按 `ee_block` 精确匹配 lblk；hole/unwritten 补零 | `parse_extent_tree`→`parse_extent_map`（带 lblk/unwritten）；`read_inode_data_units` 按逻辑块组装；修正 index 节点 pblk 解析；fsshell Cat 改用真实 lblk |
+| B2 | 0x08/0x10 支持，0x04/Adiantum/HCTR2 硬报错 | 按内核 `keysetup.c`：per-mode key（context 4/6，info=mode\|\|fs_uuid）+ inode hash（context 7）+ SipHash-2-4（siphasher 1.0.4）；IV 三分支；需从超块读 `s_uuid` |
+| B3 | xattr 三类兜底 + 大 inode | 128B inode 无 ibody→Ok(None) 走外部 block；`e_value_inum!=0` 硬报错；value 边界校验 |
+| A3 | `verify-key` 分层结论 | 5 层校验（块层 magic/uuid/CRC32C 信息项、根 inode、FBE policy id、名字可打印率、内容），输出「块层 key 错/FBE key 错/flags 不支持/数据损坏/OK」 |
+| B5 | REPL | `fs_shell userdata repl <img> --key` 交互 shell：pwd/cd/ls/cat/stat/find/verify/verify-key/get/help/exit；保留非交互 info/ls/cat/verify/verify-key |
+| B6 | `verify` 结构一致性 | superblock/根目录/dirent 链/extent 边界/policy id/名字可打印率；非全量 e2fsck |
+| B7 | 按需解密，不做过度优化 | 保持 1MB 批量 pread 路径 + 4K 单元循环；不做 mmap/异步/多线程 |
+
+### 门禁
+- 677 单测 + 5 集成全绿；clippy `-D warnings` 干净；fmt 干净；Windows x64 交叉编译通过。
+
+### 仍不确定（依赖真机，未实现）
+- 自动解链：keymaster blob 具体格式 + `/metadata` 与 vold key 路径（需真机或 mtkclient 参考实现）。
+- 真机 policy flags 实际值（决定走 context 2 还是 4/6）。
+- 长文件名真机对拍样本（CS3 已用 OpenSSL EVP 权威向量验证，待真机闭环）。
+- REPL 的 `stat`/`find`/`get` 目前复用 `ls`/`cat`（明文路径解析有效；fscrypt 密文目录的明文名路径匹配待真机完善）。
