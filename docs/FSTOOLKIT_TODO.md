@@ -4,18 +4,17 @@
 > `src/image/sparse.rs` / `src/image/superimg.rs`）与 mtkclient-rs 的 stub 契约
 > （`src/fskit/fscrypt_resolver.rs`）。不凭记忆。
 
-> **⚠️ 2026-12-04 重大更新（请以本条为准）**
+> **⚠️ 2026-12-05 更新（请以本条为准）**
 >
-> 按照用户上传的 `MTK_USERDATA_DECRYPT_SPEC.md` 实现本仓的 `fs_shell userdata` 后，
-> **门2（fscrypt FBE）已在本仓闭环，不再依赖 fs_toolkit-rs**：
-> - 新增 `crypto/fscrypt_policy.rs`：`fscrypt_context` v1/v2 解析 + `"c"`(index 9) xattr 读取；
-> - 新增 `crypto/fscrypt_io.rs`：identifier 选 key、IV/padding、文件名 CTS + 内容 XTS 解密编排；
-> - 本仓 `partition/explorer/ext4.rs` 的 `parse_dir` 已保留 `d_name` 原始字节（`name_raw`）；
-> - `fs_shell userdata ... --fbe-key <hex64>` 已能解出明文文件名与内容（有 oracle 对拍 + 端到端单测）。
+> 本仓现已按用户逐条决定完成门2全部确定项：CTS 改 `CbcCs3`、extent tree 按 `ee_block`
+> 精确匹配 lblk、`IV_INO_LBLK_64/32` 完整支持（per-mode key + fs_uuid + SipHash-2-4）、
+> xattr 兜底、分层 `verify-key`、结构 `verify`、交互 REPL。
+> **门2 已在本仓闭环，mtkclient-rs 自带 explorer 已具备下列全部能力**，
+> 因此本清单从"阻塞项"降级为"可选对接项"——仅在你想把 fs_toolkit-rs 当作 ext4
+> **原始字节后端**接入 mtkclient-rs 时才需要。
 >
-> 因此**下面这份清单仅在"想把 fs_toolkit-rs 当作 ext4 后端接入 mtkclient-rs"时才需要**。
-> 当前 mtkclient-rs 自带 explorer 已完成同样能力，本清单从"阻塞项"降级为"可选对接项"。
-> 三处历史分歧的实证结论见 `docs/SPEC_CROSSCHECK.md`。
+> 三处历史分歧的实证结论见 `docs/SPEC_CROSSCHECK.md`。本轮新增的三项上游依赖
+> （完整 context / `s_uuid` / 精确 lblk）已在下面第 1.2、1.4 节标出。
 
 ## 0. 职责边界（先定这条，避免做错方向）
 
@@ -103,24 +102,53 @@ ext4 实现要点：
   内部逻辑一行不用改，只是入口从 `resolve_inode(path)` 换成 `read_inode_raw(ino as u32)`。
 - `read_by_inode`：`read(path)` 里 `resolve_inode` 之后的 `read_inode_data` 部分抽出来复用。
 
-#### ④ nonce 的 xattr 名（重要，需真机确认）
+#### ④ policy xattr：名字、索引与完整 context（已由 spec 实证，不再是待确认项）
 
-- 本工程 stub 与既有笔记约定为 **`security.c`**。
-- 但 Linux 内核 fscrypt 的标准 xattr 是 `security.fscrypt`
-  （`FSCRYPT_XATTR_NAME = "fscrypt"`，存在 `EXT4_XATTR_INDEX_SECURITY` 下，
-  经 `reader.rs:366 xattr_full_name(6, suffix)` 拼成 `security.{suffix}`）。
-- **建议**：`xattr_by_inode` 里同时兼容 `security.c` 与 `security.fscrypt` 两个名字，
-  以真机 dump 实际存在的那个为准；不要写死单一值。
-  16 字节 nonce 就是 `fscrypt_context_v2` 里的 `nonce` 字段（context 结构偏移见内核
-  `struct fscrypt_context_v2`：version(1)+contents_encryption_mode(1)+filenames_encryption_mode(1)
-  +flags(1)+reserved(4)+master_key_identifier(16)+nonce(16)，nonce 在末 16 字节）。
+- **名字 = `"c"`，index = 9**（本仓 `crypto/fscrypt_policy.rs` 常量
+  `FSCRYPT_XATTR_NAME="c"` / `FSCRYPT_XATTR_INDEX=9`，已用单测锁定）。
+  旧笔记里的 `security.c` / `security.fscrypt` 是错的，**不要再兼容那两个名字**。
+- **必须返回完整 `fscrypt_context`，不是只有 16 字节 nonce**。原因：解密需要
+  `contents_mode` / `filenames_mode` / `flags` / `master_key_identifier` / `nonce`
+  全部字段；只给 nonce 无法选 key、无法判断 `IV_INO_LBLK_64/32`。
+  - v1 = 28 字节；v2 = 40 字节
+    （version(1)+contents_mode(1)+filenames_mode(1)+flags(1)+reserved(4)
+    +key_identifier(16)+nonce(16)）。
+  - 布局有两种，**都要支持**：inode 内嵌 `i_block` 的 inline ibody
+    （magic `0xEA020000`，见 `XATTR_IBODY_MAGIC`）与外部 xattr block
+    （`i_file_acl_lo`）。128 字节 inode 无 ibody 时**必须**走外部 block。
+  - `e_value_inum != 0` 时报错（fscrypt 正常不用外部 inode 存值）。
+- 建议 API：`fn fscrypt_context_by_inode(&mut self, ino: u64) -> Result<Option<Vec<u8>>>`，
+  取代原来只取 nonce 的 `xattr_by_inode`。
+
+#### ⑤ 暴露 superblock 的 `s_uuid`（本轮新增，`IV_INO_LBLK_64/32` 必需）
+
+- ext4 超块字节偏移 `0x68`，16 字节。
+- 内核对 `IV_INO_LBLK_64`(flag 0x08) / `IV_INO_LBLK_32`(flag 0x10) 的 key 派生是
+  per-mode key：HKDF context 4/6，info = `mode_num(1) || fs_uuid(16)`。
+  **没有 `s_uuid` 就无法正确解这两类 policy**，不再是"可选"。
+- 建议 API：`fn fs_uuid(&mut self) -> Result<[u8; 16]>`。
+  普通 policy(flags=0) 不用，但接口应统一提供。
+
+#### ⑥ 按 `ee_block` 精确映射 lblk 的数据单元（本轮新增，纯正确性）
+
+- 旧的 `read_by_inode` 若按"extent 在树中的顺序"推断逻辑块号，碎片化文件必然错位。
+- 必须遍历 extent tree（递归 depth>0 索引节点，用 `ext4_extent_idx` 布局读子块），
+  用每个叶子的 `ee_block` 作为逻辑块号，返回 `(lblk, bytes, is_zero)` 序列：
+  - extent 间隙（hole）→ `is_zero=true`，补 4096 个 0；
+  - unwritten extent（`ee_len & 0x8000`）→ `is_zero=true`，补 0；
+  - 索引节点的物理块号按 `ext4_extent_idx` 读，不能当叶子解析。
+- 建议 API：`fn read_inode_data_units(&mut self, ino: u64) -> Result<Vec<(u64, Vec<u8>, bool)>>`。
+- 本仓对应实现：`partition/explorer/ext4.rs::read_inode_data_units`，可作参考。
 
 ### 1.3 验收标准
 
 - 造一个 `Entry.name_raw` 含非法 UTF-8（如 `0xFF 0xFE`）的 ext4 目录，
   `list()` 后 `raw_name()` 能逐字节取回，`name` 是 lossy 展示值。
-- `xattr_by_inode(ino, "security.c")` 能从带 fscrypt context 的 inode 取到 16 字节 nonce。
+- `fscrypt_context_by_inode(ino)` 能从带 fscrypt policy 的 inode 取到**完整**
+  v1(28B)/v2(40B) context，inline ibody 与外部 xattr block 两种布局都覆盖。
 - `read_by_inode(ino)` 能绕过 `String` 路径读到文件内容，与 `read(path)` 在明文场景结果一致。
+- `fs_uuid()` 返回值与超块 `0x68..0x78` 逐字节一致。
+- `read_inode_data_units` 在碎片化 + hole + unwritten 混合镜像上按 `ee_block` 正确排序并补零。
 - 现有全部明文测试零回归（这是硬约束）。
 
 ---
@@ -155,20 +183,25 @@ ext4 实现要点：
 ## 4. mtkclient-rs 侧拿到这些 API 后会怎么接（供你判断接口是否够用）
 
 ```
-fs_toolkit-rs 提供字节               mtkclient-rs 做密码学（成熟 crate）
-─────────────────────────────        ──────────────────────────────────────
-raw_name(ino)       ──────────────▶  derive_filename_key(master, nonce)
-                                     → cts::decrypt_cts(CbcCs3) → 明文文件名
+fs_toolkit-rs 只提供原始字节         mtkclient-rs 做全部密码学（成熟 crate）
+─────────────────────────────        ──────────────────────────────────────────
+raw_name(ino)            ─────────▶  CbcCs3 解密 → 明文文件名
 
-xattr_by_inode(ino, "security.c")──▶  16B nonce + master key
-                                     → derive_contents_key(master, nonce) → [u8;64]
+fscrypt_context_by_inode(ino) ────▶  parse_policy(v1/v2) → identifier 选 key
+                                     → flags 分支：per-file(2) 或 per-mode(4/6)+fs_uuid
+                                     → derive_filename_key / derive_contents_key
 
-read_by_inode(ino)  ──────────────▶  xts::decrypt_sector(key, lblk, buf) → 明文内容
+fs_uuid()                ─────────▶  per-mode key 的 info = mode_num || fs_uuid
+                                     （IV_INO_LBLK_64/32 必需）
+
+read_inode_data_units(ino) ──────▶  按 (lblk, bytes, is_zero) 逐单元 XTS 解密
+                                     → IV_INO_LBLK_32 再叠加 SipHash-2-4(inode hash)
 ```
 
-对应替换 `src/fskit/fscrypt_resolver.rs` 里 `UnimplementedFscryptResolver` 的四个
-`Unsupported` 方法（`raw_filename` / `file_nonce` / `decrypt_filename` / `decrypt_contents`），
-是**接线点的一行替换**，不需要改契约。
+**注意 stub 契约已过时**：`src/fskit/fscrypt_resolver.rs` 的 `FscryptResolver` trait
+是门2闭环前的旧设计——它把 `decrypt_filename` / `decrypt_contents` 也放在后端侧，
+且 `file_nonce` 只返回 16B。真正对接时应按上面 6 个 API 重新定义 trait，
+**不要**让 fs_toolkit-rs 碰任何 AES/HKDF/CTS/XTS 原语。
 
 ---
 
