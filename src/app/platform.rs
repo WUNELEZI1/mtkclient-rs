@@ -2,6 +2,8 @@
 #[cfg(target_os = "windows")]
 pub(crate) fn check_windows_version() -> Result<(), String> {
     #[repr(C)]
+    // Win32 FFI struct; the name must match the documented API spelling.
+    #[allow(clippy::upper_case_acronyms)]
     struct OSVERSIONINFOEXW {
         dw_os_version_info_size: u32,
         dw_major_version: u32,

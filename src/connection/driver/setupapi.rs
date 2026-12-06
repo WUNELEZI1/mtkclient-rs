@@ -215,11 +215,11 @@ pub(crate) unsafe fn find_and_restart_brom_device() -> Result<(), String> {
     let mut found = false;
     while unsafe { SetupDiEnumDeviceInfo(h, idx, &mut dev_data) } != 0 {
         idx += 1;
-        if let Some(hwid) = unsafe { read_reg_wide(h, &dev_data, SPDRP_HARDWAREID) } {
-            if hwid.to_uppercase().contains("VID_0E8D&PID_0003") {
-                found = true;
-                break;
-            }
+        if let Some(hwid) = unsafe { read_reg_wide(h, &dev_data, SPDRP_HARDWAREID) }
+            && hwid.to_uppercase().contains("VID_0E8D&PID_0003")
+        {
+            found = true;
+            break;
         }
     }
 

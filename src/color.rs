@@ -75,11 +75,8 @@ pub fn enable_virtual_terminal() {
             std::io::stderr().as_raw_handle(),
         ] {
             let mut mode = 0u32;
-            if GetConsoleMode(h as *mut std::ffi::c_void, &mut mode) != 0 {
-                let _ = SetConsoleMode(
-                    h as *mut std::ffi::c_void,
-                    mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING,
-                );
+            if GetConsoleMode(h, &mut mode) != 0 {
+                let _ = SetConsoleMode(h, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
             }
         }
     }

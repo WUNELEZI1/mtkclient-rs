@@ -5,6 +5,9 @@
 *.exe
 *.img
 *.bin
+# Payload blobs are build-time resources referenced by include_bytes!,
+# so they must be tracked for a clean checkout to compile.
+!src/exploit/heapbait/blobs/*.bin
 *.rar
 *.7z
 *.so
