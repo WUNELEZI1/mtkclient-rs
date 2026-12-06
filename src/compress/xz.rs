@@ -5,7 +5,7 @@
 //! LZMA2 chunk: 0x00 terminates; 0x01/0x02 are uncompressed chunks; 0x80..=0xFF are LZMA-compressed chunks.
 //!
 //! Current implementation: full xz container parsing plus LZMA2 uncompressed chunks; LZMA-compressed
-//! chunks are decoded by [`lzma2_lzma_chunk`] (see the LZMA decoder in this file).
+//! chunks are decoded by `lzma2_lzma_chunk` (see the LZMA decoder in this file).
 
 use crate::compress::{Error, Result};
 

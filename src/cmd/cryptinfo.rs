@@ -5,11 +5,11 @@
 //! derived or fabricated.
 //!
 //! Usage:
-//!   cryptinfo fstab <file>        parse a raw fstab file
-//!   cryptinfo boot <file>         parse fstab.* from a boot/recovery image ramdisk
-//!   cryptinfo ramdisk <file>      parse fstab.* from a raw cpio archive
-//!   cryptinfo userdata <file>     inspect userdata superblock + fscrypt flags
-//!   cryptinfo metadata <dir>      parse metadata encryption key directory
+//!   cryptinfo fstab `<file>`        parse a raw fstab file
+//!   cryptinfo boot `<file>`         parse fstab.* from a boot/recovery image ramdisk
+//!   cryptinfo ramdisk `<file>`      parse fstab.* from a raw cpio archive
+//!   cryptinfo userdata `<file>`     inspect userdata superblock + fscrypt flags
+//!   cryptinfo metadata `<dir>`      parse metadata encryption key directory
 //!
 //! Every mode reads only the bytes it needs (userdata: a 16 KB superblock
 //! sample), so multi-GB images are never loaded whole into memory.
@@ -151,7 +151,7 @@ fn cmd_metadata(dir: &str) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Entry point for `cryptinfo <mode> <file>`.
+/// Entry point for the `cryptinfo` command (mode plus file path).
 pub fn cmd_cryptinfo(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let mode = args
         .first()
