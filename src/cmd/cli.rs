@@ -40,67 +40,82 @@ impl ExploitKind {
 }
 
 pub struct Cli {
-    /// 指定 DA2 文件路径
+    /// Path of the DA2 file.
     pub da2_path: Option<String>,
-    /// 指定 preloader 文件路径
+    /// Path of the preloader file.
     pub preloader_path: Option<String>,
-    /// 指定 DA loader 文件路径
+    /// Path of the DA loader file.
     pub loader_path: Option<String>,
-    /// 指定分区类型
+    /// Partition type to operate on.
     pub parttype: Option<String>,
-    /// 指定偏移地址
+    /// Offset address.
     pub offset: Option<u64>,
-    /// 指定长度
+    /// Length.
     pub length: Option<u64>,
-    /// 指定扇区号
+    /// Sector number.
     pub sector: Option<u32>,
-    /// 指定扇区数
+    /// Number of sectors.
     pub sectors: Option<u32>,
-    /// 写入后校验
+    /// Verify after writing.
     pub verify: bool,
-    /// 日志级别：1=INFO（默认），2=DEBUG（调试信息），3=TRACE（完整原始 hex dump）
+    /// Log level: 1 = INFO (default), 2 = DEBUG (diagnostic detail), 3 = TRACE (full raw hex dump).
     pub log_level: u8,
-    /// 静默模式（跳过所有 info 输出，只输出错误和最终结果）
+    /// Quiet mode: skip every info output, print only errors and the final result.
     pub quiet: bool,
-    /// 静默 dump 模式（不打印进度条和 USB 读取日志）
+    /// Quiet dump mode: do not print the progress bar or the USB read logs.
     pub quiet_dump: bool,
-    /// 启用 USB 通信追踪日志（输出到 usb_debug.log）
+    /// Enable USB traffic tracing (written to usb_debug.log).
     pub usb_log: bool,
-    /// 把全部日志同步 tee 到指定文件（追加模式；与 --usb_log 独立）
+    /// Tee all logs synchronously into the given file (append mode; independent of `--usb_log`).
     pub log_file: Option<String>,
-    /// 进程内环形日志容量（条数，默认 20000 ≈ 5MB）。容量固定，覆盖最旧记录，序号连续
+    /// In-process ring-log capacity in records (default 20000, roughly 5 MB). The capacity is
+    /// fixed: the oldest records are overwritten and sequence numbers stay contiguous.
     pub trace_capacity: Option<usize>,
-    /// 运行结束后把进程内环形日志导出为 JSONL 文件（失败诊断/回放用）
+    /// After the run, export the in-process ring log to a JSONL file (failure diagnosis / replay).
     pub dump_trace: Option<String>,
-    /// 是否 patch DA（默认开启）
+    /// Whether to patch the DA (enabled by default).
     pub patch_da: bool,
-    /// 跳过管理员提权检查（已手动以管理员身份运行时使用）
+    /// Skip the administrator elevation check (for runs already elevated manually).
     pub no_elevate: bool,
-    /// 工作模式：brom（默认，完整BROM流程）、preloader（Preloader VCOM，跳过bypass）、auto（自动检测，预留）
+    /// Work mode: brom (default, full BROM flow), preloader (Preloader VCOM, skips bypass),
+    /// auto (auto-detection, reserved for future use).
     pub mode: String,
-    /// 漏洞利用方式：kamakiri2（默认）| carbonara（DA2 hash 覆写）| heapb8（V6/XML 堆溢出，需 XML 链路）
+    /// Exploit: kamakiri2 (default) | carbonara (DA2 hash overwrite) | heapb8 (V6/XML heap
+    /// overflow, requires the XML path).
     pub exploit: Option<String>,
-    /// DA 加载速度：1=完整协议、2=快速跳过可选查询、3=极速（默认，跳过所有可选查询）
+    /// DA load speed: 1 = full protocol, 2 = fast (skip the optional queries), 3 = maximum
+    /// speed (default, skips all optional queries).
     pub da_x_speed: u8,
-    /// rl 命令跳过的分区名（逗号分隔），例如 --skip userdata,metadata,super
+    /// Partition names skipped by the `rl` command (comma-separated), e.g.
+    /// `--skip userdata,metadata,super`.
     pub skip_partitions: Option<String>,
-    /// 要执行的命令
+    /// Command to execute.
     pub command: Option<String>,
-    /// 指定数据目录（由 GUI 传入；默认使用程序所在目录下的 data/，含 payload/ 与 bin/ 子目录）
+    /// Data directory (supplied by the GUI; by default the `data/` directory next to the
+    /// program, which holds the `payload/` and `bin/` subdirectories).
     pub data_dir: Option<String>,
-    /// 危险操作（写/擦重点分区、seccfg、vbmeta）直接放行：跳过交互与警告。供脚本/程序调用；交互式使用时请用 y/N 确认
+    /// Let dangerous operations (writing/erasing critical partitions, seccfg, vbmeta) through
+    /// directly: skips the prompts and warnings. Meant for scripted/programmatic callers;
+    /// interactive use should confirm with y/N.
     pub yes: bool,
-    /// 离线仿真：内置预设名（v5-clean/v5-sla/v5-daa/v6/v6-heapb8/ufs-ab/flaky/unplug/no-emmc-info/v5-eol-warning/v5-eol-urgent）或 .sim 画像文件 ；也接受 --port mock://<SPEC> 写法
+    /// Offline simulation: a built-in preset name (v5-clean/v5-sla/v5-daa/v6/v6-heapb8/ufs-ab/
+    /// flaky/unplug/no-emmc-info/v5-eol-warning/v5-eol-urgent) or a `.sim` profile file; the
+    /// `--port mock://<SPEC>` form is also accepted.
     pub sim: Option<String>,
-    /// 仿真设备 flash 状态文件：跨进程保留写入/擦除结果（演示断点续传、模拟拔插重连）
+    /// Simulated device flash-state file: keeps write/erase results across processes
+    /// (demonstrates resume after interruption and simulated unplug/reconnect).
     pub sim_state: Option<String>,
-    /// 混沌仿真：随机丢包 / 静默 / 瞬时超时 / 位翻转，逼出读写与续传的抗干扰缺陷（默认关闭，默认最稳）
+    /// Chaos simulation: random packet loss / silence / transient timeouts / bit flips, to
+    /// surface interference-resistance defects in reads, writes and resume (disabled by
+    /// default, which is the most stable setting).
     pub sim_chaos: bool,
-    /// 混沌仿真的随机种子（固定种子可复现同一次故障序列；缺省用内置固定种子）
+    /// Random seed for chaos simulation (a fixed seed replays the same fault sequence; a
+    /// built-in fixed seed is used when omitted).
     pub sim_chaos_seed: Option<u64>,
-    /// 瞬时超时的有界重试次数（仅读方向；断开/静默一律立刻失败）。默认 3
+    /// Bounded retry count for transient timeouts (read direction only; disconnects and
+    /// silences always fail immediately). Defaults to 3.
     pub max_retries: u32,
-    /// 命令参数
+    /// Command arguments.
     pub args: Vec<String>,
 }
 

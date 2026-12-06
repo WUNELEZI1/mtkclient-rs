@@ -557,8 +557,8 @@ pub struct VerifyLayer {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifyKeyReport {
     pub layers: Vec<VerifyLayer>,
-    /// The most likely root cause, e.g. "块层 key 错" / "FBE key 错" /
-    /// "policy flags 不支持" / "数据本身损坏" / "OK".
+    /// The most likely root cause, e.g. wrong block-layer key / wrong FBE key /
+    /// unsupported policy flags / corrupted data / OK.
     pub verdict: String,
 }
 
@@ -868,7 +868,7 @@ fn verify_structure(
         detail: format!("解析 {} 项，边界连续={}", entries.len(), chain_ok),
     });
 
-    // extent 边界: every extent's physical range must be within image size.
+    // extent boundaries: every extent's physical range must be within image size.
     let mut extent_ok = true;
     let mut extent_checked = 0usize;
     for e in entries.iter().take(16) {

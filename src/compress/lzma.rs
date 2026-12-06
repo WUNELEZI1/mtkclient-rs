@@ -1,12 +1,15 @@
-//! 纯 Rust LZMA1 解码器（range coder + 自适应概率 + LZ77 匹配），零外部依赖。
+//! A pure-Rust LZMA1 decoder (range coder + adaptive probabilities + LZ77 matching)
+//! with zero external dependencies.
 //!
-//! 供 LZMA2 / xz 解压使用。算法参考 LZMA SDK 与 lzma-rs 的公开原理，独立重写。
-//! 状态（概率表、rep 距离、state）可跨 chunk 延续，满足 LZMA2 多块语义。
+//! Used by the LZMA2 / xz decompressor. The algorithm follows the published principles of
+//! the LZMA SDK and lzma-rs, rewritten independently.
+//! The state (probability tables, rep distances, state) can carry over across chunks,
+//! satisfying the multi-block semantics of LZMA2.
 
 use crate::compress::{Error, Result};
 
 // ---------------------------------------------------------------------------
-// Range decoder（MSB-first 位流，range=0xFFFFFFFF 初始化）
+// Range decoder (MSB-first bitstream, range initialised to 0xFFFFFFFF)
 // ---------------------------------------------------------------------------
 
 struct RangeDecoder<'a> {
@@ -21,7 +24,7 @@ impl<'a> RangeDecoder<'a> {
         if data.len() < 5 {
             return Err(Error::msg("LZMA: range decoder 输入少于 5 字节"));
         }
-        // 第 0 字节通常为 0；code 取随后 4 字节大端。
+        // Byte 0 is normally zero; `code` is the following 4 bytes read big-endian.
         let code = u32::from_be_bytes(data[1..5].try_into().expect("len>=5"));
         Ok(Self {
             data,
@@ -34,7 +37,8 @@ impl<'a> RangeDecoder<'a> {
     #[inline]
     fn normalize(&mut self) {
         if self.range < 0x0100_0000 {
-            // 末尾之后补 0，避免末符号 normalize 越界误报。
+            // Pad with zero past the end so normalizing the final symbol cannot
+            // report a spurious out-of-bounds error.
             let b = self.data.get(self.pos).copied().unwrap_or(0);
             self.pos += 1;
             self.range <<= 8;
@@ -79,7 +83,8 @@ impl<'a> RangeDecoder<'a> {
         bit
     }
 
-    /// 正向 bit tree：从根节点 1 走 num_bits 层。probs 长度 >= 1<<num_bits。
+    /// Forward bit tree: walk `num_bits` levels starting from root node 1.
+    /// `probs` length must be >= 1<<num_bits.
     #[inline]
     fn bit_tree(&mut self, probs: &mut [u16], num_bits: usize) -> Result<u32> {
         let mut node = 1usize;
@@ -90,7 +95,7 @@ impl<'a> RangeDecoder<'a> {
         Ok((node - (1 << num_bits)) as u32)
     }
 
-    /// 反向 bit tree（低位先出）。
+    /// Reverse bit tree (low bits are emitted first).
     #[inline]
     fn reverse_bit_tree(&mut self, probs: &mut [u16], offset: usize, num_bits: usize) -> u32 {
         let mut result = 0u32;
@@ -105,16 +110,16 @@ impl<'a> RangeDecoder<'a> {
 }
 
 // ---------------------------------------------------------------------------
-// 长度解码器
+// Length decoder
 // ---------------------------------------------------------------------------
 
 #[derive(Clone)]
 struct LenDecoder {
     choice: u16,
     choice2: u16,
-    low: [[u16; 8]; 16], // 每 pos_state 一棵 3 位树（probs[1..8]）
+    low: [[u16; 8]; 16], // one 3-bit tree per pos_state (probs[1..8])
     mid: [[u16; 8]; 16],
-    high: [u16; 256], // 8 位树
+    high: [u16; 256], // 8-bit tree
 }
 
 impl LenDecoder {
@@ -128,7 +133,8 @@ impl LenDecoder {
         }
     }
 
-    /// 返回「去掉 min length(2) 之前」的长度分量（0..7 / 8..15 / 16..271）。
+    /// Returns the length component *before* the min length (2) is added
+    /// (0..7 / 8..15 / 16..271).
     fn decode(&mut self, rd: &mut RangeDecoder<'_>, pos_state: usize) -> Result<usize> {
         if !rd.decode_bit(&mut self.choice) {
             Ok(rd.bit_tree(&mut self.low[pos_state], 3)? as usize)
@@ -141,17 +147,18 @@ impl LenDecoder {
 }
 
 // ---------------------------------------------------------------------------
-// LZMA 解码状态（可跨 chunk 延续）
+// LZMA decode state (carries over across chunks)
 // ---------------------------------------------------------------------------
 
-/// LZMA 解码器状态。持有一份可跨 chunk 延续的概率模型与距离历史。
+/// LZMA decoder state. Holds a probability model and distance history that
+/// carry over across chunks.
 pub(crate) struct LzmaState {
     lc: u32,
     lp: u32,
     pb: u32,
-    literal_probs: Vec<u16>,  // (1 << (lc+lp)) 组，每组 0x300
-    pos_slot: [[u16; 64]; 4], // 4 棵 6 位树
-    align: [u16; 16],         // 4 位反向树
+    literal_probs: Vec<u16>,  // (1 << (lc+lp)) groups, 0x300 entries each
+    pos_slot: [[u16; 64]; 4], // 4 six-bit trees
+    align: [u16; 16],         // 4-bit reverse tree
     pos_decoders: [u16; 115],
     is_match: [u16; 192],
     is_rep: [u16; 12],
@@ -191,11 +198,11 @@ impl LzmaState {
             len_dec: LenDecoder::new(),
             rep_len_dec: LenDecoder::new(),
         };
-        let _ = &mut s; // 明确所有权
+        let _ = &mut s; // make ownership explicit
         Ok(s)
     }
 
-    /// 重置概率模型与状态（属性可变化）。
+    /// Reset the probability model and state (the properties may change).
     pub(crate) fn reset(&mut self, lc: u32, lp: u32, pb: u32) -> Result<()> {
         if lc > 8 || lp > 4 || pb > 4 || lc + lp > 4 {
             return Err(Error::msg("LZMA reset 属性非法"));
@@ -227,8 +234,8 @@ impl LzmaState {
         (self.lc, self.lp, self.pb)
     }
 
-    /// 解码一段 LZMA1 流，追加到 `out`，直到 `out.len() == target_len`。
-    /// `out` 同时充当字典历史（match 可引用其中任意位置）。
+    /// Decode one LZMA1 stream, appending to `out` until `out.len() == target_len`.
+    /// `out` also serves as the dictionary history (a match may reference any position in it).
     pub(crate) fn decode(
         &mut self,
         data: &[u8],
@@ -239,7 +246,7 @@ impl LzmaState {
         while out.len() < target_len {
             let pos_state = out.len() & ((1usize << self.pb) - 1);
 
-            // 字面量 or match
+            // literal or match
             if !rd.decode_bit(&mut self.is_match[(self.state << 4) + pos_state]) {
                 let b = self.decode_literal(&mut rd, out)?;
                 out.push(b);
@@ -255,10 +262,10 @@ impl LzmaState {
 
             let len: usize;
             if rd.decode_bit(&mut self.is_rep[self.state]) {
-                // 重复距离
+                // repeated distance
                 if !rd.decode_bit(&mut self.is_rep_g0[self.state]) {
                     if !rd.decode_bit(&mut self.is_rep0_long[(self.state << 4) + pos_state]) {
-                        // short rep：长度 1
+                        // short rep: length 1
                         self.state = if self.state < 7 { 9 } else { 11 };
                         let dist = self.rep[0] + 1;
                         append_lz(out, 1, dist)?;
@@ -282,7 +289,7 @@ impl LzmaState {
                 len = self.rep_len_dec.decode(&mut rd, pos_state)?;
                 self.state = if self.state < 7 { 8 } else { 11 };
             } else {
-                // 新距离
+                // new distance
                 self.rep[3] = self.rep[2];
                 self.rep[2] = self.rep[1];
                 self.rep[1] = self.rep[0];
@@ -319,7 +326,7 @@ impl LzmaState {
         let mut result = 1usize;
 
         if self.state >= 7 {
-            // matched literal：用 rep[0] 指向的历史字节做上下文
+            // matched literal: use the history byte referenced by rep[0] as context
             let mpos = out
                 .len()
                 .checked_sub(self.rep[0] + 1)
@@ -354,7 +361,8 @@ impl LzmaState {
             return Ok(pos_slot);
         }
         let num_direct = (pos_slot >> 1) - 1;
-        // 规范为 `(2 | (pos_slot & 1)) << num_direct`；`2 ^ x` 对 0/1 结果相同但不表意。
+        // Canonical form is `(2 | (pos_slot & 1)) << num_direct`; `2 ^ x` gives the
+        // same result for 0/1 but does not express the intent.
         let mut dist = (2 | (pos_slot & 1)) << num_direct;
         if pos_slot < 14 {
             let off = dist - pos_slot;

@@ -1,24 +1,24 @@
-//! 纯 Rust DEFLATE (RFC 1951) inflate + gzip (RFC 1952) 容器解压。
+//! Pure-Rust DEFLATE (RFC 1951) inflate plus gzip (RFC 1952) container decompression.
 //!
-//! 零外部依赖，支持：
-//! - stored / fixed Huffman / dynamic Huffman 三种块类型
-//! - 长度/距离码重叠拷贝（ slipping window 语义）
-//! - gzip 头可选字段（FEXTRA/FNAME/FCOMMENT/FHCRC）、CRC32 与 ISIZE 校验
-//! - 多 member gzip 串接
+//! Zero external dependencies. Supports:
+//! - the stored / fixed Huffman / dynamic Huffman block types
+//! - overlapping length/distance copies (sliding window semantics)
+//! - optional gzip header fields (FEXTRA/FNAME/FCOMMENT/FHCRC), CRC32 and ISIZE checks
+//! - concatenated multi-member gzip
 //!
-//! 算法参考 zlib `puff.c` 的 canonical Huffman 解码。
+//! The algorithm follows the canonical Huffman decoding of zlib's `puff.c`.
 
 use crate::compress::Crc32;
 use crate::compress::{Error, Result};
 
 // ---------------------------------------------------------------------------
-// 位流读取（LSB first）
+// Bitstream reader (LSB first)
 // ---------------------------------------------------------------------------
 
 struct BitReader<'a> {
     data: &'a [u8],
     pos: usize,
-    bit: u8, // 0..8，当前字节内的位序号（LSB=0）
+    bit: u8, // 0..8, index of the bit within the current byte (LSB = 0)
 }
 
 impl<'a> BitReader<'a> {
@@ -77,7 +77,7 @@ impl<'a> BitReader<'a> {
 }
 
 // ---------------------------------------------------------------------------
-// Canonical Huffman 解码
+// Canonical Huffman decoding
 // ---------------------------------------------------------------------------
 
 struct Huffman {
@@ -96,7 +96,8 @@ impl Huffman {
         }
         count[0] = 0;
 
-        // oversubscribed 检查：完全树 left==0，不完全树 left>0（允许）。
+        // Oversubscribed check: a complete tree leaves left == 0, an incomplete tree
+        // leaves left > 0 (which is allowed).
         let mut left = 1i32;
         for &c in count.iter().skip(1) {
             left <<= 1;
@@ -140,7 +141,7 @@ impl Huffman {
 }
 
 // ---------------------------------------------------------------------------
-// 长度 / 距离码表
+// Length / distance code tables
 // ---------------------------------------------------------------------------
 
 const LEN_BASE: [u16; 29] = [
@@ -163,7 +164,7 @@ const CL_ORDER: [usize; 19] = [
 ];
 
 // ---------------------------------------------------------------------------
-// inflate 核心
+// inflate core
 // ---------------------------------------------------------------------------
 
 fn fixed_tables() -> Result<(Huffman, Huffman)> {
@@ -233,7 +234,8 @@ fn dynamic_tables(br: &mut BitReader<'_>) -> Result<(Huffman, Huffman)> {
     Ok((lit, dist))
 }
 
-/// 解压单个 raw DEFLATE 流。返回输出字节；`br` 停留在流末尾（可能未对齐）。
+/// Decompress a single raw DEFLATE stream. Returns the output bytes; `br` is left at the
+/// end of the stream (possibly unaligned).
 fn inflate_stream(br: &mut BitReader<'_>) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     loop {
@@ -278,7 +280,7 @@ fn inflate_stream(br: &mut BitReader<'_>) -> Result<Vec<u8>> {
                                 out.len()
                             )));
                         }
-                        // 逐字节滚动拷贝，支持重叠 match。
+                        // Byte-by-byte rolling copy, allowing overlapping matches.
                         let start = out.len() - distance;
                         for i in 0..len {
                             let b = out[start + i];
@@ -299,7 +301,7 @@ fn inflate_stream(br: &mut BitReader<'_>) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-/// 解压 gzip 数据（RFC 1952），支持多 member 串接与 CRC32/ISIZE 校验。
+/// Decompress gzip data (RFC 1952), supporting concatenated members and CRC32/ISIZE checks.
 pub fn gzip_decompress(data: &[u8]) -> Result<Vec<u8>> {
     let mut br = BitReader::new(data);
     let mut out = Vec::new();
@@ -334,7 +336,7 @@ pub fn gzip_decompress(data: &[u8]) -> Result<Vec<u8>> {
         // FHCRC
         if flg & 0x02 != 0 {
             let hc = br.read_bytes(2)?;
-            let _ = u16::from_le_bytes([hc[0], hc[1]]); // 头 CRC16 仅 16 位低比特，跳过校验
+            let _ = u16::from_le_bytes([hc[0], hc[1]]); // header CRC16 covers only the low 16 bits, so it is not checked
         }
 
         let member = inflate_stream(&mut br)?;
@@ -361,7 +363,7 @@ pub fn gzip_decompress(data: &[u8]) -> Result<Vec<u8>> {
 }
 
 impl<'a> BitReader<'a> {
-    /// 读取一个整数字节（用于 FNAME/FCOMMENT 的 NUL 结尾扫描）。
+    /// Read one whole byte (used to scan the NUL terminator of FNAME/FCOMMENT).
     fn get_bit_bytes(&mut self) -> Result<u8> {
         self.get_bits(8).map(|v| v as u8)
     }
