@@ -8,7 +8,7 @@
 //! They are pure functions over byte slices and integers — no I/O, no device
 //! access — so the whole defense surface is unit-testable offline.
 
-use super::error::FsError;
+use crate::error::FsError;
 
 /// Hard cap for a single image / blob handed to the toolkit (64 GiB).
 ///

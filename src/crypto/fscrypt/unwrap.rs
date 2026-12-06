@@ -5,7 +5,7 @@
 use aes_gcm::aead::{Aead, KeyInit as GcmKeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
 
-use crate::fskit::error::FsError;
+use crate::error::FsError;
 use crate::fskit::guard::check_size;
 
 use super::consts::{

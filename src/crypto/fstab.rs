@@ -14,8 +14,8 @@
 //!
 //! This is classification only. No key is derived or unwrapped here.
 
+use crate::error::FsError;
 use crate::format::boot::CpioEntry;
-use crate::fskit::error::FsError;
 use crate::fskit::guard::check_size;
 
 /// Hard cap on a single fstab file (AOSP fstabs are a few KB at most).

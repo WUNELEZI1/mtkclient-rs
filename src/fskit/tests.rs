@@ -34,9 +34,9 @@ fn every_advertised_capability_has_a_stub_arm() {
 }
 
 /// Extract the `Unsupported(token)` value; panic with a clear message otherwise.
-fn err_token<T>(result: Result<T, super::error::FsError>) -> &'static str {
+fn err_token<T>(result: Result<T, crate::error::FsError>) -> &'static str {
     match result {
-        Err(super::error::FsError::Unsupported(token)) => token,
+        Err(crate::error::FsError::Unsupported(token)) => token,
         Err(other) => panic!("stub must report Unsupported, got {other:?}"),
         Ok(_) => panic!("stub must not fabricate success"),
     }

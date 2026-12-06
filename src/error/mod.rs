@@ -15,6 +15,7 @@
 //! and provide `From` conversions to [`AppError`]); old `Result<T, String>` code stays
 //! unchanged and is migrated gradually.
 
+mod fs;
 mod protocol;
 mod session;
 mod usb;
@@ -24,6 +25,10 @@ mod xml;
 #[cfg(test)]
 mod tests;
 
+// `FsError` moved here from `fskit::error` (dependency inversion fix): crypto
+// and partition layers now depend on the neutral error module, not on the
+// filesystem-toolkit namespace. `fskit::error` re-exports it for compatibility.
+pub use fs::FsError;
 pub use protocol::ProtocolError;
 pub use session::SessionError;
 pub use usb::UsbError;
