@@ -8,11 +8,16 @@
 //! fails loudly instead of fabricating success.
 //!
 //! Status: contract + guards + stub are live. No behaviour of existing commands
-//! changes while the real FsToolkit is still under test; the default backend
-//! reports every capability as `Unsupported` and never fabricates success.
+//! changes while the real FsToolkit backend is not wired as a dependency; the
+//! default backend reports every capability as `Unsupported` and never
+//! fabricates success. Note that `fs_toolkit-rs` has since implemented the raw
+//! ext4/fscrypt hooks (commit `5fee88fa`); this layer stays a stub only because
+//! no build-time dependency on it exists yet (see `fscrypt_resolver` docs).
 //!
-//! Dependency direction: `fskit` depends only on `error` and pure helpers
-//! (`crate::crypto::hash`, `crate::util`); it never touches USB / DA / Session.
+//! Dependency direction: `fskit` depends on the neutral [`mod@crate::error`] module
+//! (where `FsError` now lives) and pure helpers (`crate::crypto::hash`,
+//! `crate::util`); it never touches USB / DA / Session. `crate::fskit::error`
+//! remains a compatibility re-export of `crate::error::FsError`.
 //!
 //! `dead_code` is allowed at module scope: the contract, guards and stub are
 //! established first (with their own tests); the CLI / simulator wiring that

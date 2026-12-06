@@ -14,7 +14,7 @@
 //! This module reads a caller-provided byte slice (the first few KB of the
 //! partition). It never reads the whole userdata image into memory.
 
-use crate::fskit::error::FsError;
+use crate::error::FsError;
 use crate::fskit::guard::check_size;
 
 const EXT4_MAGIC: u16 = 0xEF53;

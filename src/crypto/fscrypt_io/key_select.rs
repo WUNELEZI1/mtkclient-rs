@@ -8,7 +8,7 @@ use crate::crypto::fscrypt::{
 use crate::crypto::fscrypt_policy::{
     FscryptPolicy, MODE_AES_256_CTS, MODE_AES_256_XTS, ensure_supported,
 };
-use crate::fskit::error::FsError;
+use crate::error::FsError;
 
 /// A labeled master key candidate for identifier matching.
 #[derive(Debug, Clone)]

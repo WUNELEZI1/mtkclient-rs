@@ -1,6 +1,6 @@
 //! `fscrypt_context` structure and raw value parsing.
 
-use crate::fskit::error::FsError;
+use crate::error::FsError;
 
 use super::consts::{POLICY_V1_LEN, POLICY_V2_LEN};
 

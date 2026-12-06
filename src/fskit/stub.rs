@@ -11,9 +11,9 @@
 //! site; call sites, guards and tests stay identical.
 
 use super::capability::FsToolkit;
-use super::error::FsError;
 use super::guard;
 use super::types::{CompressionKind, FsPartition};
+use crate::error::FsError;
 
 /// Backend that declares every capability but reports it as not-yet-wired.
 #[derive(Debug, Clone, Copy, Default)]

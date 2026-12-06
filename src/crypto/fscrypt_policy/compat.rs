@@ -1,7 +1,7 @@
 //! Compatibility gate: reject encryption modes / flag combinations we cannot
 //! decrypt instead of ever producing plausible-looking garbage.
 
-use crate::fskit::error::FsError;
+use crate::error::FsError;
 
 use super::consts::{MODE_AES_256_CTS, MODE_AES_256_XTS};
 use super::parse::FscryptPolicy;

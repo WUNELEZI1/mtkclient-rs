@@ -1,6 +1,6 @@
 //! ext4 inline / external xattr scanning for the fscrypt `"c"` policy value.
 
-use crate::fskit::error::FsError;
+use crate::error::FsError;
 
 use super::consts::{FSCRYPT_XATTR_INDEX, FSCRYPT_XATTR_NAME, XATTR_IBODY_MAGIC};
 use super::parse::{FscryptPolicy, parse_policy};

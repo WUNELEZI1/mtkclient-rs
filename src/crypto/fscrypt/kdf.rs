@@ -5,7 +5,7 @@
 use hkdf::Hkdf;
 use sha2::Sha512;
 
-use crate::fskit::error::FsError;
+use crate::error::FsError;
 
 use super::consts::{CONTENTS_KEY_LEN, MASTER_KEY_LEN, PER_FILE_KEY_LEN};
 

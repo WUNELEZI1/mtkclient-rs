@@ -5,7 +5,7 @@ use crate::crypto::fscrypt::{MASTER_KEY_LEN, derive_inode_hash_key, hash_inode_n
 use crate::crypto::fscrypt_policy::{
     FLAG_IV_INO_LBLK_32, FLAG_IV_INO_LBLK_64, FscryptPolicy, ensure_supported,
 };
-use crate::fskit::error::FsError;
+use crate::error::FsError;
 
 /// Build the 16-byte contents IV for logical data unit `lblk`
 /// (kernel `fscrypt_generate_iv`, lblk-based branch).

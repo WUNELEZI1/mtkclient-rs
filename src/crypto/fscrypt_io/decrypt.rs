@@ -4,7 +4,7 @@ use crate::crypto::cts::{MAX_FILENAME_BYTES, decrypt_cts};
 use crate::crypto::fscrypt::{CONTENTS_KEY_LEN, MASTER_KEY_LEN};
 use crate::crypto::fscrypt_policy::{FscryptPolicy, ensure_supported};
 use crate::crypto::xts::{MAX_SECTOR_BYTES, decrypt_xts};
-use crate::fskit::error::FsError;
+use crate::error::FsError;
 
 use super::iv::{content_iv, filename_iv, inode_hash_for};
 use super::key_select::{contents_key_for, filename_key_for};

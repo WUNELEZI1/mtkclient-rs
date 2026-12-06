@@ -56,7 +56,7 @@ pub use unwrap::{unwrap_key_blob, wrapping_key_from_blob};
 // Test-only surface: names the in-module tests reach through `use super::*`.
 #[cfg(test)]
 #[allow(unused_imports)]
-use crate::fskit::error::FsError;
+use crate::error::FsError;
 #[cfg(test)]
 #[allow(unused_imports)]
 use consts::MIN_ENCRYPTED_KEY_LEN;

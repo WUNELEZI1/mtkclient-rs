@@ -29,7 +29,7 @@ use aes::Aes256;
 use aes::cipher::{Block, BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use cts::{CbcCs3, Decrypt, Encrypt, KeyIvInit};
 
-use crate::fskit::error::FsError;
+use crate::error::FsError;
 
 const BLOCK: usize = 16;
 /// fscrypt max filename is 255 bytes; CTS ciphertext is at most 255+15.

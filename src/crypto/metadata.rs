@@ -17,7 +17,7 @@
 //! Absolute Defense: every field is length-checked before any slice/index; an
 //! oversized or truncated blob is rejected, never read past its end.
 
-use crate::fskit::error::FsError;
+use crate::error::FsError;
 
 /// AOSP Keymaster KeyBlob magic: ASCII "pKMblob\0".
 pub const KM_BLOB_MAGIC: &[u8; 8] = b"pKMblob\0";

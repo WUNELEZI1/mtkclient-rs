@@ -17,7 +17,7 @@
 //! data must be non-empty, 16-byte aligned and capped at [`MAX_SECTOR_BYTES`].
 //! No allocation and no I/O in the hot path - buffers are decrypted in place.
 //!
-//! Dependency direction: `aes`, `xts-mode` and `fskit::error`. No device / TEE
+//! Dependency direction: `aes`, `xts-mode` and `crate::error`. No device / TEE
 //! / Session access.
 
 #![allow(dead_code)]
@@ -26,7 +26,7 @@ use aes::Aes256;
 use aes::cipher::{Array, KeyInit, consts::U64};
 use xts_mode::{Xts128, get_tweak_default};
 
-use crate::fskit::error::FsError;
+use crate::error::FsError;
 
 /// AES-256-XTS key size: two independent 32-byte AES keys.
 pub const XTS_KEY_LEN: usize = 64;

@@ -8,8 +8,8 @@
 //! mutate caller state. Implementations MUST run [`crate::fskit::guard`] checks
 //! before parsing; the stub does so explicitly and can be tested for it.
 
-use super::error::FsError;
 use super::types::{CompressionKind, FsPartition};
+use crate::error::FsError;
 
 /// Filesystem / container capabilities consumed by mtkclient-rs.
 pub trait FsToolkit {
