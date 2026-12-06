@@ -55,7 +55,7 @@ fn parse_typed<T: std::str::FromStr>(raw: &str, flag: &str) -> Result<T, ParseEr
         .map_err(|_| ParseError(format!("{flag} 的参数 '{raw}' 不是合法数值")))
 }
 
-/// Parse an argv slice (including argv[0]) into [`Cli`].
+/// Parse an argv slice (including `argv[0]`) into [`Cli`].
 pub fn parse_from(argv: Vec<String>) -> Result<Cli, ParseError> {
     let mut cli = Cli::default();
     let args = &argv;

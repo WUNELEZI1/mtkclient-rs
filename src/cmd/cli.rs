@@ -157,7 +157,7 @@ impl Cli {
         }
     }
 
-    /// Parse an argv slice (argv[0] included), replacing `clap::Parser::parse_from`.
+    /// Parse an argv slice (`argv[0]` included), replacing `clap::Parser::parse_from`.
     pub fn parse_from(argv: Vec<String>) -> Self {
         match super::argparse::parse_from(argv) {
             Ok(cli) => cli,
