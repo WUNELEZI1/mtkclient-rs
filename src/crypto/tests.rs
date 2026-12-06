@@ -1,7 +1,7 @@
 use super::fstab::{parse_fstab, triage_from_ramdisk};
 use super::layout::{FsKind, inspect_userdata};
+use crate::error::FsError;
 use crate::format::boot::CpioEntry;
-use crate::fskit::error::FsError;
 
 fn fstab(text: &str) -> &'static [u8] {
     Box::leak(text.as_bytes().to_vec().into_boxed_slice())

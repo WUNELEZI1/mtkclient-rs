@@ -32,7 +32,7 @@
 //!   plausible-looking garbage). A per-mode policy with a missing UUID is a
 //!   hard error — never fall back to the per-file key.
 //!
-//! Dependency direction: only crypto primitives + policy + `fskit::error`.
+//! Dependency direction: only crypto primitives + policy + `crate::error`.
 //! No I/O, no device, no filesystem parsing.
 
 mod decrypt;
@@ -59,7 +59,7 @@ use crate::crypto::fscrypt_policy::{
 };
 #[cfg(test)]
 #[allow(unused_imports)]
-use crate::fskit::error::FsError;
+use crate::error::FsError;
 
 #[cfg(test)]
 #[path = "fscrypt_io/tests.rs"]

@@ -16,8 +16,8 @@
 //! Absolute Defense: blob sizes are checked before any parsing, and derived
 //! keys must be exactly 32 bytes. An oversized blob is rejected, not truncated.
 
-use super::error::FsError;
 use super::guard::check_size;
+use crate::error::FsError;
 
 /// Maximum accepted size of a key blob (Keystore blobs are typically 100-200 B).
 const MAX_BLOB_BYTES: u64 = 64 * 1024;

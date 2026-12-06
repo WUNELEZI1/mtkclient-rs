@@ -273,3 +273,34 @@ clippy `-D warnings` 干净、fmt 干净、Windows x64 交叉编译通过。
 - 真机 policy flags 实际值（决定走 context 2 还是 4/6）。
 - 长文件名真机对拍样本（CS3 已用 OpenSSL EVP 权威向量验证，待真机闭环）。
 - REPL 的 `stat`/`find`/`get` 目前复用 `ls`/`cat`（明文路径解析有效；fscrypt 密文目录的明文名路径匹配待真机完善）。
+
+## Phase R5（2026-12-07）：云端核对 + FsError 依赖归位重构
+
+用户指示"继续核对并进行 mtkclient-rs 下一次重构"。本轮先核对云端，再做一次纯工程侧重构。
+
+### 核对结论（逐项查证，不盲信）
+- **mtkclient-rs 远端**：本地原 `8716f93` 落后远端 3 提交，已 `git merge --ff-only` 同步到 `8a747af`：
+  `a2cddf3`（payload blobs + lint）、`4c192c5`（注释英文化）、`8a747af`（大模块拆分至 <=500 行 + rustdoc 链接）。
+- **fs_toolkit-rs 远端**：新增 `5fee88fa`（ext4 fscrypt raw names + by-inode API + 修 3 个 ext4 布局 bug）与
+  `fe9d3d09`（拒绝 `e_value_inum != 0`）。后者与上次我们给它的 patch 一条一致。
+- **本地同款 bug 复核**：v1 context 解析 `descriptor=[4..12]` / `nonce=[12..28]`（version=0）与 xattr `e_value_inum!=0`
+  硬拒绝在本地 `crypto/fscrypt_policy` 均已正确，无需回补。
+- **过时前提纠正**：`fskit/fscrypt_resolver.rs` 旧注释称"上游用 from_utf8_lossy 丢失 raw name、无 hook"已过时——
+  远端 `5fee88fa` 已提供 `Entry::raw_name()` / `FsReader::raw_name(ino)` / `fscrypt_context_by_inode` /
+  `fs_uuid()` / `xattr_by_inode` / `read_inode_data_units(ino)`。注释改述为"stub 仅因本仓未把 fs_toolkit-rs
+  作为构建依赖而保持 Unsupported"，接线是一次性前向转发。
+
+### 重构内容（依赖收敛）
+| 项 | 变更 | 决策 |
+|---|---|---|
+| `FsError` 归位 | 定义从 `fskit::error` 迁到中性 `crate::error::FsError`（新 `src/error/fs.rs`）；`fskit::error` 退为兼容 re-export | 消除"crypto/partition 依赖文件系统工具包命名空间"的依赖倒置；三条路径（canonical/fskit re-export/mod re-export）同一类型，加测试锁定 |
+| 引用统一 | crypto 19 文件 + fskit 6 文件的 `FsError` import 改指 `crate::error`；文档依赖方向同步 | 纯机械替换；`crate::fskit::error::FsError` 仅保留在兼容性测试中 |
+| `guard` 保留 | 仍留 `fskit::guard`，内部 import 改指 `crate::error::FsError` | 迁往 `error` 会引入 `error → crypto::hash` 反向依赖，收益小于风险，保持内聚 |
+
+### 门禁
+- 678 单测 + 5 集成全绿（较基线 +1：三路径同一类型测试）；clippy `-D warnings` 干净；fmt 干净；
+  Windows x64（`x86_64-pc-windows-msvc`）交叉编译通过；`check_line_limits.py` 0 违规。
+
+### 诚实边界（未变）
+- gate-2 真 key 自动解链、真机 policy flags、长文件名对拍仍需真机数据，本轮不涉及。
+- fs_toolkit-rs 的 by-inode API 已就位，本仓是否引入为构建依赖属产品决策，未在本次纯重构中擅自接线。

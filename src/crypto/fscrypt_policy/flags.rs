@@ -1,7 +1,7 @@
 //! Policy predicates: version check, data-unit size, filename padding, and the
 //! DIRECT_KEY / IV_INO_LBLK_* flag tests.
 
-use crate::fskit::error::FsError;
+use crate::error::FsError;
 
 use super::consts::{FLAG_DIRECT_KEY, FLAG_IV_INO_LBLK_32, FLAG_IV_INO_LBLK_64, FLAG_PAD_MASK};
 use super::parse::FscryptPolicy;

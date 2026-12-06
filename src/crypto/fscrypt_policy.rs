@@ -23,7 +23,7 @@
 //! - Encryption modes and flags are validated against the supported set
 //!   before any consumer uses them.
 //!
-//! Dependency direction: pure byte parsing + `fskit::error`. No crypto, no I/O.
+//! Dependency direction: pure byte parsing + `crate::error`. No crypto, no I/O.
 
 mod compat;
 mod consts;
@@ -47,7 +47,7 @@ pub use xattr::{inode_external_xattr_block, policy_from_inode_inline, policy_fro
 // Test-only surface: private helpers the in-module tests exercise directly.
 #[cfg(test)]
 #[allow(unused_imports)]
-use crate::fskit::error::FsError;
+use crate::error::FsError;
 #[cfg(test)]
 #[allow(unused_imports)]
 use xattr::{INODE_EXTRA_ISIZE_OFF, INODE_FILE_ACL_LO_OFF, XATTR_ENTRY_HDR, find_fscrypt_xattr};

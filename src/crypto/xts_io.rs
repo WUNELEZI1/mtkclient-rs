@@ -33,11 +33,11 @@
 //! - A single decrypted read is capped at [`MAX_DECRYPT_READ`].
 //!
 //! # Dependency direction
-//! Only `crypto::xts`, `fskit::error` / `fskit::guard` and pure integers. No
+//! Only `crypto::xts`, `crate::error` / `fskit::guard` and pure integers. No
 //! device / USB / Session access, no filesystem parsing, no I/O of its own.
 
 use crate::crypto::xts::{XTS_KEY_LEN, decrypt_sector};
-use crate::fskit::error::FsError;
+use crate::error::FsError;
 use crate::fskit::guard::{MAX_IMAGE_BYTES, check_size};
 
 /// dm-crypt default sector size (bytes).

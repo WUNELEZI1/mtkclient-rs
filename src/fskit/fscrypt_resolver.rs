@@ -1,7 +1,6 @@
-//! Consumer contract for the **gate-2 (fscrypt FBE)** capabilities that the
-//! external `fs_toolkit-rs` does not yet expose.
+//! Consumer contract for the **gate-2 (fscrypt FBE)** capabilities.
 //!
-//! # Why this is a stub
+//! # Why this is still a stub
 //!
 //! The offline decryption chain has two gates:
 //! 1. Block-layer `dm-default-key` (AES-256-XTS) — now handled by
@@ -11,31 +10,34 @@
 //!    master key.
 //!
 //! The cryptographic primitives for gate 2 already exist and are oracle-checked
-//! in [`crate::crypto::fscrypt`] / [`crate::crypto::cts`]. What is **missing** is
-//! the filesystem-side plumbing that feeds them:
+//! in [`crate::crypto::fscrypt`] / [`crate::crypto::cts`]. This module is the
+//! *consumer-side contract* for the filesystem bytes those primitives need.
 //!
-//! - **Raw encrypted filename bytes.** `fs_toolkit-rs`'s directory parser reads
-//!   names with `String::from_utf8_lossy`, which destroys the arbitrary bytes of
-//!   an encrypted name. There is no API returning the raw `d_name` bytes, so a
-//!   decryptor cannot obtain the ciphertext to feed to CTS. This capability
-//!   (`raw_filename`) is declared here and reported `Unsupported` until the
-//!   upstream exposes a raw-name hook.
-//! - **Per-file nonce (`security.c` xattr).** `fs_toolkit-rs` HEAD *can* read
-//!   ext4 xattrs, so this is closer to ready — but it is not yet wired through
-//!   this crate's contracts, so it stays `Unsupported` until integrated.
-//! - **Filename / contents decryption orchestration.** Glue that combines the
-//!   master key + nonce → per-file key → CTS/XTS is declared but not wired: the
-//!   key source (CE/DE master key) still needs a real device / KeyProvider, and
-//!   this crate refuses to fabricate a key.
+//! # Upstream capability status (verified 2026-12-07)
 //!
-//! Following the project's absolute-defense rule, every stub method runs the
-//! shared [`crate::fskit::guard`] checks first, then returns
-//! [`FsError::Unsupported`]. It never fabricates a plaintext name, never
-//! returns an all-zero nonce, and never pretends a key was supplied. Swapping in
-//! the real implementation later is a one-line change at the wiring site.
+//! `fs_toolkit-rs` commit `5fee88fa` ("ext4 fscrypt support - raw names,
+//! by-inode APIs") **already exposes** the raw-byte hooks this contract needs:
+//! `Entry::raw_name()`, `FsReader::raw_name(ino)`,
+//! `FsReader::fscrypt_context_by_inode(ino)` (full v1 28B / v2 40B context),
+//! `FsReader::fs_uuid()` (`s_uuid` for `IV_INO_LBLK_64/32` per-mode keys),
+//! `FsReader::xattr_by_inode(ino, name)` and
+//! `FsReader::read_inode_data_units(ino)` (`(lblk, bytes, is_zero)` by `ee_block`).
+//! Commit `fe9d3d09` additionally rejects ext4 xattrs with `e_value_inum != 0`.
+//! The earlier claim that upstream loses encrypted names to
+//! `String::from_utf8_lossy` is therefore **obsolete**.
+//!
+//! These methods stay `Unsupported` for one reason only: `mtkclient-rs` does not
+//! yet take a build-time dependency on `fs_toolkit-rs`, so there is no backend to
+//! delegate to. The key source (CE/DE master key) likewise still needs a real
+//! device / [`super::key_provider::KeyProvider`]. Following the project's
+//! absolute-defense rule, this crate never fabricates a key or a plaintext name.
+//!
+//! Wiring a real backend is a one-line change at the call site: implement this
+//! trait by forwarding to the verified upstream `FsReader` APIs above; no
+//! protocol or crypto code needs to change.
 
-use super::error::FsError;
 use super::guard::{check_image_size, check_size};
+use crate::error::FsError;
 
 /// Maximum accepted size of a raw encrypted filename / decrypted name (bytes).
 const MAX_NAME_BYTES: u64 = 512;
