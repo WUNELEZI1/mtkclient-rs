@@ -369,6 +369,8 @@ fn utf8_len(b: u8) -> usize {
 
 #[cfg(windows)]
 #[repr(C)]
+// Win32 FFI struct; the name must match the documented API spelling.
+#[allow(clippy::upper_case_acronyms)]
 struct COORD {
     x: i16,
     y: i16,
