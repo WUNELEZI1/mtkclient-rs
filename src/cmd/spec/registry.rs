@@ -147,6 +147,14 @@ pub static COMMANDS: &[CommandSpec] = &[
         audience: Audience::Both,
         summary: "Offline FBE/metadata encryption triage from fstab or images",
     },
+    CommandSpec {
+        name: "imgcheck",
+        aliases: &["checkimg"],
+        group: CommandGroup::Security,
+        risk: RiskTier::Safe,
+        audience: Audience::Both,
+        summary: "Pre-flash image sanity check: type, header integrity, optional SHA-256",
+    },
     // --- Control ---------------------------------------------------------------
     CommandSpec {
         name: "reboot",

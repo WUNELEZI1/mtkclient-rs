@@ -1,0 +1,334 @@
+//! `imgcheck`: offline pre-flash image sanity check (no device connection).
+//!
+//! Answers "is this image what I think it is, and is its header intact?" before
+//! a destructive write. It reads only a small header slice (plus an optional
+//! streaming SHA-256) so multi-GB images are never loaded whole into memory.
+//!
+//! Usage:
+//!   imgcheck `<file>...`            human-readable report
+//!   imgcheck `<file>...` --json     machine-readable JSON report
+//!   imgcheck `<file>...` --hash     include full-file SHA-256
+//!
+//! Absolute defense: an unrecognised magic is reported as `raw` (never guessed),
+//! a corrupt header is a hard error, and a file over the size cap is rejected.
+
+use std::io::Read as _;
+use std::path::Path;
+
+use crate::core::imgcheck::{ImageCheck, check_header};
+use crate::crypto::hash::Sha256;
+
+/// Default header bytes read per file (enough for ext4 @0x438 and GPT @LBA1).
+const DEFAULT_HEADER_BYTES: usize = 64 * 1024;
+/// Hard cap for header bytes requested via `--header-bytes`.
+const MAX_HEADER_BYTES: usize = 1024 * 1024;
+/// Hard cap for a single image file size (512 GiB).
+const MAX_FILE_BYTES: u64 = 512 * 1024 * 1024 * 1024;
+
+/// One file's check result (pure data, used by both renderers).
+#[derive(Debug, Clone)]
+struct Report {
+    path: String,
+    size: u64,
+    check: ImageCheck,
+    sha256: Option<String>,
+}
+
+/// Parse `imgcheck` arguments. Returns (files, json, hash, header_bytes).
+fn parse_args(args: &[String]) -> Result<(Vec<String>, bool, bool, usize), String> {
+    let mut files = Vec::new();
+    let mut json = false;
+    let mut hash = false;
+    let mut header_bytes = DEFAULT_HEADER_BYTES;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => json = true,
+            "--hash" => hash = true,
+            "--header-bytes" => {
+                let v = args
+                    .get(i + 1)
+                    .ok_or("--header-bytes 缺少数值")?
+                    .parse::<usize>()
+                    .map_err(|_| "--header-bytes 必须是正整数".to_string())?;
+                if v == 0 || v > MAX_HEADER_BYTES {
+                    return Err(format!("--header-bytes 必须在 1..={MAX_HEADER_BYTES} 之间"));
+                }
+                header_bytes = v;
+                i += 1;
+            }
+            a if a.starts_with('-') => return Err(format!("未知选项: {a}")),
+            a => files.push(a.to_string()),
+        }
+        i += 1;
+    }
+    if files.is_empty() {
+        return Err("用法: imgcheck <file>... [--json] [--hash] [--header-bytes N]".into());
+    }
+    Ok((files, json, hash, header_bytes))
+}
+
+fn sha256_file(path: &Path) -> Result<String, String> {
+    let mut file =
+        std::fs::File::open(path).map_err(|e| format!("打开 {} 失败: {}", path.display(), e))?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = file
+            .read(&mut buf)
+            .map_err(|e| format!("读取 {} 失败: {}", path.display(), e))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hex(&hasher.finalize()))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    const H: &[u8; 16] = b"0123456789abcdef";
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        s.push(H[(b >> 4) as usize] as char);
+        s.push(H[(b & 0xF) as usize] as char);
+    }
+    s
+}
+
+fn check_file(path_str: &str, header_bytes: usize, hash: bool) -> Result<Report, String> {
+    let path = Path::new(path_str);
+    let meta =
+        std::fs::metadata(path).map_err(|e| format!("读取 {} 元数据失败: {}", path_str, e))?;
+    if !meta.is_file() {
+        return Err(format!("{path_str} 不是普通文件"));
+    }
+    if meta.len() > MAX_FILE_BYTES {
+        return Err(format!(
+            "{path_str} 超过 {} 字节上限，拒绝检查",
+            MAX_FILE_BYTES
+        ));
+    }
+
+    let mut file =
+        std::fs::File::open(path).map_err(|e| format!("打开 {} 失败: {}", path_str, e))?;
+    let want = header_bytes.min(meta.len() as usize);
+    let mut header = vec![0u8; want];
+    file.read_exact(&mut header)
+        .map_err(|e| format!("读取 {} 头部失败: {}", path_str, e))?;
+
+    let check = check_header(&header);
+    let sha256 = if hash { Some(sha256_file(path)?) } else { None };
+    Ok(Report {
+        path: path_str.to_string(),
+        size: meta.len(),
+        check,
+        sha256,
+    })
+}
+
+/// Render a human-readable report. Pure function over the reports.
+fn format_report(reports: &[Report]) -> String {
+    let mut out = String::new();
+    out.push_str("═══ 镜像预检 ═══\n");
+    for r in reports {
+        out.push_str(&format!("\n文件: {}\n", r.path));
+        out.push_str(&format!("  大小    : {} 字节\n", r.size));
+        out.push_str(&format!("  类型    : {}\n", r.check.kind.as_str()));
+        out.push_str(&format!("  头校验  : {}\n", render_header_status(&r.check)));
+        out.push_str(&format!("  详情    : {}\n", r.check.detail));
+        if let Some(h) = &r.sha256 {
+            out.push_str(&format!("  SHA256  : {h}\n"));
+        }
+    }
+    out.push_str("\n── 结论 ──\n");
+    let bad: Vec<&Report> = reports
+        .iter()
+        .filter(|r| r.check.header_error.is_some())
+        .collect();
+    if bad.is_empty() {
+        out.push_str("全部镜像头结构正常（未识别的按 raw 处理，未做猜测）。\n");
+    } else {
+        out.push_str(&format!("{} 个镜像存在头部异常，禁止刷写：\n", bad.len()));
+        for r in bad {
+            out.push_str(&format!(
+                "  - {}: {}\n",
+                r.path,
+                r.check.header_error.as_deref().unwrap_or("")
+            ));
+        }
+    }
+    out
+}
+
+fn render_header_status(c: &ImageCheck) -> &'static str {
+    match (&c.header_error, c.kind.has_checked_header()) {
+        (Some(_), _) => "异常",
+        (None, true) => "正常",
+        (None, false) => "无结构头",
+    }
+}
+
+/// Minimal JSON escaping (no serde dependency).
+fn json_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04X}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Render a machine-readable JSON report. Pure function over the reports.
+fn format_json(reports: &[Report]) -> String {
+    let mut out = String::from("[\n");
+    for (i, r) in reports.iter().enumerate() {
+        out.push_str("  {\n");
+        out.push_str(&format!("    \"path\": \"{}\",\n", json_escape(&r.path)));
+        out.push_str(&format!("    \"size\": {},\n", r.size));
+        out.push_str(&format!("    \"kind\": \"{}\",\n", r.check.kind.as_str()));
+        out.push_str(&format!(
+            "    \"header_error\": {},\n",
+            match &r.check.header_error {
+                Some(e) => format!("\"{}\"", json_escape(e)),
+                None => "null".to_string(),
+            }
+        ));
+        out.push_str(&format!(
+            "    \"detail\": \"{}\"{}",
+            json_escape(&r.check.detail),
+            if r.sha256.is_some() { ",\n" } else { "\n" }
+        ));
+        if let Some(h) = &r.sha256 {
+            out.push_str(&format!("    \"sha256\": \"{h}\"\n"));
+        }
+        out.push_str("  }");
+        if i + 1 < reports.len() {
+            out.push(',');
+        }
+        out.push('\n');
+    }
+    out.push_str("]\n");
+    out
+}
+
+/// CLI entry point (offline, no device connection).
+pub fn cmd_imgcheck(args: &[String]) -> Result<(), String> {
+    let (files, json, hash, header_bytes) = parse_args(args)?;
+    let mut reports = Vec::with_capacity(files.len());
+    for f in &files {
+        reports.push(check_file(f, header_bytes, hash)?);
+    }
+    if json {
+        print!("{}", format_json(&reports));
+    } else {
+        print!("{}", format_report(&reports));
+    }
+    // Absolute defense: a corrupt header is a hard failure so callers/scripts
+    // cannot proceed to a destructive flash on a malformed image.
+    if let Some(bad) = reports.iter().find(|r| r.check.header_error.is_some()) {
+        return Err(format!(
+            "镜像 {} 头部异常: {}",
+            bad.path,
+            bad.check.header_error.as_deref().unwrap_or("")
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn report(
+        kind: crate::core::imgcheck::ImageKind,
+        err: Option<&str>,
+        sha: Option<&str>,
+    ) -> Report {
+        Report {
+            path: "system.img".into(),
+            size: 1024,
+            check: ImageCheck {
+                kind,
+                header_error: err.map(str::to_string),
+                detail: "test detail".into(),
+            },
+            sha256: sha.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn parse_args_defaults_and_flags() {
+        let a: Vec<String> = [
+            "a.img",
+            "b.img",
+            "--json",
+            "--hash",
+            "--header-bytes",
+            "4096",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let (files, json, hash, hb) = parse_args(&a).unwrap();
+        assert_eq!(files, vec!["a.img", "b.img"]);
+        assert!(json && hash);
+        assert_eq!(hb, 4096);
+    }
+
+    #[test]
+    fn parse_args_rejects_empty_and_bad_header_bytes() {
+        assert!(parse_args(&[]).is_err());
+        let a: Vec<String> = ["x".into(), "--header-bytes".into(), "0".into()].to_vec();
+        assert!(parse_args(&a).is_err());
+        let a: Vec<String> = ["x".into(), "--header-bytes".into(), "999999999".into()].to_vec();
+        assert!(parse_args(&a).is_err());
+    }
+
+    #[test]
+    fn report_marks_bad_header() {
+        use crate::core::imgcheck::ImageKind;
+        let good = format_report(&[report(ImageKind::Sparse, None, None)]);
+        assert!(good.contains("正常"));
+        let bad = format_report(&[report(ImageKind::Sparse, Some("bad magic"), None)]);
+        assert!(bad.contains("异常"));
+        assert!(bad.contains("禁止刷写"));
+    }
+
+    #[test]
+    fn json_report_escapes_and_includes_hash() {
+        use crate::core::imgcheck::ImageKind;
+        let s = format_json(&[report(ImageKind::Ext4, None, Some("abc"))]);
+        assert!(s.contains("\"kind\": \"ext4\""));
+        assert!(s.contains("\"sha256\": \"abc\""));
+        assert_eq!(json_escape("a\"b\\c\nd"), "a\\\"b\\\\c\\nd");
+    }
+
+    #[test]
+    fn header_status_distinguishes_three_cases() {
+        use crate::core::imgcheck::ImageKind;
+        assert_eq!(
+            render_header_status(&report(ImageKind::Sparse, None, None).check),
+            "正常"
+        );
+        assert_eq!(
+            render_header_status(&report(ImageKind::Raw, None, None).check),
+            "无结构头"
+        );
+        assert_eq!(
+            render_header_status(&report(ImageKind::Raw, Some("x"), None).check),
+            "异常"
+        );
+    }
+
+    #[test]
+    fn hex_is_lowercase() {
+        assert_eq!(hex(&[0xAB, 0xCD]), "abcd");
+    }
+}

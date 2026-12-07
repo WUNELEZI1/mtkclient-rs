@@ -149,6 +149,7 @@ Commands:
     dumppreloader               Extract the preloader from RAM (BROM exploit)
     dumpbrom [file]             Extract the BROM itself (128KB @ 0x0) for analysis
     genkey                      Generate a random 32-byte RPMB key (hex)
+    imgcheck <file>...          Pre-flash image check: type/header/SHA256 (--json [--hash])
     rpmb info|init|read|write        RPMB key programming and partition access
     adb                         Enable ADB in DA mode and reboot
     peek <addr> [size]          Read device memory (default 4 bytes), hex dump output
