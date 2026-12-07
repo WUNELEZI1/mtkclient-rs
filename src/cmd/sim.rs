@@ -93,9 +93,8 @@ pub fn run_sim(
         crate::system::config::WorkMode::Preloader => Mode::Preloader,
         crate::system::config::WorkMode::Auto => Mode::Auto,
     };
-    // Simulation defaults to auto: nobody asks for "BROM only" in simulation (unless --mode is explicit)
-    let explicit_mode = std::env::args().any(|a| a == "--mode");
-    let mode = if explicit_mode { mode } else { Mode::Auto };
+    // `app_config.work_mode` above already reflects the CLI default (`auto`);
+    // no need to inspect process argv (that broke library/test callers).
 
     let interactive = !app_config.assume_yes && std::io::IsTerminal::is_terminal(&std::io::stdin());
     let mut exec = Executor::new(mode)

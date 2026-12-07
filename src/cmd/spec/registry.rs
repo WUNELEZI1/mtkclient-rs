@@ -223,6 +223,14 @@ pub static COMMANDS: &[CommandSpec] = &[
         summary: "Browse the exploit catalog, CVEs and per-exploit diagnosis (offline)",
     },
     CommandSpec {
+        name: "guide",
+        aliases: &["wizard", "quickstart"],
+        group: CommandGroup::Info,
+        risk: RiskTier::Safe,
+        audience: Audience::Both,
+        summary: "Beginner-friendly command recipes for common goals (offline)",
+    },
+    CommandSpec {
         name: "replay",
         aliases: &["replay-trace"],
         group: CommandGroup::Offline,

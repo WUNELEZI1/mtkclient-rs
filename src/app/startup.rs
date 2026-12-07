@@ -254,6 +254,11 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         return crate::cmd::exploit::cmd_exploit(&app_config.cmd_args)
             .map_err(|e| e.to_string().into());
     }
+    // guide — beginner-friendly recipes (offline, no device).
+    if cmd == "guide" {
+        return crate::cmd::guide::cmd_guide(&app_config.cmd_args)
+            .map_err(|e| e.to_string().into());
+    }
 
     // fs_shell userdata ... --key — offline gate-1 decrypted browsing (no device).
     // Only claims this path when --key is present; otherwise fs_shell keeps its

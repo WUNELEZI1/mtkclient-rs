@@ -52,12 +52,11 @@ pub fn cmd_plan(args: &[String], da_path: Option<&str>, cli_mode: &str) -> Resul
         state.safety = crate::core::safety::SafetyFlags::from_raw(s);
     }
 
-    // plan defaults to auto mode (the global CLI --mode defaults to brom for the device flow);
-    // detect whether --mode was passed explicitly and fall back to auto if not.
-    let explicit_mode = std::env::args().any(|a| a == "--mode");
-    let mode_str = if explicit_mode { cli_mode } else { "auto" };
+    // `cli_mode` already reflects the CLI default (now `auto`) because AppConfig
+    // parses it from Cli. Reading std::env::args() here was a hack that broke
+    // library/test callers and is no longer needed.
     let mode =
-        Mode::parse(mode_str).ok_or_else(|| crate::i18n::tr("plan_bad_mode", &[mode_str]))?;
+        Mode::parse(cli_mode).ok_or_else(|| crate::i18n::tr("plan_bad_mode", &[cli_mode]))?;
 
     let planner = Planner::new(ExploitRegistry::builtin(), mode);
     // Surface the search budget so the decision is auditable (depth / candidates / risk band).

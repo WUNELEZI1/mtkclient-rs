@@ -9,13 +9,28 @@ pub enum ExploitKind {
     Kamakiri2,
     /// DA2 hash spoofing (Carbonara).
     Carbonara,
-    /// V6/XML DA heap overflow (heapbait / heapb8).
+    /// V6/XML DA heap overflow (heapbait / heapb8, CVE-2025-20658).
     HeapB8,
+    /// First-gen Kamakiri (legacy chips only, dead-code path).
+    Kamakiri1,
+    /// Preloader-mode kamakiri (WIP).
+    KamakiriPl,
+    /// CVE-2022-20069 (Preloader USB integer overflow).
+    Cve20069,
+    /// CVE-2023-20696 (offline certificate forgery).
+    Cve202320696,
+    /// Amonet (GCPU path, legacy, dead-code).
+    Amonet,
+    /// Hashimoto (CQDMA path, legacy, dead-code).
+    Hashimoto,
 }
 
 #[allow(dead_code)]
 impl ExploitKind {
     /// Normalized parse: keep ASCII alphanumerics, lowercase, compatible with common aliases.
+    ///
+    /// Accepts every technique in the exploit registry plus CVE identifiers, so
+    /// `--exploit cve-20069` (advertised in `dispatch/state.rs`) actually works.
     pub fn from_cli(s: &str) -> Option<Self> {
         let key: String = s
             .chars()
@@ -23,9 +38,17 @@ impl ExploitKind {
             .collect::<String>()
             .to_ascii_lowercase();
         match key.as_str() {
-            "kamakiri2" | "kamakiri" | "kamakiri1" | "kami" => Some(Self::Kamakiri2),
+            "kamakiri2" | "kamakiri" | "kami" | "linecode" => Some(Self::Kamakiri2),
             "carbonara" | "carbon" => Some(Self::Carbonara),
-            "heapb8" | "heapbait" | "heap8" | "heap" => Some(Self::HeapB8),
+            "heapb8" | "heapbait" | "heap8" | "heap" | "cve202520658" | "chimera" => {
+                Some(Self::HeapB8)
+            }
+            "kamakiri1" | "kami1" => Some(Self::Kamakiri1),
+            "kamakiripl" | "kamikiripl" | "kpl" => Some(Self::KamakiriPl),
+            "cve20069" | "cve202220069" | "cve20435" | "cve202220435" => Some(Self::Cve20069),
+            "cve202320696" | "pwnage24" | "certforge" => Some(Self::Cve202320696),
+            "amonet" => Some(Self::Amonet),
+            "hashimoto" => Some(Self::Hashimoto),
             _ => None,
         }
     }
@@ -35,7 +58,19 @@ impl ExploitKind {
             Self::Kamakiri2 => "kamakiri2",
             Self::Carbonara => "carbonara",
             Self::HeapB8 => "heapb8",
+            Self::Kamakiri1 => "kamakiri",
+            Self::KamakiriPl => "kamakiripl",
+            Self::Cve20069 => "cve-20069",
+            Self::Cve202320696 => "cve-2023-20696",
+            Self::Amonet => "amonet",
+            Self::Hashimoto => "hashimoto",
         }
+    }
+
+    /// Whether this technique is execution-ready (Adapted status) rather than
+    /// a documented dead-code / WIP path. Used to warn users on explicit select.
+    pub const fn is_adapted(self) -> bool {
+        matches!(self, Self::Kamakiri2 | Self::Carbonara | Self::Cve20069)
     }
 }
 
@@ -77,8 +112,9 @@ pub struct Cli {
     pub patch_da: bool,
     /// Skip the administrator elevation check (for runs already elevated manually).
     pub no_elevate: bool,
-    /// Work mode: brom (default, full BROM flow), preloader (Preloader VCOM, skips bypass),
-    /// auto (auto-detection, reserved for future use).
+    /// Work mode: `auto` (default — auto-detect BROM then Preloader), `brom`
+    /// (forced BROM flow), `preloader` (Preloader VCOM). Auto is fully
+    /// implemented in `ConnectionManager::smart_init`.
     pub mode: String,
     /// Exploit: kamakiri2 (default) | carbonara (DA2 hash overwrite) | heapb8 (V6/XML heap
     /// overflow, requires the XML path).
@@ -141,7 +177,10 @@ impl Cli {
             dump_trace: None,
             patch_da: true,
             no_elevate: false,
-            mode: "brom".to_string(),
+            // Smart default: auto-probe BROM (PID 0x0003) then fall back to
+            // Preloader (0x2000). Beginners no longer need to know which mode
+            // their chip is in; V6/patched-BROM devices work out of the box.
+            mode: "auto".to_string(),
             exploit: None,
             da_x_speed: 3,
             skip_partitions: None,
@@ -172,6 +211,45 @@ impl Cli {
 #[cfg(test)]
 mod tests {
     use super::ExploitKind;
+
+    #[test]
+    fn exploit_kind_accepts_full_registry_and_cves() {
+        // Every registry technique + CVE must be selectable — fixes the bug where
+        // `--exploit cve-20069` was advertised but rejected by the parser.
+        assert_eq!(
+            ExploitKind::from_cli("cve-20069"),
+            Some(ExploitKind::Cve20069)
+        );
+        assert_eq!(
+            ExploitKind::from_cli("CVE-2022-20069"),
+            Some(ExploitKind::Cve20069)
+        );
+        assert_eq!(
+            ExploitKind::from_cli("cve-2023-20696"),
+            Some(ExploitKind::Cve202320696)
+        );
+        assert_eq!(
+            ExploitKind::from_cli("cve-2025-20658"),
+            Some(ExploitKind::HeapB8)
+        );
+        assert_eq!(
+            ExploitKind::from_cli("kamakiripl"),
+            Some(ExploitKind::KamakiriPl)
+        );
+        assert_eq!(ExploitKind::from_cli("amonet"), Some(ExploitKind::Amonet));
+        assert_eq!(
+            ExploitKind::from_cli("hashimoto"),
+            Some(ExploitKind::Hashimoto)
+        );
+        // kamakiri1 is its own legacy path, not an alias of kamakiri2.
+        assert_eq!(
+            ExploitKind::from_cli("kamakiri1"),
+            Some(ExploitKind::Kamakiri1)
+        );
+        assert!(ExploitKind::Kamakiri2.is_adapted());
+        assert!(!ExploitKind::Amonet.is_adapted());
+        assert!(ExploitKind::Cve20069.is_adapted());
+    }
 
     #[test]
     fn exploit_kind_normalizes_aliases() {
