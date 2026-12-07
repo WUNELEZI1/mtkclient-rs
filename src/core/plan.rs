@@ -57,10 +57,16 @@ impl Mode {
     }
 
     /// Whether this mode allows a given exploit stage.
+    ///
+    /// - `Brom`: strict — only BROM-stage exploits (BROM is unavailable once DA is loaded).
+    /// - `Preloader`: the device starts in Preloader mode, but **after the DA is pushed**
+    ///   DA-stage exploits (carbonara / heapbait) are still valid. Excluding them was a
+    ///   real bug: preloader mode is precisely the path that relies on a DA-layer bypass.
+    /// - `Auto`: everything.
     pub const fn allows(self, stage: Stage) -> bool {
         match self {
             Mode::Brom => matches!(stage, Stage::Brom),
-            Mode::Preloader => matches!(stage, Stage::Preloader),
+            Mode::Preloader => matches!(stage, Stage::Preloader | Stage::Da),
             Mode::Auto => true,
         }
     }
@@ -190,5 +196,18 @@ mod tests {
         assert_eq!(Mode::parse("BROM"), Some(Mode::Brom));
         assert_eq!(Mode::parse("preloader"), Some(Mode::Preloader));
         assert_eq!(Mode::parse("nope"), None);
+    }
+
+    #[test]
+    fn preloader_mode_allows_da_stage_exploits() {
+        // Regression: preloader mode loads a DA, so DA-stage patches (carbonara /
+        // heapbait) must remain eligible. Only BROM-stage is excluded.
+        assert!(Mode::Preloader.allows(Stage::Preloader));
+        assert!(Mode::Preloader.allows(Stage::Da));
+        assert!(!Mode::Preloader.allows(Stage::Brom));
+        assert!(Mode::Brom.allows(Stage::Brom));
+        assert!(!Mode::Brom.allows(Stage::Da));
+        assert!(Mode::Auto.allows(Stage::Brom));
+        assert!(Mode::Auto.allows(Stage::Da));
     }
 }
