@@ -138,6 +138,7 @@ Commands:
   Misc:
     guide [topic]               Beginner recipes: copy-paste commands per goal (start/backup/flash/...)
     exploit list|probe|cve      Offline catalog, CVEs and per-exploit probe evidence
+    strategy <domain> [op]      Multi-planner step decisions: 3-axis weights + stability-first (exploit|fs|os|all)
     chain <goal>                Show the planned smart exploit chain for a goal
     plan <op>                   Show planned paths (>=2) and reasons, offline
                                 (read|rp|write|peek|dump) — device-state aware

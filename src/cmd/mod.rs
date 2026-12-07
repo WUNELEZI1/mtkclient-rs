@@ -39,6 +39,7 @@ pub mod serial;
 pub mod sim;
 /// Command name/alias/group registry (single source of truth for CLI metadata).
 pub mod spec;
+pub mod strategy;
 pub mod xml;
 
 // Heavy entry functions live in submodules to keep this file under 500 lines

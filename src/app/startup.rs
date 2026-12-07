@@ -254,6 +254,11 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         return crate::cmd::exploit::cmd_exploit(&app_config.cmd_args)
             .map_err(|e| e.to_string().into());
     }
+    // strategy — offline multi-planner weighted decision trace (no device).
+    if cmd == "strategy" {
+        return crate::cmd::strategy::cmd_strategy(&app_config.cmd_args)
+            .map_err(|e| e.to_string().into());
+    }
     // guide — beginner-friendly recipes (offline, no device).
     if cmd == "guide" {
         return crate::cmd::guide::cmd_guide(&app_config.cmd_args)
