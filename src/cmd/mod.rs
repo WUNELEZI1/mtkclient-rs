@@ -21,6 +21,7 @@ pub mod cli;
 pub mod cryptinfo;
 pub mod detect;
 pub mod dump;
+pub mod exploit;
 pub mod genkey;
 pub mod heapb8;
 pub mod imgcheck;

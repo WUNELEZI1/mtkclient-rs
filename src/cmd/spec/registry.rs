@@ -215,6 +215,14 @@ pub static COMMANDS: &[CommandSpec] = &[
         summary: "Offline heapb8 exploit plan from DA1/DA2 files",
     },
     CommandSpec {
+        name: "exploit",
+        aliases: &["exploits", "exploit-list"],
+        group: CommandGroup::Offline,
+        risk: RiskTier::Safe,
+        audience: Audience::Both,
+        summary: "Browse the exploit catalog, CVEs and per-exploit diagnosis (offline)",
+    },
+    CommandSpec {
         name: "replay",
         aliases: &["replay-trace"],
         group: CommandGroup::Offline,
