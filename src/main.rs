@@ -33,6 +33,7 @@ mod i18n;
 mod logging;
 mod ops;
 mod partition;
+mod planning;
 mod preloader;
 mod progress;
 mod resume;
