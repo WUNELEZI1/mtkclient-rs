@@ -1,0 +1,204 @@
+//! `strategy <domain> [op]` — offline multi-planner decision trace.
+//!
+//! Show, step by step, which continuation each specialised planner picks and
+//! why, using the shared three-dimensional weights (trigger/process/result) and
+//! the stability-first policy. Domains: `exploit`, `fs`, `os`, `all`.
+//!
+//! Read-only: builds a device snapshot from optional flags, never touches a
+//! device, never executes an exploit, never fabricates a capability.
+
+use crate::core::capability::{Capability, CapabilitySet};
+use crate::core::device::{DeviceState, ProtocolVersion};
+use crate::core::plan::Mode;
+use crate::planning::fs::BackendMode;
+use crate::planning::os::{HostOs, OsAdaptPlanner};
+use crate::planning::{
+    Candidate, ExploitPlanner, Frame, FsPlanner, StrategyPlanner, drive, render,
+};
+
+/// Command entry point. `args` e.g. `["exploit", "printgpt", "--chip", "0x6768"]`.
+pub fn cmd_strategy(args: &[String]) -> Result<(), String> {
+    if args.is_empty() {
+        return Err(usage());
+    }
+    let domain = args[0].to_ascii_lowercase();
+    let op = args
+        .get(1)
+        .map(|s| s.as_str())
+        .filter(|s| !s.starts_with("--"));
+
+    let required = match op {
+        Some(o) => {
+            crate::ops::required_caps(o).ok_or_else(|| crate::i18n::tr("plan_unknown_op", &[o]))?
+        }
+        None => goal_for_domain(&domain),
+    };
+
+    let state = build_state(args);
+    let mode = Mode::Auto;
+    println!(
+        "[strategy] 域={} 模式={} 设备: {}",
+        domain,
+        mode.label(),
+        state.summary()
+    );
+    println!("[strategy] 目标能力=[{}]", required.names().join(","));
+    println!(
+        "[strategy] 三维权重: 触发=确定性 | 过程=风险/耗时(越低越稳) | 结果=能力增益; 稳定性优先\n"
+    );
+
+    match domain.as_str() {
+        "exploit" => {
+            let planner =
+                ExploitPlanner::new(crate::exploit::registry::ExploitRegistry::builtin(), mode);
+            run(&planner, &state, required, "ExploitPlanner");
+        }
+        "fs" => {
+            let backend = if flag(args, "--attached") {
+                BackendMode::Attached
+            } else {
+                BackendMode::ContractOnly
+            };
+            let planner = FsPlanner::new(backend);
+            run(&planner, &state, required, "FsPlanner");
+        }
+        "os" => {
+            let planner = OsAdaptPlanner::new(HostOs::current());
+            println!("[strategy] 主机 OS={}", planner.host().label());
+            // OS adaptation grants no device capability; drive with an empty goal
+            // to display its weighted read-only decisions.
+            run(&planner, &state, CapabilitySet::EMPTY, "OsAdaptPlanner");
+        }
+        "all" => {
+            let ep =
+                ExploitPlanner::new(crate::exploit::registry::ExploitRegistry::builtin(), mode);
+            run(&ep, &state, required, "ExploitPlanner");
+            println!();
+            let fp = FsPlanner::new(BackendMode::ContractOnly);
+            run(&fp, &state, required, "FsPlanner");
+            println!();
+            let op = OsAdaptPlanner::new(HostOs::current());
+            println!("[strategy] 主机 OS={}", op.host().label());
+            run(&op, &state, CapabilitySet::EMPTY, "OsAdaptPlanner");
+        }
+        _ => return Err(usage()),
+    }
+    Ok(())
+}
+
+fn run<P: StrategyPlanner>(planner: &P, state: &DeviceState, goal: CapabilitySet, title: &str) {
+    println!("── {} ({}) ──", title, planner.domain().label());
+    let mut frame = Frame::new(state, CapabilitySet::EMPTY, goal, 0);
+    // Print the full weighted candidate table (feasible + excluded) for auditability.
+    let cands: Vec<Candidate> = planner.candidates(&frame);
+    println!("  候选步骤 ({}):", cands.len());
+    for c in &cands {
+        println!(
+            "    {:<28} {:<7} 触{:>3} 过{:>3} 果{:>3} {} {}",
+            c.key,
+            c.phase,
+            c.weights.trigger,
+            c.weights.process,
+            c.weights.result,
+            if c.feasible { "[可行]" } else { "[排除]" },
+            c.why
+        );
+    }
+    let plan = drive(planner, &mut frame, goal, 6);
+    print!("{}", render(&plan));
+}
+
+fn goal_for_domain(domain: &str) -> CapabilitySet {
+    match domain {
+        "exploit" => CapabilitySet::from(Capability::DaAuthBypass),
+        "fs" => CapabilitySet::from(Capability::StorageRead),
+        // OS adaptation grants nothing: an empty goal means "show decisions".
+        _ => CapabilitySet::EMPTY,
+    }
+}
+
+fn build_state(args: &[String]) -> DeviceState {
+    let code = arg_value(args, "--chip")
+        .and_then(|s| parse_u16(&s))
+        .unwrap_or(0);
+    let safety = arg_value(args, "--safety")
+        .and_then(|s| parse_u32(&s))
+        .unwrap_or(0);
+    let mut state = DeviceState {
+        da_code: code,
+        protocol: ProtocolVersion::Unknown,
+        safety: crate::core::safety::SafetyFlags::from_raw(safety),
+        ..Default::default()
+    };
+    state.name = if code != 0 {
+        format!("0x{:04X}", code)
+    } else {
+        String::new()
+    };
+    state
+}
+
+fn usage() -> String {
+    "用法: strategy <exploit|fs|os|all> [op] [--chip 0x6768] [--safety 0x6] [--attached]"
+        .to_string()
+}
+
+fn flag(args: &[String], key: &str) -> bool {
+    args.iter().any(|a| a == key)
+}
+
+fn arg_value(args: &[String], key: &str) -> Option<String> {
+    let pos = args.iter().position(|a| a == key)?;
+    args.get(pos + 1).cloned()
+}
+
+fn parse_u16(s: &str) -> Option<u16> {
+    let s = s.trim();
+    let hex = crate::util::strip_hex_prefix(s);
+    if hex.len() < s.len() {
+        u16::from_str_radix(hex, 16).ok()
+    } else {
+        s.parse().ok()
+    }
+}
+
+fn parse_u32(s: &str) -> Option<u32> {
+    let s = s.trim();
+    let hex = crate::util::strip_hex_prefix(s);
+    if hex.len() < s.len() {
+        u32::from_str_radix(hex, 16).ok()
+    } else {
+        s.parse().ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn goal_per_domain() {
+        assert!(goal_for_domain("exploit").contains(Capability::DaAuthBypass));
+        assert!(goal_for_domain("fs").contains(Capability::StorageRead));
+        assert!(goal_for_domain("os").is_empty());
+    }
+
+    #[test]
+    fn parse_helpers() {
+        assert_eq!(parse_u16("0x6768"), Some(0x6768));
+        assert_eq!(parse_u32("0x6"), Some(6));
+        assert_eq!(parse_u16("zzz"), None);
+        let args: Vec<String> = ["all", "--chip", "0x6768", "--attached"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(arg_value(&args, "--chip").as_deref(), Some("0x6768"));
+        assert!(flag(&args, "--attached"));
+    }
+
+    #[test]
+    fn bad_domain_rejected() {
+        let args: Vec<String> = vec!["nonsense".into()];
+        assert!(cmd_strategy(&args).is_err());
+    }
+}

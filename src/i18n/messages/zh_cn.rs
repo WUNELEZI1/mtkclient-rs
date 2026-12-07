@@ -137,6 +137,7 @@ MTK 设备底层刷机工具 - 支持 87 种芯片 | Windows 10/11 x64
   其他:
     guide [主题]                小白向导：按目标给出可复制的最简命令（start/backup/unlock/flash/decrypt…）
     exploit list|probe|cve      离线查看漏洞技术/CVE/逐项探测证据
+    strategy <域> [op]          多规划器逐步决策：三维权重(触发/过程/结果)+稳定性优先，域=exploit|fs|os|all
     chain <goal>                显示目标的智能利用链规划（read|rp|write|peek|dump），
     plan <op>                   离线查看规划路径（≥2 条）与选择理由，不连接设备
                                 按设备状态动态选择 kamakiri/carbonara 等最优路径
