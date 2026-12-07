@@ -38,6 +38,7 @@ const KNOWN_CANONICAL: &[&str] = &[
     "replay",
     "imgcheck",
     "exploit",
+    "guide",
     "multi",
     "run",
     "helpall",

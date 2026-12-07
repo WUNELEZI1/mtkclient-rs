@@ -135,6 +135,8 @@ MTK 设备底层刷机工具 - 支持 87 种芯片 | Windows 10/11 x64
       reboot meta               重启到 META 模式
       --via misc|para|da|xml|preloader   重启途径（默认 misc）
   其他:
+    guide [主题]                小白向导：按目标给出可复制的最简命令（start/backup/unlock/flash/decrypt…）
+    exploit list|probe|cve      离线查看漏洞技术/CVE/逐项探测证据
     chain <goal>                显示目标的智能利用链规划（read|rp|write|peek|dump），
     plan <op>                   离线查看规划路径（≥2 条）与选择理由，不连接设备
                                 按设备状态动态选择 kamakiri/carbonara 等最优路径
@@ -175,7 +177,7 @@ MTK 设备底层刷机工具 - 支持 87 种芯片 | Windows 10/11 x64
       --log_file <FILE>    全部日志同步写入指定文件（追加模式）
       --patch_da           是否 patch DA（默认开启）
       --no_elevate         跳过管理员提权检查
-      --mode <mode>        工作模式：brom（默认）、preloader、auto（预留）
+      --mode <mode>        工作模式：auto（默认，自动探测 BROM/Preloader）、brom、preloader
       --da_x_speed <1-3>   DA 加载速度：1=完整协议、2=快速、3=极速（默认）
       --skip <parts>       rl 命令跳过的分区名（逗号分隔）
       --data-dir <dir>     指定数据目录（默认程序所在目录下的 data/）

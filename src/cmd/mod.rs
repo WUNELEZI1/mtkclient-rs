@@ -23,6 +23,7 @@ pub mod detect;
 pub mod dump;
 pub mod exploit;
 pub mod genkey;
+pub mod guide;
 pub mod heapb8;
 pub mod imgcheck;
 pub mod proinfo;

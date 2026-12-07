@@ -136,6 +136,8 @@ Commands:
       reboot meta               Reboot to META mode
       --via misc|para|da|xml|preloader   Reboot path (default: misc)
   Misc:
+    guide [topic]               Beginner recipes: copy-paste commands per goal (start/backup/flash/...)
+    exploit list|probe|cve      Offline catalog, CVEs and per-exploit probe evidence
     chain <goal>                Show the planned smart exploit chain for a goal
     plan <op>                   Show planned paths (>=2) and reasons, offline
                                 (read|rp|write|peek|dump) — device-state aware
@@ -176,7 +178,7 @@ Options:
       --log_file <FILE>    Tee all logs to FILE (append mode)
       --patch_da           Patch DA (default: on)
       --no_elevate         Skip administrator elevation check
-      --mode <mode>        Work mode: brom (default) | preloader | auto (reserved)
+      --mode <mode>        Work mode: auto (default, probes BROM then Preloader) | brom | preloader
       --da_x_speed <1-3>   DA load speed: 1=full protocol, 2=fast, 3=fastest (default)
       --skip <parts>       Partitions to skip for rl (comma-separated)
       --data-dir <dir>     Data directory (default: data/ next to the program)
