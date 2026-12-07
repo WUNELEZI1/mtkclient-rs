@@ -12,6 +12,7 @@ pub(crate) const OFFLINE_TOKENS: &[&str] = &[
     "heapb8",
     "genkey",
     "cryptinfo",
+    "imgcheck",
     "serial",
     "commands",
     "boot",

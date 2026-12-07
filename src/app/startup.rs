@@ -244,6 +244,12 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             .map_err(|e| e.to_string().into());
     }
 
+    // imgcheck — offline pre-flash image sanity check (no device connection).
+    if cmd == "imgcheck" {
+        return crate::cmd::imgcheck::cmd_imgcheck(&app_config.cmd_args)
+            .map_err(|e| e.to_string().into());
+    }
+
     // fs_shell userdata ... --key — offline gate-1 decrypted browsing (no device).
     // Only claims this path when --key is present; otherwise fs_shell keeps its
     // normal device-driven behaviour.

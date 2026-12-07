@@ -148,6 +148,7 @@ MTK 设备底层刷机工具 - 支持 87 种芯片 | Windows 10/11 x64
     dumppreloader               从 RAM 提取 Preloader（BROM Exploit）
     dumpbrom [file]             提取 BROM 本体（0x0 起 128KB，供逆向分析）
     genkey                      生成 32 字节随机 RPMB 密钥（hex 输出）
+    imgcheck <file>...          刷前镜像预检：类型/头结构/SHA256（--json [--hash]）
     rpmb info|init|read|write        RPMB 密钥烧写与分区读写
     adb                         在 DA 模式下开启 ADB 并重启
     peek <addr> [size]          读取设备内存（默认 4 字节），输出 hex dump
