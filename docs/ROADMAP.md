@@ -304,3 +304,29 @@ clippy `-D warnings` 干净、fmt 干净、Windows x64 交叉编译通过。
 ### 诚实边界（未变）
 - gate-2 真 key 自动解链、真机 policy flags、长文件名对拍仍需真机数据，本轮不涉及。
 - fs_toolkit-rs 的 by-inode API 已就位，本仓是否引入为构建依赖属产品决策，未在本次纯重构中擅自接线。
+
+## Phase R6（2026-12-07）：文件系统底层委托 fs_toolkit-rs — stub 契约
+
+用户指示"文件系统相关底层都交给 fs_toolkit-rs，打个 stub 并列出需要改的点"。
+
+| 项 | 内容 | 决策 |
+|---|---|---|
+| `fskit/fs_backend.rs` | 新增 `FsBackend` trait + `UnimplementedFsBackend` stub，16 项底层能力（探测/列举/遍历/stat/read/xattr/by-inode 全套/写侧/格式化/vendor_boot/验签） | 先 guard 后 Unsupported，绝不伪造；零调用点沿用契约层 `#![allow(dead_code)]` |
+| `fskit/types.rs` | 新增 `FsKind`/`FsEntry`/`DataUnit` + `FS_BACKEND_CAPABILITIES` 清单 | 不变量测试确保 token 与方法一一对应、跨清单不冲突 |
+| 需求清单 | `docs/FS_TOOLKIT_RS_BACKEND_REQUIREMENTS.md` | 逐项映射 fs_toolkit-rs HEAD API：14 项已具备、2 项需对齐（build bytes 入口、vboot 序列化）、0 项需新做 |
+
+**分工**：fs_toolkit-rs 只给原始磁盘字节，密码学留本仓；本仓已自研的 sparse/lp/gpt/boot/compress/crypto 不推翻。
+
+## Phase N1（2026-12-07）：新功能 `imgcheck` 刷前镜像预检
+
+用户要求"加优质实用新功能"。选了与刷机主流程强相关、纯离线可验证的镜像预检。
+
+| 项 | 内容 | 决策 |
+|---|---|---|
+| `core/imgcheck.rs` | `check_header` 纯函数：分类 sparse/boot/gpt/ext4/erofs/f2fs/raw + 结构校验 | zero-IO，magic 不识别按 raw 不猜测；坏头硬报错；6 单测 |
+| `cmd/imgcheck.rs` | `imgcheck <file>... [--json] [--hash] [--header-bytes N]` | 只读头（默认 64KB）+ 可选流式 SHA256，不整包载入；表格/JSON 双输出；6 单测 |
+| 接线 | spec registry + validate OFFLINE_TOKENS + startup 离线分流 + zh/en 帮助 | 路由覆盖测试通过；别名 `checkimg` |
+| 端到端实测 | 合成 sparse/boot/raw/bad-sparse 跑 CLI | 三类识别正确、JSON+hash 合法、坏头硬失败"禁止刷写" |
+
+### 门禁
+- 695 单测 + 5 集成全绿（较 R5 +17）；clippy `-D warnings`、fmt、rustdoc 链接、Windows x64 交叉编译、`check_line_limits` 全部通过。
