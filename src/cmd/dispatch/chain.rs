@@ -15,17 +15,18 @@ pub(super) fn dispatch_chain(
         Some("dump") | Some("dumppreloader") => crate::exploit::chain::Goal::DumpPreloader,
         _ => crate::exploit::chain::Goal::Write,
     };
-    let caps = crate::exploit::chain::DeviceCapabilities {
-        hw_code: da.preloader.chip.as_ref().map(|c| c.hw_code).unwrap_or(0),
-        chip_name: da.preloader.chip.as_ref().map(|c| c.name.to_string()),
-        // SLA/DAA state: flags probed during the BROM stage (an exploit chain is needed when security is enabled).
-        // The chain command runs inside a DA session, so report conservative values (already bypassed).
-        security_enabled: false,
-        da_loaded: true, // the chain command runs inside a DA session
-        preloader_available: false,
-        carbonara_applicable: true,
-        preloader_mode: da.preloader.is_preloader_mode,
-    };
+    // Build capabilities from the *live* DA session: carbonara applicability is
+    // probed from the real DA1 bytes instead of being hard-coded `true`.
+    let hw_code = da.preloader.chip.as_ref().map(|c| c.hw_code).unwrap_or(0);
+    let chip_name = da.preloader.chip.as_ref().map(|c| c.name.to_string());
+    let da1: &[u8] = da.da_file_data.as_deref().unwrap_or(&da.da2_data);
+    let caps = crate::exploit::chain::DeviceCapabilities::from_da_session(
+        hw_code,
+        chip_name,
+        da1,
+        &da.da2_data,
+        da.preloader.is_preloader_mode,
+    );
     let steps = crate::exploit::chain::plan(goal, &caps);
     crate::exploit::chain::log_plan(&steps, goal, &caps);
     Ok(())
