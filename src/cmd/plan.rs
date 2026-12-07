@@ -60,6 +60,12 @@ pub fn cmd_plan(args: &[String], da_path: Option<&str>, cli_mode: &str) -> Resul
         Mode::parse(mode_str).ok_or_else(|| crate::i18n::tr("plan_bad_mode", &[mode_str]))?;
 
     let planner = Planner::new(ExploitRegistry::builtin(), mode);
+    // Surface the search budget so the decision is auditable (depth / candidates / risk band).
+    let budget = planner.config();
+    println!(
+        "[plan] 搜索预算: max_depth={} max_solutions={} risk_tie_band={}",
+        budget.max_depth, budget.max_solutions, budget.risk_tie_band
+    );
     let orch = Orchestrator::new(planner);
     let da_source = if da.is_some() { "file" } else { "none" };
 
