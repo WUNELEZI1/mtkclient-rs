@@ -330,3 +330,28 @@ clippy `-D warnings` 干净、fmt 干净、Windows x64 交叉编译通过。
 
 ### 门禁
 - 695 单测 + 5 集成全绿（较 R5 +17）；clippy `-D warnings`、fmt、rustdoc 链接、Windows x64 交叉编译、`check_line_limits` 全部通过。
+
+## Phase R7（2026-12-07）：exploit 广度深度 + planner 严格重构 + CLI 专业化/小白友好
+
+用户指示三方向：①工具专业化但默认参数/常用命令对小白简单且能智能配置；②优化并扩展 exploit 广度、重点加深；③严格重构 planner 系统。均基于核对后的真实事实，不臆造漏洞。
+
+### 核对驱动的事实（查证后才动手）
+- 上游 mtkclient 真实 exploit 共 7 个（amonet/carbonara/hashimoto/heapbait/kamakiri/kamakiri2/kamakiripl）+ 2 个 CVE，本仓 registry 全覆盖。carbonara 5 条 patch pattern 与上游 master `carbonara.py` 逐字节一致（probe 权威）。
+- 查证 CVE-2025-20658（heapb8/Chimera，DA permission bypass，Patch ALPS09474894，18 颗芯片）与 CVE-2022-20069（Preloader OOB，Patch ALPS06160425）权威信息。
+- 发现 3 个真实 bug：dispatch/state.rs 提示 `--exploit cve-20069` 但 CLI 白名单只收 3 值；`Mode::Preloader` 错误排除 DA-stage exploit；BFS 去重只看 cost 不看 risk（可能剪掉更安全路径）。
+- chain 命令写死 `carbonara_applicable=true`/`security_enabled=false`，等于伪造探测结果。
+
+### 三个 Phase（一步一 Commit）
+| Phase | Commit | 内容 |
+|---|---|---|
+| exploit 广度深度 | `77fada7` | 新增 `registry/cve.rs`（3 条 CVE + 权威芯片清单）、`registry/diagnose.rs`（4 个重点 exploit 的结构化证据诊断）、`cmd/exploit.rs`（list/probe/cve 离线命令） |
+| planner 严格重构 | `af0b42f` | 修 `Mode::Preloader` DA-stage bug；BFS 去重纳入 risk（dominance）；`ExclusionLog` 去重保序替代无界 Vec；`PlannerConfig` 配置化 max_depth/max_solutions/risk_tie_band 并在 `plan` 输出暴露；chain 命令改从真实 DA1 字节探测 carbonara |
+| CLI 专业化/小白 | `0743b91` | `--mode` 默认 brom→auto（智能探测已实现）；`--exploit` 接受全 registry+CVE 别名（修 cve-20069 无法指定）；`--mode` 白名单校验+归一化；新增 `guide` 傻瓜向导（7 主题）；移除 plan/sim 的 `std::env::args()` hack |
+
+### 门禁
+- 720 单测 + 5 集成全绿（较 R6 +25）；clippy `-D warnings`、fmt、rustdoc 链接、Windows x64 交叉编译、`check_line_limits` 全部通过。
+- 端到端实测：exploit list/probe/cve、guide 全主题、`--exploit cve-20069`、非法 mode 拒绝、plan 搜索预算输出均符合预期。
+
+### 诚实边界
+- 新增 CVE/诊断只读，不执行漏洞、不伪造可用结论；缺 DA 时探测保持 unknown。
+- 本仓仍未把 fs_toolkit-rs 接为构建依赖（文件系统底层委托契约见 R6）；真机端到端 exploit 成功率仍需实测。
