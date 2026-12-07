@@ -355,3 +355,26 @@ clippy `-D warnings` 干净、fmt 干净、Windows x64 交叉编译通过。
 ### 诚实边界
 - 新增 CVE/诊断只读，不执行漏洞、不伪造可用结论；缺 DA 时探测保持 unknown。
 - 本仓仍未把 fs_toolkit-rs 接为构建依赖（文件系统底层委托契约见 R6）；真机端到端 exploit 成功率仍需实测。
+
+## Phase R8（2026-12-07）：统一多规划器框架 + 三维权重稳定性优先决策
+
+用户指示："提炼每个 exploit 的触发权重/过程权重/结果权重；根据综合设备信息 + 每步耗时，每步智能选哪个 exploit 的哪一部分延续、选最优、稳定性优先；这一部分是 ExploitPlanner；再分化出其他 planner（文件系统读写擦、OS 智能适应、任何可智能多元化的东西）"。
+
+### 设计（抽象出统一框架，再挂具体实现）
+| 模块 | 职责 | 决策 |
+|---|---|---|
+| `planning/weights.rs` | 三维权重 `TriWeights{trigger,process,result}` + 稳定性评分（触发50%/过程35%/结果15% + 时间压力惩罚） | 结果增益只作次要素，稳定性主导；纯整数确定性 |
+| `planning/frame.rs` | `Frame`（综合设备状态 + 已获能力 + 缺口 + 累计耗时 + 已推进阶段）+ 共享 `choose` | 硬排除不可行候选后按稳定性排序，tie 用 process→est_ms→key 全确定性 |
+| `planning/mod.rs` | `StrategyPlanner` trait + `drive` 逐步推进 + `render` | 每步基于当前 frame 重新派生候选，真正体现"逐步延续" |
+| `planning/exploit.rs` | `ExploitPlanner`：每个 exploit 拆 probe→trigger→apply 三阶段 | 触发权重←probe/芯片/模式门；过程←risk/阶段；结果←produces∩gap；只有 apply 授予能力 |
+| `planning/fs.rs` | `FsPlanner`：读/写/擦编排 | 只读低风险优先；擦除自动永不可行；契约 stub 下全部 `[排除]`，不伪造 |
+| `planning/os.rs` | `OsAdaptPlanner`：主机 OS（libusb/udev/COM）+ 目标 OS（Android/Linux）适配 | 只读决策，identify 优先；未知目标路径标不可行 |
+| `cmd/strategy.rs` | `strategy <exploit|fs|os|all> [op]` 离线展示候选权重表 + 逐步最优决策 | 别名 strategies/autoplan；5 处接线齐全 |
+
+### 门禁与实测
+- 746 单测 + 5 集成全绿（较 R7 +26）；clippy `-D warnings`、fmt、rustdoc 链接、Windows x64 交叉编译、行数限制全部通过。
+- 端到端实测：exploit 三步推进 probe→trigger→apply（1350ms）、fs 契约下诚实无可行步骤、os 稳定性优先选 identify，均符合预期。
+
+### 诚实边界
+- 框架只做决策，不执行漏洞/不碰设备/不伪造能力；DA 相关 probe 在此 planner 无 DA 字节时降级 Unknown（需证据）。
+- FsPlanner 依赖 fs_toolkit-rs 后端接线（当前 ContractOnly），擦除必须显式请求 + 安全确认，自动规划永不选择。
