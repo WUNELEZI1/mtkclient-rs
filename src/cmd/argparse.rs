@@ -84,12 +84,6 @@ pub fn parse_from(argv: Vec<String>) -> Result<Cli, ParseError> {
                 cli.$field = Some(v.to_string());
             }};
         }
-        macro_rules! str_plain {
-            ($field:ident, $flag:literal) => {{
-                let v = take_value(args, &mut i, inline, $flag)?;
-                cli.$field = v.to_string();
-            }};
-        }
         macro_rules! bool_flag {
             ($field:ident, $flag:literal) => {{
                 debug_assert_eq!(name, $flag);
@@ -139,13 +133,24 @@ pub fn parse_from(argv: Vec<String>) -> Result<Cli, ParseError> {
                 };
             }
             "--no_elevate" => bool_flag!(no_elevate, "--no_elevate"),
-            "--mode" => str_plain!(mode, "--mode"),
+            "--mode" => {
+                let v = take_value(args, &mut i, inline, "--mode")?;
+                if !matches!(
+                    v.to_ascii_lowercase().as_str(),
+                    "brom" | "preloader" | "auto"
+                ) {
+                    return Err(ParseError(format!(
+                        "--mode 的参数 '{v}' 非法（brom/preloader/auto）"
+                    )));
+                }
+                cli.mode = v.to_ascii_lowercase();
+            }
             "--exploit" => {
                 let v = take_value(args, &mut i, inline, "--exploit")?;
-                // Preserve clap's value_parser whitelist (three values).
+                // Accept every registry technique + CVE alias; see `exploit list`.
                 if ExploitKind::from_cli(v).is_none() {
                     return Err(ParseError(format!(
-                        "--exploit 的参数 '{v}' 非法（kamakiri2/carbonara/heapb8）"
+                        "--exploit 的参数 '{v}' 非法；用 `exploit list` 查看全部技术，常见值: kamakiri2/carbonara/heapb8/cve-20069"
                     )));
                 }
                 cli.exploit = Some(v.to_string());
@@ -198,7 +203,7 @@ mod tests {
         assert!(!cli.usb_log);
         assert!(cli.patch_da);
         assert!(!cli.no_elevate);
-        assert_eq!(cli.mode, "brom");
+        assert_eq!(cli.mode, "auto", "小白友好的默认应为自动探测");
         assert_eq!(cli.da_x_speed, 3);
         assert!(!cli.sim_chaos);
         assert_eq!(cli.max_retries, 3);
@@ -299,6 +304,34 @@ mod tests {
     fn port_is_alias_for_sim() {
         let cli = parse_from(argv(&["--port", "mock://v6"])).unwrap();
         assert_eq!(cli.sim.as_deref(), Some("mock://v6"));
+    }
+
+    #[test]
+    fn mode_is_validated_and_normalized() {
+        assert_eq!(parse_from(argv(&["--mode", "AUTO"])).unwrap().mode, "auto");
+        assert_eq!(
+            parse_from(argv(&["--mode", "Preloader"])).unwrap().mode,
+            "preloader"
+        );
+        assert!(parse_from(argv(&["--mode", "typo"])).is_err());
+    }
+
+    #[test]
+    fn exploit_accepts_full_registry() {
+        for name in [
+            "cve-20069",
+            "CVE-2022-20069",
+            "cve-2023-20696",
+            "heapb8",
+            "amonet",
+            "hashimoto",
+        ] {
+            assert!(
+                parse_from(argv(&["--exploit", name])).is_ok(),
+                "应接受 --exploit {name}"
+            );
+        }
+        assert!(parse_from(argv(&["--exploit", "nonsense"])).is_err());
     }
 
     // ---- the critical allow_hyphen_values behavior ----------------------
