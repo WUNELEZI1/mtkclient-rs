@@ -53,6 +53,53 @@ impl CompressionKind {
     }
 }
 
+/// Filesystem kind detected from image magic. Mirrors the `FsKind` of the
+/// reference `fs_toolkit-rs` so the two sides share a vocabulary without any
+/// crate dependency.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FsKind {
+    Ext4,
+    F2fs,
+    Erofs,
+    /// Android sparse container; expand before parsing the inner filesystem.
+    Sparse,
+    Unknown,
+}
+
+impl FsKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Ext4 => "ext4",
+            Self::F2fs => "f2fs",
+            Self::Erofs => "erofs",
+            Self::Sparse => "sparse",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+/// Directory entry returned by the filesystem backend.
+///
+/// `name_raw` is the untouched `d_name` bytes — the CTS ciphertext input for
+/// fscrypt; `name` is a lossy display value only and must never be used to
+/// locate an encrypted file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FsEntry {
+    pub name: String,
+    pub name_raw: Vec<u8>,
+    pub path: String,
+    pub inode: u64,
+    pub is_dir: bool,
+    pub size: u64,
+    pub mode: u16,
+}
+
+/// One file data unit: `(logical block number, bytes, is_zero)`.
+///
+/// `is_zero = true` marks a hole or an unwritten extent; the decryptor must
+/// skip such units. Mirrors `DataUnit` of the reference `fs_toolkit-rs`.
+pub type DataUnit = (u64, Vec<u8>, bool);
+
 /// Capability tokens — the single source of truth for contract coverage tests.
 /// Every token must have a matching method on [`crate::fskit::capability::FsToolkit`]
 /// and a stub arm in [`crate::fskit::stub::UnimplementedToolkit`].
@@ -88,6 +135,33 @@ pub const FSCRYPT_CAPABILITIES: &[&str] = &[
     "file_nonce",
     "decrypt_filename",
     "decrypt_contents",
+];
+
+/// Filesystem-backend capability tokens — the surface mtkclient-rs expects
+/// from the external `fs_toolkit-rs` (declared in [`crate::fskit::fs_backend`]).
+///
+/// This is the "filesystem low level" boundary: detection, directory listing,
+/// stat, xattr, by-inode reads, write-side commit, format and vendor_boot /
+/// signature helpers. The crypto stays in mtkclient-rs; the raw disk bytes come
+/// from a backend that implements this trait. Kept separate from CAPABILITIES
+/// (bulk image/container parsing) because the two concern different layers.
+pub const FS_BACKEND_CAPABILITIES: &[&str] = &[
+    "detect_fs_kind",
+    "list_dir",
+    "walk_tree",
+    "stat_entry",
+    "read_file",
+    "read_xattr",
+    "raw_name_by_inode",
+    "xattr_by_inode",
+    "read_by_inode",
+    "fscrypt_context_by_inode",
+    "fs_uuid",
+    "read_inode_data_units",
+    "build_fs_image",
+    "format_fs_image",
+    "parse_vendor_boot",
+    "verify_signature",
 ];
 
 #[cfg(test)]
@@ -128,9 +202,18 @@ mod tests {
                 "duplicate or colliding capability: {cap}"
             );
         }
+        for cap in FS_BACKEND_CAPABILITIES {
+            assert!(
+                seen.insert(*cap),
+                "duplicate or colliding capability: {cap}"
+            );
+        }
         assert_eq!(
             seen.len(),
-            CAPABILITIES.len() + KEY_PROVIDER_CAPABILITIES.len() + FSCRYPT_CAPABILITIES.len()
+            CAPABILITIES.len()
+                + KEY_PROVIDER_CAPABILITIES.len()
+                + FSCRYPT_CAPABILITIES.len()
+                + FS_BACKEND_CAPABILITIES.len()
         );
     }
 }
