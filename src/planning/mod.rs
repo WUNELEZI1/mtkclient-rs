@@ -25,6 +25,9 @@ use crate::core::capability::CapabilitySet;
 pub mod exploit;
 pub mod frame;
 pub mod fs;
+/// R9 deterministic-pessimistic planner (risk-sensitive SSP over capability DAG).
+/// See [`m0`] module docs for the axiom layer and the algorithm.
+pub mod m0;
 pub mod os;
 pub mod weights;
 
