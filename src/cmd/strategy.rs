@@ -11,6 +11,7 @@ use crate::core::capability::{Capability, CapabilitySet};
 use crate::core::device::{DeviceState, ProtocolVersion};
 use crate::core::plan::Mode;
 use crate::planning::fs::BackendMode;
+use crate::planning::m0;
 use crate::planning::os::{HostOs, OsAdaptPlanner};
 use crate::planning::{
     Candidate, ExploitPlanner, Frame, FsPlanner, StrategyPlanner, drive, render,
@@ -81,6 +82,24 @@ pub fn cmd_strategy(args: &[String]) -> Result<(), String> {
             println!("[strategy] 主机 OS={}", op.host().label());
             run(&op, &state, CapabilitySet::EMPTY, "OsAdaptPlanner");
         }
+        "m0" => {
+            println!(
+                "[strategy] R9 M0 确定性悲观规划器（SSP+指数效用，无信念，写类不进自动规划）\n"
+            );
+            // `--verify` runs the G1–G5 / AS1–AS6 acceptance audit instead of a plan.
+            if flag(args, "--verify") {
+                let checks = m0::audit(required, mode, &state);
+                print!("{}", m0::render_audit(&checks));
+                if checks.iter().all(|c| c.ok) {
+                    println!("M0 验收结论: 全部通过");
+                } else {
+                    println!("M0 验收结论: 存在失败项");
+                }
+            } else {
+                let result = m0::plan(&state, required, mode);
+                print!("{}", m0::render(&result));
+            }
+        }
         _ => return Err(usage()),
     }
     Ok(())
@@ -110,7 +129,7 @@ fn run<P: StrategyPlanner>(planner: &P, state: &DeviceState, goal: CapabilitySet
 
 fn goal_for_domain(domain: &str) -> CapabilitySet {
     match domain {
-        "exploit" => CapabilitySet::from(Capability::DaAuthBypass),
+        "exploit" | "m0" => CapabilitySet::from(Capability::DaAuthBypass),
         "fs" => CapabilitySet::from(Capability::StorageRead),
         // OS adaptation grants nothing: an empty goal means "show decisions".
         _ => CapabilitySet::EMPTY,
@@ -139,8 +158,7 @@ fn build_state(args: &[String]) -> DeviceState {
 }
 
 fn usage() -> String {
-    "用法: strategy <exploit|fs|os|all> [op] [--chip 0x6768] [--safety 0x6] [--attached]"
-        .to_string()
+    "用法: strategy <exploit|fs|os|all|m0> [op] [--chip 0x6768] [--safety 0x6] [--attached] [--verify]\n  m0 --verify: 跑 G1–G5/AS1–AS6 验收审计（只读）".to_string()
 }
 
 fn flag(args: &[String], key: &str) -> bool {

@@ -378,3 +378,30 @@ clippy `-D warnings` 干净、fmt 干净、Windows x64 交叉编译通过。
 ### 诚实边界
 - 框架只做决策，不执行漏洞/不碰设备/不伪造能力；DA 相关 probe 在此 planner 无 DA 字节时降级 Unknown（需证据）。
 - FsPlanner 依赖 fs_toolkit-rs 后端接线（当前 ContractOnly），擦除必须显式请求 + 安全确认，自动规划永不选择。
+
+## Phase R9-M0（2026-12-09）：确定性悲观规划器（风险敏感 SSP，M0 基线落地）
+
+经过多轮模型推演（五公理两推论、外部理论背书、三份规格文档），把 R8 的"拍脑袋三维权重"替换为数学闭环的风险敏感 SSP。M0 是确定性悲观基线：无信念、P_s 取声明先验静态下界、写类不进自动规划。多轮纸面审查抓出并修复的关键前提：β<1 非自动成立（升级为 feasible 硬门槛）、成功自环强过滤、P_s≥P_MIN 工程 proper、proper policy 可达集充要条件、四量同域（P_s^center/lower、c_fail^center/upper 全在 H≥H_bad 截断分布上）、能力格偏序闭包。
+
+### 落地
+| 文件 | 职责 |
+|---|---|
+| `exploit/registry/entries.rs` | `ExploitMeta.base_rate` 声明先验字段（三条红线 rustdoc + M1+ 接口注）；9 项填值：3 个 Adapted 保守值（0.60/0.55/0.30），6 个非 Adapted 为 0.0 |
+| `exploit/registry/mod.rs` | `validate_priors()` 构造期结构校验（AS5-pre）：Adapted 必声明 base_rate∈[BASE_MIN,1]，非 Adapted 必为 0.0 |
+| `planning/m0/state.rs` | 14 位能力位集 + **偏序闭包**（SafetyBypassed⇒DaAuthBypass 等）；strict-growth / goal / gap 全用闭包语义 |
+| `planning/m0/belief.rs` | 正则化不完全 Beta（Lentz 连分数）+ 二分分位 → `P_s^lower_static=Q_0.05[Beta(κr,κ(1−r))]`；scipy 基准校验 |
+| `planning/m0/primitive.rs` | 原语 + `feasible(s)` 五门槛（A1/C1 + 白名单 + produces⊄s + P_MIN + β<1−ε）；β=∞ 自动剔除不可逆 |
+| `planning/m0/solver.rs` | 逆拓扑 SSP 求解（闭式 α/(1−β)，分母 eps 保护）+ 双 BFS proper policy + R∩C 诱导子图剪边 |
+| `planning/m0/verify.rs` | G1–G5 / AS1–AS6 可执行验收审计 |
+| `cmd/strategy.rs` | `strategy m0 [op]` 规划 + `--verify` 验收审计，只读 |
+
+### 门禁与实测
+- 768 单测 + 5 集成全绿（较 R8 +22）；clippy `-D warnings`、fmt、rustdoc 链接、Windows x64 交叉编译、行数限制全部通过；6 个新文件 1363 行，均 <500。
+- 端到端实测：`strategy m0 --chip 0x6768` 一步规划 kamakiri2 达成 DaAuthBypass（β=0.0061）；`--verify` 8 项验收全 PASS。
+- 实测抓出并修复真 bug：偏序格用裸位交集导致 SafetyBypassed 原语被 β 门槛误剔——改为偏序闭包展开，状态仍单调、DAG 仍成立。
+
+### 诚实边界
+- M0 只决策不执行、不碰设备、不伪造能力；写/擦类不在可行域（走手动通道 + 授权门）。
+- `base_rate` 是声明先验非真实概率（rustdoc 红线），M1 起仅作 g(H) 初始/重置耦合，不参与每步均值耦合。
+- M1（Beta 信念 + 遗忘 + TPR/FPR）、M2（风险效用）、M3（VOI/LLM 解释）未实现；方向二契约层三协议（抽检/重认证/授权时序）待安全评审签字，阈值（R_min/δ/CL/base_min）属评审域。
+- 未接 fs_toolkit-rs 为构建依赖；真机端到端成功率仍需实测。
