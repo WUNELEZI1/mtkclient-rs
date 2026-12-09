@@ -8,7 +8,7 @@
 //! W(goal) = 0 ; W(dead) = +∞ (excluded)
 //! ```
 //!
-//! Rust-vs-math note: §"条件解析解 + 边界迭代". We use the closed form only for
+//! Rust-vs-math note: §"conditional closed form + boundary iteration". We use the closed form only for
 //! β<1−ε (guaranteed by `feasible`); the denominator is checked `> EPS` before
 //! division. The topological order is over `State::count()` (popcount), successor
 //! always has strictly more bits, so one reverse-layer sweep suffices.

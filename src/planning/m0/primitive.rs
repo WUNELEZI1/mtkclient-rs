@@ -3,11 +3,11 @@
 //! Implements the frozen `feasible(s)` formula:
 //!
 //! ```text
-//! feasible(s,p) = A1/C1 硬约束
-//!               ∧ R_rollback 达标
-//!               ∧ produces ⊄ s        (成功自环强过滤)
+//! feasible(s,p) = A1/C1 hard constraints
+//!               ∧ R_rollback satisfied
+//!               ∧ produces ⊄ s        (strong self-loop filter on success)
 //!               ∧ β_p(P_s^lower, c_fail^upper) < 1−ε
-//!               ∧ P_s^lower ≥ P_MIN    (工程 proper)
+//!               ∧ P_s^lower ≥ P_MIN    (engineering properness)
 //! ```
 //!
 //! Rust-vs-math note: `β = ∞` is represented by `f64::INFINITY`, and the `< 1−ε`
@@ -25,16 +25,16 @@ use crate::exploit::registry::{Confidence, ExploitMeta, ExploitRisk, ExploitStat
 pub const EPS: f64 = 1e-9;
 
 /// Engineering lower bound on P_s for "engineering proper policy".
-/// P_MIN=1e-3 is a conservative starting value (工程评审域), NOT a hardcoded exploit score.
+/// P_MIN=1e-3 is a conservative starting value (engineering review domain), NOT a hardcoded exploit score.
 pub const P_MIN: f64 = 1e-3;
 
-/// Risk-aversion coefficient θ for the entropic utility (参数层，回放标定).
+/// Risk-aversion coefficient θ for the entropic utility (parameter layer, replay calibration).
 pub const THETA: f64 = 1.0;
 
-/// Reward scale `g_p = relevance × G_SCALE` (参数层). Spec's `S_result`.
+/// Reward scale `g_p = relevance × G_SCALE` (parameter layer). Spec's `S_result`.
 pub const G_SCALE: f64 = 10.0;
 
-/// Finite failure cost for a reversible operation (读类/原子写类).
+/// Finite failure cost for a reversible operation (read-only / atomic-write classes).
 /// An irreversible op would set this to `f64::INFINITY` and be auto-rejected by β gate.
 pub const C_FAIL_REVERSIBLE: f64 = 5.0;
 
@@ -68,7 +68,7 @@ impl Primitive {
             p_s_lower: p_s_lower_static(meta.base_rate),
             // All current entries are capability-acquisition exploits with reversible
             // failure (retry from s). Erase/boot-write primitives would be marked here
-            // with INFINITY and never enter automatic planning (A1 白名单).
+            // with INFINITY and never enter automatic planning (A1 allowlist).
             c_fail: C_FAIL_REVERSIBLE,
         }
     }
@@ -158,15 +158,15 @@ pub fn check_feasible(
     if !p.base_rate.is_finite() || p.base_rate <= 0.0 || p.base_rate > 1.0 {
         return Err(Reject::BaseRateInvalid);
     }
-    // 成功自环强过滤: produces ⊄ s.
+    // Strong self-loop filter: produces ⊄ s.
     if !s.grows_by(p.produces) {
         return Err(Reject::SelfLoop);
     }
-    // 工程 proper: P_s^lower ≥ P_MIN.
+    // Engineering properness: P_s^lower ≥ P_MIN.
     if !p.passes_p_min() {
         return Err(Reject::BelowPMin);
     }
-    // β<1−ε 硬门槛（含 c_fail=∞ 自动剔除不可逆）.
+    // β<1−ε hard threshold (c_fail=∞ automatically excludes irreversible operations).
     let gap = s.gap(goal);
     let rel = super::state::relevance(gap, p.produces);
     if !p.c_fail.is_finite() {
