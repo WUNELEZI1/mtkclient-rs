@@ -19,3 +19,7 @@ archive/
 rubbish/
 scatter.txt
 curl_aarch64
+
+# Lean 4 形式化子工程：源码入库，构建产物与工具链不入库
+formal/.lake/
+formal/lake-manifest.json

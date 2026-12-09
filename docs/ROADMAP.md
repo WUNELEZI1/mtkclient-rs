@@ -394,6 +394,7 @@ clippy `-D warnings` 干净、fmt 干净、Windows x64 交叉编译通过。
 | `planning/m0/solver.rs` | 逆拓扑 SSP 求解（闭式 α/(1−β)，分母 eps 保护）+ 双 BFS proper policy + R∩C 诱导子图剪边 |
 | `planning/m0/verify.rs` | G1–G5 / AS1–AS6 可执行验收审计 |
 | `cmd/strategy.rs` | `strategy m0 [op]` 规划 + `--verify` 验收审计，只读 |
+| `formal/`（本仓库顶层） | **Lean 4 机器验证**：R9-M0 冻结公理模型的 27 条定理（L1 能力格 / L2 图 DP / L3 代数闭式）；纯 Std 不接 mathlib，与 `src/planning/m0/` 是"声明模型 ↔ 判定实现"关系，详见 `formal/README.md` |
 
 ### 门禁与实测
 - 768 单测 + 5 集成全绿（较 R8 +22）；clippy `-D warnings`、fmt、rustdoc 链接、Windows x64 交叉编译、行数限制全部通过；6 个新文件 1363 行，均 <500。
@@ -401,6 +402,7 @@ clippy `-D warnings` 干净、fmt 干净、Windows x64 交叉编译通过。
 - 实测抓出并修复真 bug：偏序格用裸位交集导致 SafetyBypassed 原语被 β 门槛误剔——改为偏序闭包展开，状态仍单调、DAG 仍成立。
 
 ### 诚实边界
+- `formal/` 只形式化**模型**，不证明 f64 实现无 bug（后者由 768 单测 + 5 集成兜底）；L4 数值实现（Beta 分位数）与 L5 真机成功率不进 Lean，base_rate 进 Lean 也只是假设。形式验证验模型不验物理。
 - M0 只决策不执行、不碰设备、不伪造能力；写/擦类不在可行域（走手动通道 + 授权门）。
 - `base_rate` 是声明先验非真实概率（rustdoc 红线），M1 起仅作 g(H) 初始/重置耦合，不参与每步均值耦合。
 - M1（Beta 信念 + 遗忘 + TPR/FPR）、M2（风险效用）、M3（VOI/LLM 解释）未实现；方向二契约层三协议（抽检/重认证/授权时序）待安全评审签字，阈值（R_min/δ/CL/base_min）属评审域。

@@ -1,0 +1,6 @@
+name = "m0formal"
+version = "0.1.0"
+defaultTargets = ["M0Formal"]
+
+[[lean_lib]]
+name = "M0Formal"
