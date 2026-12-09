@@ -131,7 +131,7 @@ pub fn beta_quantile(a: f64, b: f64, p: f64) -> f64 {
 }
 
 /// Pseudo-count strength κ for the Beta prior. Weak prior so evidence dominates in M1+.
-/// Parameter-layer value (回放标定域), not a hardcoded exploit score.
+/// Parameter-layer value (replay-calibration domain), not a hardcoded exploit score.
 pub const KAPPA: f64 = 2.0;
 
 /// Conservative 5% credible lower bound from a declared base_rate.

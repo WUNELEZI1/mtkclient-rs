@@ -1,4 +1,4 @@
-//! M0 state layer: capability bitset as the sole state key (axiom A2, route ①/A-纯).
+//! M0 state layer: capability bitset as the sole state key (axiom A2, route ①/A-pure).
 //!
 //! Rust-vs-math note: the spec's capability lattice is a **partial order** (`implies`),
 //! so `goal ⊆ C` is a partial-order judgment, not a raw-bit one. E.g. `SafetyBypassed
@@ -47,7 +47,7 @@ impl State {
 
     /// `produces ⊄ s`: whether `produces` grows this state (adds ≥1 new closed bit).
     ///
-    /// This is the "成功自环强过滤" predicate — a candidate whose closed `produces ⊆ s`
+    /// This is the "strong self-loop filter on success" predicate — a candidate whose closed `produces ⊆ s`
     /// yields `s' = s` and is rejected in `feasible`, never entering the solver.
     pub fn grows_by(self, produces: CapabilitySet) -> bool {
         closure(produces) & !self.0 != 0
@@ -68,7 +68,7 @@ impl State {
         self.0.count_ones()
     }
 
-    /// `goal \ s` as a closed bitset (the "缺口" q for attention relevance).
+    /// `goal \ s` as a closed bitset (the "gap" q for attention relevance).
     pub fn gap(self, goal: CapabilitySet) -> u32 {
         closure(goal) & !self.0
     }
@@ -80,7 +80,7 @@ impl State {
 /// vectors are raw bitsets, so the dot product is exactly `popcount(gap & produces)`;
 /// with M0's single-query deterministic setting the softmax collapses to normalized
 /// intersection size (no learned semantics, no temperature). This is the spec's
-/// "attention 是确定性结构化匹配"落地。
+/// "attention as deterministic structured matching" made concrete.
 pub fn relevance(gap: u32, produces: CapabilitySet) -> f64 {
     if gap == 0 {
         return 0.0;
@@ -106,7 +106,7 @@ mod tests {
     fn grows_by_detects_strict_increase() {
         let s = State::from_set(set(&[BromRead]));
         assert!(s.grows_by(set(&[StorageRead])));
-        assert!(!s.grows_by(set(&[BromRead]))); // produces ⊆ s → 自环
+        assert!(!s.grows_by(set(&[BromRead]))); // produces ⊆ s → self-loop
         assert!(!s.grows_by(CapabilitySet::EMPTY));
     }
 
@@ -115,7 +115,7 @@ mod tests {
         let goal = set(&[StorageRead, GptParsed]);
         assert!(State::from_set(set(&[StorageRead, GptParsed, BromRead])).meets_goal(goal));
         assert!(!State::from_set(set(&[StorageRead])).meets_goal(goal));
-        assert!(State::EMPTY.meets_goal(CapabilitySet::EMPTY)); // goal=∅ 退化
+        assert!(State::EMPTY.meets_goal(CapabilitySet::EMPTY)); // goal=∅ degenerate case
     }
 
     #[test]

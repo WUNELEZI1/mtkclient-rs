@@ -1,4 +1,4 @@
-//! R9 M0 planner — deterministic pessimistic baseline (公理层 A1–A5, C1–C2).
+//! R9 M0 planner — deterministic pessimistic baseline (axiom layer A1–A5, C1–C2).
 //!
 //! This is the first executable implementation of the frozen R9 model. It is a
 //! **decision-only** planner: it never touches a device, never executes an exploit,
