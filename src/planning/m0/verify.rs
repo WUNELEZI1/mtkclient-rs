@@ -74,7 +74,7 @@ pub fn g2_no_irreversible(primitives: &[Primitive]) -> Check {
 /// pairs. A primitive whose `produces` has no intersection with the goal gap gets
 /// `relevance=0 ⇒ β=(1−P_s)·e^{θ·c_fail}≫1` and is CORRECTLY rejected by `feasible`
 /// (it cannot contribute to the goal). Asserting β<1 on such a pair would be wrong —
-/// the spec says "每个可行原语", i.e. only those that passed the gate.
+/// the spec says "each feasible primitive", i.e. only those that passed the gate.
 pub fn g3_beta_gate(
     primitives: &[Primitive],
     goal: CapabilitySet,
