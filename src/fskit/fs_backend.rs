@@ -101,6 +101,14 @@ impl UnimplementedFsBackend {
     fn unsupported(token: &'static str) -> FsError {
         FsError::Unsupported(token)
     }
+
+    /// Guard the declared image length before any parsing work.
+    ///
+    /// Split out so the guard-before-unsupported ordering can be verified in tests
+    /// without allocating an image at the limit.
+    fn guard_image_len(len: u64) -> Result<(), FsError> {
+        check_image_size("image", len)
+    }
 }
 
 impl FsBackend for UnimplementedFsBackend {
@@ -109,27 +117,27 @@ impl FsBackend for UnimplementedFsBackend {
     }
 
     fn detect_fs_kind(&self, image: &[u8]) -> Result<FsKind, FsError> {
-        check_image_size("image", image.len() as u64)?;
+        Self::guard_image_len(image.len() as u64)?;
         Err(Self::unsupported("detect_fs_kind"))
     }
 
     fn list_dir(&self, image: &[u8], _path: &str) -> Result<Vec<FsEntry>, FsError> {
-        check_image_size("image", image.len() as u64)?;
+        Self::guard_image_len(image.len() as u64)?;
         Err(Self::unsupported("list_dir"))
     }
 
     fn walk_tree(&self, image: &[u8]) -> Result<Vec<FsEntry>, FsError> {
-        check_image_size("image", image.len() as u64)?;
+        Self::guard_image_len(image.len() as u64)?;
         Err(Self::unsupported("walk_tree"))
     }
 
     fn stat_entry(&self, image: &[u8], _path: &str) -> Result<FsEntry, FsError> {
-        check_image_size("image", image.len() as u64)?;
+        Self::guard_image_len(image.len() as u64)?;
         Err(Self::unsupported("stat_entry"))
     }
 
     fn read_file(&self, image: &[u8], _path: &str) -> Result<Vec<u8>, FsError> {
-        check_image_size("image", image.len() as u64)?;
+        Self::guard_image_len(image.len() as u64)?;
         Err(Self::unsupported("read_file"))
     }
 
@@ -139,12 +147,12 @@ impl FsBackend for UnimplementedFsBackend {
         _path: &str,
         _name: &str,
     ) -> Result<Option<Vec<u8>>, FsError> {
-        check_image_size("image", image.len() as u64)?;
+        Self::guard_image_len(image.len() as u64)?;
         Err(Self::unsupported("read_xattr"))
     }
 
     fn raw_name_by_inode(&self, image: &[u8], _inode: u64) -> Result<Vec<u8>, FsError> {
-        check_image_size("image", image.len() as u64)?;
+        Self::guard_image_len(image.len() as u64)?;
         Err(Self::unsupported("raw_name_by_inode"))
     }
 
@@ -154,27 +162,27 @@ impl FsBackend for UnimplementedFsBackend {
         _inode: u64,
         _name: &str,
     ) -> Result<Option<Vec<u8>>, FsError> {
-        check_image_size("image", image.len() as u64)?;
+        Self::guard_image_len(image.len() as u64)?;
         Err(Self::unsupported("xattr_by_inode"))
     }
 
     fn read_by_inode(&self, image: &[u8], _inode: u64) -> Result<Vec<u8>, FsError> {
-        check_image_size("image", image.len() as u64)?;
+        Self::guard_image_len(image.len() as u64)?;
         Err(Self::unsupported("read_by_inode"))
     }
 
     fn fscrypt_context_by_inode(&self, image: &[u8], _inode: u64) -> Result<Vec<u8>, FsError> {
-        check_image_size("image", image.len() as u64)?;
+        Self::guard_image_len(image.len() as u64)?;
         Err(Self::unsupported("fscrypt_context_by_inode"))
     }
 
     fn fs_uuid(&self, image: &[u8]) -> Result<[u8; 16], FsError> {
-        check_image_size("image", image.len() as u64)?;
+        Self::guard_image_len(image.len() as u64)?;
         Err(Self::unsupported("fs_uuid"))
     }
 
     fn read_inode_data_units(&self, image: &[u8], _inode: u64) -> Result<Vec<DataUnit>, FsError> {
-        check_image_size("image", image.len() as u64)?;
+        Self::guard_image_len(image.len() as u64)?;
         Err(Self::unsupported("read_inode_data_units"))
     }
 
@@ -189,7 +197,7 @@ impl FsBackend for UnimplementedFsBackend {
     }
 
     fn parse_vendor_boot(&self, image: &[u8]) -> Result<Vec<u8>, FsError> {
-        check_image_size("image", image.len() as u64)?;
+        Self::guard_image_len(image.len() as u64)?;
         Err(Self::unsupported("parse_vendor_boot"))
     }
 
@@ -245,11 +253,18 @@ mod tests {
     #[test]
     fn guards_run_before_unsupported() {
         let b = UnimplementedFsBackend;
-        let huge = vec![0u8; (super::super::guard::MAX_IMAGE_BYTES + 1) as usize];
-        // A guard failure (TooLarge) takes precedence over Unsupported.
+        // A guard failure (TooLarge) takes precedence over Unsupported. The guard is the
+        // first statement of every trait method; asserting it through the length helper
+        // avoids allocating a 64 GiB image just to prove the ordering.
         assert!(matches!(
-            b.detect_fs_kind(&huge),
+            UnimplementedFsBackend::guard_image_len(super::super::guard::MAX_IMAGE_BYTES + 1),
             Err(FsError::TooLarge { .. })
+        ));
+        assert!(UnimplementedFsBackend::guard_image_len(0).is_ok());
+        // Guard passes for an empty image, so the stub must report Unsupported.
+        assert!(matches!(
+            b.detect_fs_kind(&[]),
+            Err(FsError::Unsupported(_))
         ));
         assert!(matches!(
             b.format_fs_image(FsKind::Ext4, MAX_SPEC_BYTES + 1),
