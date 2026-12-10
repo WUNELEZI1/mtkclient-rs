@@ -1,9 +1,15 @@
-# mtkclient-rs · R9-M0 形式化验证（Lean 4）
+# mtkclient-rs · 形式化验证（Lean 4）
 
-本目录把 `src/planning/m0/` 里**冻结的公理模型**用 Lean 4 机器检查。
+本目录收录两个**相互独立**的 Lean 4 子工程，各自用机器检查一个数学/性质模型：
 
-> **模型 ↔ 解释**：这里证明的是数学模型的定理，不证明 `f64` 实现无 bug。
+| 子工程 | 对应 Rust 模块 | 证明对象 | 定理数 |
+|---|---|---|---|
+| `M0Formal/` | `src/planning/m0/` | R9-M0 规划器的冻结公理模型（风险敏感 SSP） | 27 |
+| `udecrypt/` | `src/crypto/fscrypt*`, `src/partition/explorer/ext4`, `src/ops/fsshell` | userdata 离线解密的密码学模式构造与分层组合 | 43 |
+
+> **模型 ↔ 解释**：这里证明的是数学模型的定理，不证明 Rust 实现无 bug。
 > 实现正确性由 Rust 侧 **768 单测 + 5 集成测试**兜底；形式验证**验模型，不验物理**。
+> 两个子工程都**不接 mathlib**、无 `sorry`、无自定义公理。
 
 ## 为什么在 `formal/`，不在 `src/`
 
@@ -20,16 +26,26 @@
 ```
 mtkclient-rs/
 ├── src/planning/m0/          Rust 实现（判定过程：state/primitive/solver/belief/verify）
+├── src/crypto/fscrypt*       Rust 实现（gate-2：XTS/CTS/HKDF/IV）
+├── src/partition/explorer/   Rust 实现（ext4 extent/dirent 读取）
 └── formal/                   本工程（声明模型：机器检查的规格）
-    ├── README.md             本文件
-    ├── lean-toolchain        4.36.0（elan 触发按需下载）
-    ├── lakefile.toml         无外部依赖（纯 Std，不接 mathlib）
-    ├── M0Formal.lean         入口
-    ├── check_signatures.lean  27 条定理签名核验脚本
-    └── M0Formal/
-        ├── Capability.lean   L1 能力格（9 定理）
-        ├── Graph.lean        L2 图/DP（11 定理）
-        └── SSP.lean          L3 代数求解（7 定理）
+    ├── README.md             本文件（索引）
+    ├── lean-toolchain        4.36.0（两个子工程共用；elan 触发按需下载）
+    ├── M0Formal.lean / lakefile.toml / check_signatures.lean
+    ├── M0Formal/             子工程 A：R9-M0 规划器模型（27 定理）
+    │   ├── Capability.lean   L1 能力格（9 定理）
+    │   ├── Graph.lean        L2 图/DP（11 定理）
+    │   └── SSP.lean          L3 代数求解（7 定理）
+    └── udecrypt/             子工程 B：userdata 解密模型（43 定理）
+        ├── UDecrypt.lean     入口
+        ├── README.md         建模边界与逐模块说明
+        └── UDecrypt/
+            ├── Basic.lean    XOR 群、长度前缀编码求逆
+            ├── Cipher.lean   XTS / CBC-ESSIV / 流 / HBSH / CBC-CS3
+            ├── IV.lean       四种 flag 的 IV 构造与单射性
+            ├── KDF.lean      HKDF 上下文、key identifier、上下文分离假设
+            ├── Ext4.lean     extent 查找、dirent 增删查
+            └── Pipeline.lean 分层组合与端到端还原
 ```
 
 ## 分层边界（严格，与 R9 规格一致）
@@ -116,17 +132,23 @@ with open('lean-4.36.0-linux.tar.zst','rb') as f, d.stream_reader(f) as r:
 
 ## 构建与验证
 
+两个子工程各自独立 `lake build`：
+
 ```sh
 export PATH=/workspace/lean4-toolchain/install/lean-4.36.0-linux/bin:$PATH
 cd /workspace/mtkclient-rs/formal
-lake build              # Build completed successfully (10 jobs)
+lake build                    # M0Formal：Build completed successfully (10 jobs)
+cd udecrypt && lake build     # UDecrypt：Build completed successfully (16 jobs)
 ```
 
-逐条签名核验（从零编译后）：
+M0 逐条签名核验（从零编译后）：
 
 ```sh
+cd formal
 LEAN_PATH=.lake/build/lib/lean lean check_signatures.lean   # #check 全部 27 条定理
 ```
+
+udecrypt 的公理核验见 `formal/udecrypt/README.md`（`#print axioms` 仅标准公理）。
 
 ## 诚实边界
 

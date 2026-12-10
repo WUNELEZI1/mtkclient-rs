@@ -10,7 +10,9 @@ fn v2(contents: u8, filenames: u8, flags: u8, log2: u8, id: [u8; 16], nonce: [u8
 
 fn v1(contents: u8, filenames: u8, flags: u8, desc: [u8; 8], nonce: [u8; 16]) -> Vec<u8> {
     let mut v = Vec::with_capacity(POLICY_V1_LEN);
-    v.extend_from_slice(&[0, contents, filenames, flags]);
+    // On-disk v1 context version is FSCRYPT_CONTEXT_V1 = 1 (not the userspace
+    // ioctl policy version 0).
+    v.extend_from_slice(&[1, contents, filenames, flags]);
     v.extend_from_slice(&desc);
     v.extend_from_slice(&nonce);
     v
@@ -62,12 +64,39 @@ fn rejects_wrong_length() {
 #[test]
 fn rejects_version_length_mismatch() {
     let mut v = v2(1, 4, 0, 12, [0; 16], [0; 16]);
-    v[0] = 0; // v2 length but version says v1
+    v[0] = 1; // v2 length but version byte claims v1
     assert!(parse_policy(&v).is_err());
 
     let mut v = v1(1, 4, 0, [0; 8], [0; 16]);
-    v[0] = 2; // v1 length but version says v2
+    v[0] = 2; // v1 length but version byte claims v2
     assert!(parse_policy(&v).is_err());
+}
+
+#[test]
+fn v1_context_version_is_one_not_zero() {
+    // Regression: the on-disk fscrypt_context_v1.version is
+    // FSCRYPT_CONTEXT_V1 = 1. A value of 0 (userspace ioctl policy version)
+    // must be rejected for a 28-byte v1 context.
+    let desc = [0x12u8; 8];
+    let nonce = [0x34u8; 16];
+    let p = parse_policy(&v1(1, 4, 0x02, desc, nonce)).unwrap();
+    assert_eq!(p.version, 1);
+    assert_eq!(p.identifier[..8], desc);
+    assert_eq!(p.nonce, nonce);
+
+    let mut bad = v1(1, 4, 0x02, desc, nonce);
+    bad[0] = 0; // wrong version byte
+    assert!(parse_policy(&bad).is_err());
+}
+
+#[test]
+fn v1_policy_is_rejected_by_capability_gate() {
+    // A well-formed v1 context (version=1, 28B) parses correctly, but the
+    // gate-2 decryption chain rejects it: v1's 8-byte master-key descriptor
+    // is not derivable from the key material we accept.
+    let p = parse_policy(&v1(1, 4, 0x02, [0x12; 8], [0x34; 16])).unwrap();
+    assert_eq!(p.version, 1);
+    assert!(ensure_supported(&p).is_err());
 }
 
 #[test]

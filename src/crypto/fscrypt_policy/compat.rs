@@ -11,6 +11,18 @@ use super::parse::FscryptPolicy;
 /// Returns a descriptive error for unsupported modes/flags rather than ever
 /// silently producing garbage — the absolute-defense rule.
 pub fn ensure_supported(policy: &FscryptPolicy) -> Result<(), FsError> {
+    // Only v2 policies are decryptable here: v2 carries a 16-byte key identifier
+    // derived by HKDF from the master key, which `select_master_key` matches.
+    // v1 carries an 8-byte userspace-assigned `master_key_descriptor` that is
+    // NOT derivable from key material (and our `MasterKeyCandidate` has no
+    // descriptor field), so accepting v1 would silently fail key selection.
+    // Reject it explicitly rather than produce plausible-looking garbage.
+    if policy.version != 2 {
+        return Err(FsError::InvalidInput(format!(
+            "unsupported fscrypt policy version {} (only v2 is decryptable; v1 uses an 8-byte descriptor not derivable from the supplied key)",
+            policy.version
+        )));
+    }
     if policy.contents_mode != MODE_AES_256_XTS {
         return Err(FsError::InvalidInput(format!(
             "unsupported contents encryption mode {} (expected AES-256-XTS={})",

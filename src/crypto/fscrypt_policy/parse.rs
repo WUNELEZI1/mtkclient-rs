@@ -7,7 +7,8 @@ use super::consts::{POLICY_V1_LEN, POLICY_V2_LEN};
 /// Parsed fscrypt policy from an inode's `"c"` xattr.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FscryptPolicy {
-    /// Policy version: 0 (v1) or 2 (v2).
+    /// Policy version as stored on disk: 1 (v1) or 2 (v2), matching the kernel
+    /// `FSCRYPT_CONTEXT_V1`/`FSCRYPT_CONTEXT_V2` constants.
     pub version: u8,
     /// Contents encryption mode number (`MODE_AES_256_XTS` = 1).
     pub contents_mode: u8,
@@ -30,18 +31,24 @@ pub struct FscryptPolicy {
 pub fn parse_policy(value: &[u8]) -> Result<FscryptPolicy, FsError> {
     match value.len() {
         POLICY_V1_LEN => {
-            if value[0] != 0 {
+            // On-disk `fscrypt_context_v1.version` is FSCRYPT_CONTEXT_V1 = 1
+            // (kernel fs/crypto/fscrypt_private.h).  Do not confuse this with
+            // the userspace ioctl `fscrypt_policy_v1` whose version is 0.
+            if value[0] != 1 {
                 return Err(FsError::InvalidInput(format!(
-                    "v1 policy length but version byte = {}",
+                    "v1 policy length but version byte = {} (expected FSCRYPT_CONTEXT_V1=1)",
                     value[0]
                 )));
             }
+            // v1 layout: 4-byte header + 8-byte master_key_descriptor +
+            // 16-byte nonce = 28 bytes.  The 8-byte descriptor is stored
+            // left-aligned in the 16-byte identifier field.
             let mut identifier = [0u8; 16];
             identifier[..8].copy_from_slice(&value[4..12]);
             let mut nonce = [0u8; 16];
             nonce.copy_from_slice(&value[12..28]);
             Ok(FscryptPolicy {
-                version: 0,
+                version: 1,
                 contents_mode: value[1],
                 filenames_mode: value[2],
                 flags: value[3],

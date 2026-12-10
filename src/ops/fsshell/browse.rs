@@ -225,7 +225,7 @@ pub(crate) fn browse_decrypted_userdata_ex(
                     n
                 )
             };
-            println!("  （{}）", note);
+            println!("  ({})", note);
             Ok(crate::ops::OpOutcome {
                 summary: format!("Decrypted listing of {} entries (gate2={})", n, gate2),
                 artifacts: Vec::new(),

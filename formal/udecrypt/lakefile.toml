@@ -1,0 +1,6 @@
+name = "udecrypt_model"
+version = "0.1.0"
+defaultTargets = ["UDecrypt"]
+
+[[lean_lib]]
+name = "UDecrypt"
