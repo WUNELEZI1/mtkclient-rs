@@ -1,0 +1,70 @@
+# Android 前端（Kotlin + Rust）
+
+Android 上普通 App 无法枚举 USB 设备，也无法像 Windows 那样安装 WinUSB 驱动。
+因此这里的分工是：
+
+- **Kotlin**：向 `UsbManager` 申请权限，`openDevice()` 拿到 `UsbDeviceConnection`，
+  把 `fileDescriptor` 通过 JNI 交给 Rust；随后调用 `NativeBridge.run(args)` 执行命令。
+- **Rust**（仓库根目录）：持有 fd，`nusb::Device::from_fd` 打开设备，完成 BROM /
+  Preloader 握手、DA 上传和分区读写。设备在 `src/usb/context.rs` 注册，连接逻辑在
+  `src/connection/manager.rs` 的 `smart_init_android`。
+
+## 一、编译 Rust 动态库
+
+需要 Android NDK（r27 或更新）和 `cargo-ndk`：
+
+```bash
+cargo install cargo-ndk
+rustup target add aarch64-linux-android
+
+cargo ndk -t arm64-v8a -o android-app/app/src/main/jniLibs build --release
+```
+
+产物：`android-app/app/src/main/jniLibs/arm64-v8a/libmtkclient_rs.so`。
+
+只做类型检查（不链接）：
+
+```bash
+cargo check --target aarch64-linux-android
+```
+
+## 二、编译 APK
+
+```bash
+cd android-app
+./gradlew assembleDebug        # 首次需要本机有 gradle wrapper 或 Android Studio
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+如果仓库里没有 `gradlew`，直接用 Android Studio 打开 `android-app/` 即可。
+
+## 三、使用流程
+
+1. 手机（运行本 App 的设备）通过 OTG 连接处于 **BROM / Preloader** 模式的目标机。
+2. 打开 App，点 **Connect USB**，允许 USB 权限。
+   - 成功时状态栏显示 `Registered VID=0x0E8D PID=0x0003 fd=…`。
+   - Kotlin **不要**调用 `claimInterface()`，接口由 Rust 侧的 nusb 声明，
+     否则会出现 `interface is busy`。
+3. 在输入框里输入命令（例如 `printgpt`、`r boot_a /sdcard/boot_a.img`），点 **Run**。
+   命令在 Rust 的 worker 线程执行，界面不会被阻塞。
+
+## 四、JNI 接口
+
+`com.wunelezi.mtkclient.NativeBridge`：
+
+| 方法 | 说明 |
+|---|---|
+| `setUsbFd(fd, vid, pid): Boolean` | 注册 Kotlin 传入的设备 fd，失败返回 false |
+| `clearUsbFd()` | 释放注册（关闭连接前调用） |
+| `run(args: Array<String>): Boolean` | 在后台线程执行一条 CLI 命令 |
+| `version(): String` | Rust crate 版本 |
+
+对应 Rust 实现：`src/android_jni.rs`。
+
+## 五、已知限制
+
+- 目前 Rust 日志仍写到 stdout，Android 上看不到；后续可加 JNI 日志回调
+  （`__android_log_print` 或把 `TerminalLogger` 换成 logcat sink）。
+- 重连依赖 Kotlin 重新注册 fd：BROM→DA 切换后设备会重新枚举，App 需再次授权并
+  调用 `setUsbFd`（`UsbDevice::open_by_vid_pid` 在 Android 上直接读注册表）。
+- `run()` 没有返回值/进度回调，只表示“已开始执行”。

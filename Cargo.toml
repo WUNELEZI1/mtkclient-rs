@@ -6,6 +6,12 @@ license = "GPL-3.0-or-later"
 repository = "https://github.com/WUNELEZI1/mtkclient-rs"
 edition = "2024"
 
+[lib]
+name = "mtkclient_rs"
+path = "src/lib.rs"
+# `cdylib` is what the Android app loads; `rlib` keeps `cargo test` working.
+crate-type = ["rlib", "cdylib"]
+
 [lints.rust]
 non_snake_case = "allow"
 
@@ -38,6 +44,11 @@ siphasher = "1"
 # Progress bar (custom implementation, see src/progress.rs).
 
 # Windows-only dependencies. wdi-rs refuses to compile on other platforms.
+# Android only: thin JNI bridge used by the Kotlin front-end to hand over the
+# USB file descriptor obtained from `UsbManager`.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+
 [target.'cfg(windows)'.dependencies]
 # WinUSB driver installation, enabled by the `winusb-driver` feature.
 wdi-rs = { version = "0.1.1", optional = true }

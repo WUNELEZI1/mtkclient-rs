@@ -6,6 +6,7 @@
 //!   direct probing on non-Windows platforms)
 
 use crate::system::config::DeviceType;
+#[cfg(not(target_os = "android"))]
 use nusb::MaybeFuture;
 
 /// USB device stage
@@ -41,7 +42,48 @@ impl UsbContext {
     }
 }
 
+// ============================================================================
+// Android / Linux: device handles are supplied by the host process
+// ============================================================================
+//
+// On Android a normal app cannot enumerate USB devices. The Kotlin layer asks
+// `UsbManager` for permission, then hands the `UsbDeviceConnection` file
+// descriptor to Rust. The same mechanism is used on Linux so the Android path
+// can be exercised locally (pass an fd opened with `usbfs`).
+
+/// A USB device registered by the host process (Kotlin on Android).
+#[cfg(any(target_os = "android"))]
+#[derive(Debug, Clone, Copy)]
+pub struct AndroidUsbDevice {
+    /// File descriptor of the opened USB device / connection.
+    pub fd: i32,
+    pub vid: u16,
+    pub pid: u16,
+}
+
+#[cfg(any(target_os = "android"))]
+static ANDROID_USB_DEVICE: std::sync::Mutex<Option<AndroidUsbDevice>> = std::sync::Mutex::new(None);
+
+/// Register (or clear, with `None`) the device handed over by the host process.
+///
+/// Only the most recent registration is kept: a reconnect after a BROM->DA
+/// switch simply registers the new fd.
+#[cfg(any(target_os = "android"))]
+pub fn set_android_usb_device(device: Option<AndroidUsbDevice>) {
+    if let Ok(mut slot) = ANDROID_USB_DEVICE.lock() {
+        *slot = device;
+    }
+}
+
+/// Fetch the currently registered device, if any.
+#[allow(dead_code)]
+#[cfg(any(target_os = "android"))]
+pub fn get_android_usb_device() -> Option<AndroidUsbDevice> {
+    ANDROID_USB_DEVICE.lock().ok().and_then(|slot| *slot)
+}
+
 /// Enumerate the nusb device list and find a MediaTek BROM device
+#[cfg(not(target_os = "android"))]
 fn scan_nusb_devices() -> Vec<(u16, u16)> {
     let mut result = Vec::new();
     let devices = match nusb::list_devices().wait() {
@@ -57,6 +99,7 @@ fn scan_nusb_devices() -> Vec<(u16, u16)> {
 }
 
 /// Enumerate USB devices and return the (VID, PID, DeviceType) of the first MediaTek device
+#[cfg(not(target_os = "android"))]
 pub fn get_first_mtk_vid_pid() -> Option<(u16, u16, DeviceType)> {
     scan_nusb_devices()
         .into_iter()
@@ -71,4 +114,10 @@ pub fn get_first_mtk_vid_pid() -> Option<(u16, u16, DeviceType)> {
             (vid, pid, device_type)
         })
         .next()
+}
+
+/// Android has no enumeration: report the device registered by the host.
+#[cfg(target_os = "android")]
+pub fn get_first_mtk_vid_pid() -> Option<(u16, u16, DeviceType)> {
+    get_android_usb_device().map(|d| (d.vid, d.pid, DeviceType::from_vid_pid(d.vid, d.pid)))
 }

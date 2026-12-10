@@ -21,13 +21,22 @@ use log::{debug, error, info, warn};
 use std::sync::Mutex;
 
 pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
+    run_with_args(std::env::args().collect())
+}
+
+/// Same as [`run`], but with an explicit argument vector.
+///
+/// Used by the Android JNI bridge, where the process arguments belong to the
+/// app and the CLI arguments come from Kotlin instead.
+pub(crate) fn run_with_args(raw_args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
     // Language selection takes priority over all output: `--language <LANG>` may appear anywhere
     // (e.g. `mtkclient-rs help --language zh-CN`); falls back to the environment variable when unspecified.
     crate::i18n::detect_env();
-    let argv: Vec<String> = crate::i18n::extract_from_args(std::env::args().collect());
+    let argv: Vec<String> = crate::i18n::extract_from_args(raw_args);
 
-    // Compile-time restriction: only the x86_64 architecture is supported
-    #[cfg(not(target_arch = "x86_64"))]
+    // Compile-time restriction: only x86_64 desktop builds are supported.
+    // Android (arm64) drives the same code through the JNI bridge.
+    #[cfg(all(not(target_arch = "x86_64"), not(target_os = "android")))]
     {
         eprintln!("{}", crate::i18n::t("arch_unsupported"));
         std::process::exit(1);

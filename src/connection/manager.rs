@@ -61,11 +61,21 @@ impl ConnectionManager {
     }
 
     /// Unified device initialization entry point
+    #[allow(unreachable_code)]
     pub fn smart_init(
         &mut self,
         context: &UsbContext,
         work_mode: WorkMode,
     ) -> Result<(Preloader, DeviceMode), String> {
+        // On Android there is no COM-port enumeration and no driver switching:
+        // every device arrives as an fd from the Kotlin `UsbManager` layer.
+        #[cfg(target_os = "android")]
+        {
+            let _ = work_mode;
+            return self.smart_init_android(context);
+        }
+
+        #[cfg(not(target_os = "android"))]
         if work_mode == WorkMode::Preloader {
             // --mode preloader: always run the Preloader serial handshake and reload the DA.
             // A DA on a Preloader serial port does not survive process exit: the device resets,
@@ -496,6 +506,103 @@ impl ConnectionManager {
         preloader.brom_initialized = true;
 
         Ok(preloader)
+    }
+}
+
+// ============================================================================
+// Android: fd-based connection path
+// ============================================================================
+
+#[cfg(target_os = "android")]
+impl ConnectionManager {
+    /// Wait for the Kotlin layer to register a USB device, then handshake.
+    fn smart_init_android(&mut self, context: &UsbContext) -> Result<(Preloader, DeviceMode), String> {
+        info!("[USB] waiting for the host (Kotlin) to register a USB fd...");
+
+        let mut consecutive_failures: u32 = 0;
+        loop {
+            if crate::cancel::requested() {
+                return Err("cancelled".to_string());
+            }
+
+            match crate::usb::context::get_android_usb_device() {
+                Some(dev) => {
+                    info!(
+                        "[USB] device registered by host: VID=0x{:04X} PID=0x{:04X} fd={}",
+                        dev.vid, dev.pid, dev.fd
+                    );
+                    match self.open_from_fd(context, dev.fd, dev.vid, dev.pid) {
+                        Ok(result) => return Ok(result),
+                        Err(e) => {
+                            error!("[USB] open from fd failed: {}", e);
+                            consecutive_failures += 1;
+                            if consecutive_failures >= MAX_CONSECUTIVE_HANDSHAKE_FAILURES {
+                                crate::connection::reset_session();
+                                return Err(format!(
+                                    "failed to open the device {} times; replug and retry",
+                                    consecutive_failures
+                                ));
+                            }
+                        }
+                    }
+                }
+                None => trace!("[USB] waiting for the host to register an fd..."),
+            }
+
+            std::thread::sleep(Duration::from_millis(RECONNECT_INTERVAL_MS));
+        }
+    }
+
+    /// Open the device from the fd and run the BROM / Preloader handshake.
+    fn open_from_fd(
+        &mut self,
+        context: &UsbContext,
+        fd: i32,
+        vid: u16,
+        pid: u16,
+    ) -> Result<(Preloader, DeviceMode), String> {
+        let usb_device = crate::usb::UsbDevice::from_android_fd(context, fd, vid, pid)?;
+        let stage = usb_device.stage;
+        info!(
+            "[USB] opened: VID={:04X} PID={:04X} stage={:?}",
+            usb_device.vid, usb_device.pid, stage
+        );
+
+        let mut preloader = Preloader::new(Box::new(usb_device));
+
+        if pid == 0x2000 {
+            if !preloader
+                .init_preloader()
+                .map_err(|e| format!("preloader handshake failed: {}", e))?
+            {
+                return Err("preloader handshake did not complete".to_string());
+            }
+            info!(
+                "{}",
+                "[USB] preloader handshake OK (watchdog disabled, hw code read)"
+                    .green()
+                    .bold()
+            );
+            self.mode = DeviceMode::Preloader;
+            self.stage = UsbStage::Preloader;
+            return Ok((preloader, DeviceMode::Preloader));
+        }
+
+        if !preloader
+            .init()
+            .map_err(|e| format!("BROM handshake failed: {}", e))?
+        {
+            return Err("BROM handshake did not complete".to_string());
+        }
+        info!(
+            "{}",
+            "[USB] BROM handshake OK (watchdog disabled, hw code read)"
+                .green()
+                .bold()
+        );
+        self.mode = DeviceMode::Brom;
+        self.stage = stage;
+        Ok((preloader, DeviceMode::Brom))
     }
 }
 

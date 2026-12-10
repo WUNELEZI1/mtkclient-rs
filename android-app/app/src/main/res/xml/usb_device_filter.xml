@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- MediaTek vendor id; PIDs cover BROM (0x0003), Preloader (0x2000) and DA (0x2001). -->
+    <usb-device vendor-id="3725" />
+</resources>

@@ -10,7 +10,9 @@
 use super::context::UsbContext;
 use super::context::UsbStage;
 use crate::error::UsbError;
-use crate::system::config::{DeviceType, SUPPORTED_DEVICES};
+use crate::system::config::DeviceType;
+#[cfg(not(target_os = "android"))]
+use crate::system::config::SUPPORTED_DEVICES;
 use log::{debug, info, trace, warn};
 use nusb::MaybeFuture;
 use nusb::descriptors::TransferType;
@@ -75,6 +77,7 @@ pub struct UsbDevice {
 
 impl UsbDevice {
     /// Find and open the first supported device
+    #[cfg(not(target_os = "android"))]
     pub fn new(_context: &UsbContext) -> Result<Self, String> {
         let devices = nusb::list_devices()
             .wait()
@@ -151,6 +154,7 @@ impl UsbDevice {
     }
 
     /// Open the device with the given VID/PID
+    #[cfg(not(target_os = "android"))]
     pub fn open_by_vid_pid(_context: &UsbContext, vid: u16, pid: u16) -> Result<Self, String> {
         let devices = nusb::list_devices()
             .wait()
@@ -179,6 +183,92 @@ impl UsbDevice {
         trace!(
             "[USB] opened by VID_PID OK: VID={:04X} PID={:04X} stage={:?}",
             vid, pid, stage
+        );
+
+        Ok(UsbDevice {
+            interface: Some(interface),
+            control_interface: Some(control_interface),
+            in_ep_handle: Some(in_ep_handle),
+            out_ep_handle: Some(out_ep_handle),
+            device: Some(device),
+            vid,
+            pid,
+            stage,
+            device_type: DeviceType::from_vid_pid(vid, pid),
+            out_ep: out_ep_addr,
+            in_ep: in_ep_addr,
+            iface_num,
+            control_iface_num,
+            out_ep_max_packet,
+            in_ep_max_packet_size: in_ep_max_packet,
+            in_buf: Vec::new(),
+            timeout: Duration::from_millis(DEFAULT_TIMEOUT_MS),
+            closed: false,
+        })
+    }
+
+    /// Android: "find" the device by taking the fd registered by the host.
+    #[cfg(target_os = "android")]
+    pub fn new(context: &UsbContext) -> Result<Self, String> {
+        let dev = crate::usb::context::get_android_usb_device()
+            .ok_or_else(|| "no USB device registered by the host process".to_string())?;
+        Self::from_android_fd(context, dev.fd, dev.vid, dev.pid)
+    }
+
+    /// Android: reopen through the fd registered by the host process.
+    ///
+    /// The Kotlin side re-registers a fresh fd every time the device
+    /// re-enumerates, so reconnect loops simply poll the registry.
+    #[cfg(target_os = "android")]
+    pub fn open_by_vid_pid(_context: &UsbContext, vid: u16, pid: u16) -> Result<Self, String> {
+        let dev = crate::usb::context::get_android_usb_device()
+            .ok_or_else(|| "no USB device registered by the host process".to_string())?;
+        if dev.vid != vid {
+            return Err(format!(
+                "registered device VID mismatch: expected 0x{:04X}, got 0x{:04X}",
+                vid, dev.vid
+            ));
+        }
+        let _ = pid;
+        Self::from_android_fd(_context, dev.fd, dev.vid, dev.pid)
+    }
+
+    /// Open the device from a file descriptor handed over by the host process
+    /// (Android `UsbDeviceConnection.getFileDescriptor()`, or an `usbfs` fd on
+    /// Linux).
+    ///
+    /// The caller keeps ownership of the original fd; `nusb` duplicates it.
+    #[cfg(any(target_os = "android"))]
+    #[allow(dead_code)]
+    pub fn from_android_fd(
+        _context: &UsbContext,
+        fd: i32,
+        vid: u16,
+        pid: u16,
+    ) -> Result<Self, String> {
+        use std::os::fd::{FromRawFd, OwnedFd};
+
+        if fd < 0 {
+            return Err("invalid USB file descriptor".to_string());
+        }
+        // SAFETY: the descriptor is owned by the host process and stays open for
+        // the lifetime of the session; `nusb` dups it internally.
+        let owned_fd = unsafe { OwnedFd::from_raw_fd(fd) };
+        let device = nusb::Device::from_fd(owned_fd)
+            .wait()
+            .map_err(|e| format!("open USB device from fd failed: {}", e))?;
+
+        let (out_ep_addr, in_ep_addr, out_ep_max_packet, in_ep_max_packet, bulk_iface_num) =
+            Self::scan_endpoints_from_device(&device);
+        let (interface, iface_num, control_interface, control_iface_num) =
+            Self::claim_bulk_and_control_interfaces(&device, bulk_iface_num)?;
+        let (in_ep_handle, out_ep_handle) =
+            Self::open_bulk_endpoints(&interface, in_ep_addr, out_ep_addr)?;
+
+        let stage = UsbStage::from_pid(pid);
+        info!(
+            "[USB] opened from fd: VID={:04X} PID={:04X} stage={:?} EP_OUT=0x{:02X} EP_IN=0x{:02X}",
+            vid, pid, stage, out_ep_addr, in_ep_addr
         );
 
         Ok(UsbDevice {
