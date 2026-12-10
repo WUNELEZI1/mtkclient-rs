@@ -36,7 +36,7 @@ impl BromTransport for MockPort {
     }
     fn read_exact(&mut self, buf: &mut [u8]) -> Result<usize, String> {
         if self.pos + buf.len() > self.read_buf.len() {
-            return Err("mock: 读越界/超时".to_string());
+            return Err("mock: read out of bounds / timeout".to_string());
         }
         buf.copy_from_slice(&self.read_buf[self.pos..self.pos + buf.len()]);
         self.pos += buf.len();
@@ -139,7 +139,7 @@ fn send_cmd_performs_lifetime_handshake() {
     let mut xml = XmlProtocol::new(&mut port);
 
     let ok = xml.send_cmd(&cmd::reboot(false)).unwrap();
-    assert!(ok, "设备应接受命令");
+    assert!(ok, "the device should accept the command");
     let written = handle.borrow().clone();
     // First reply OK to CMD:START (with a 12-byte header), then send the XML command body
     assert!(written.windows(3).any(|w| w == b"OK\0"));
@@ -180,5 +180,5 @@ fn proto_error_is_unsupported_only_for_xml_unsupported() {
     assert!(e.is_unsupported());
     let e2 = XmlProtoError::proto("x");
     assert!(!e2.is_unsupported());
-    assert!(e2.to_string().contains("XML 协议错误"));
+    assert!(e2.to_string().contains("XML protocol error"));
 }

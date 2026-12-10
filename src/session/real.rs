@@ -39,7 +39,7 @@ impl<'a, 'b> RealSession<'a, 'b> {
 /// and it must be run by the upper layer (BROM session) — a DA session can no longer return to BROM.
 fn unsupported_exploit(name: &str) -> String {
     format!(
-        "exploit({}) 需要 BROM 会话，当前已在 DA 会话中；请以 --mode brom 重新连接后由规划器选择 BROM 路径",
+        "exploit({}) requires a BROM session but a DA session is active; reconnect with --mode brom and let the planner select a BROM path",
         name
     )
 }
@@ -111,7 +111,10 @@ impl Session for RealSession<'_, '_> {
         let info = match self.da.get_emmc_info() {
             Ok(i) => i,
             Err(e) => {
-                log::warn!("eMMC 信息查询失败（降级为简化查询）: {}", e);
+                log::warn!(
+                    "eMMC info query failed (falling back to a simplified query): {}",
+                    e
+                );
                 self.da.get_emmc_info_simple()?
             }
         };
@@ -134,7 +137,9 @@ impl Session for RealSession<'_, '_> {
             // The parser (core::flash_health) is already validated in simulation; wiring the
             // real EXT_CSD read is a follow-up once a real device confirms the command path.
             health: {
-                log::debug!("真机 EXT_CSD 健康数据未接入（0x00040001 不含该字段），健康状态为未知");
+                log::debug!(
+                    "Real-device EXT_CSD health data is not wired up (0x00040001 lacks that field); health status is unknown"
+                );
                 crate::core::flash_health::FlashHealth::default()
             },
         })
@@ -144,7 +149,7 @@ impl Session for RealSession<'_, '_> {
         if self.da.super_metadata.is_none()
             && let Err(e) = self.da.ensure_super_metadata()
         {
-            log::debug!("加载 super 动态分区元数据失败: {}", e);
+            log::debug!("Failed to load super dynamic partition metadata: {}", e);
         }
         self.da.super_metadata.clone()
     }
@@ -232,7 +237,7 @@ impl Session for RealSession<'_, '_> {
             .chip
             .as_ref()
             .map(|c| c.hw_code)
-            .ok_or_else(|| "芯片配置不可用，无法执行 HACC 签名".to_string())?;
+            .ok_or_else(|| "Chip config unavailable; cannot perform HACC signing".to_string())?;
         crate::security::seccfg::build::sign_v4_digest(self.da, hwtype, digest, hw_code)
     }
 

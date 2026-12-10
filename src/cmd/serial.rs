@@ -84,7 +84,8 @@ pub fn map_serialport_ports(ports: &[serialport::SerialPortInfo]) -> Vec<PortInf
 
 /// Actually enumerate system serial ports.
 pub fn list_ports() -> Result<Vec<PortInfo>, String> {
-    let ports = serialport::available_ports().map_err(|e| format!("枚举串口失败: {}", e))?;
+    let ports = serialport::available_ports()
+        .map_err(|e| format!("Serial port enumeration failed: {}", e))?;
     Ok(map_serialport_ports(&ports))
 }
 
@@ -92,12 +93,12 @@ pub fn list_ports() -> Result<Vec<PortInfo>, String> {
 pub fn format_port_table(ports: &[PortInfo]) -> String {
     let mut out = String::new();
     if ports.is_empty() {
-        out.push_str("未发现任何串口设备。\n");
-        out.push_str("提示：确认设备已进入 BROM（音量键+电源）或 Preloader 模式，且驱动已安装。\n");
+        out.push_str("No serial devices found.\n");
+        out.push_str("Tip: make sure the device is in BROM (Volume+Power) or Preloader mode and drivers are installed.\n");
         return out;
     }
-    out.push_str(&format!("发现 {} 个串口：\n", ports.len()));
-    out.push_str("  端口            类型  VID:PID      标识                       MTK\n");
+    out.push_str(&format!("Found {} serial port(s):\n", ports.len()));
+    out.push_str("  Port            Type  VID:PID      ID                         MTK\n");
     for p in ports {
         let vidpid = match (p.vid, p.pid) {
             (Some(v), Some(pid)) => format!("{:04X}:{:04X}", v, pid),
@@ -163,8 +164,8 @@ mod tests {
     #[test]
     fn format_empty_ports() {
         let text = format_port_table(&[]);
-        assert!(text.contains("未发现任何串口"));
-        assert!(text.contains("驱动已安装"));
+        assert!(text.contains("No serial devices found"));
+        assert!(text.contains("drivers are installed"));
     }
 
     #[test]

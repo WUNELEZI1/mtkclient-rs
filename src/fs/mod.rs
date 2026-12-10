@@ -19,7 +19,10 @@ pub fn format_image_as(fs: &str, partition_size: u64) -> Result<Vec<u8>, String>
     match fs.to_ascii_lowercase().as_str() {
         "f2fs" => Ok(f2fs::create_minimal_f2fs(size)),
         "ext4" => Ok(ext4::create_minimal_ext4(size)),
-        other => Err(format!("不支持的文件系统: {}（仅 f2fs / ext4）", other)),
+        other => Err(format!(
+            "Unsupported filesystem: {} (only f2fs / ext4)",
+            other
+        )),
     }
 }
 

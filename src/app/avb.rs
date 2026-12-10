@@ -8,11 +8,11 @@ pub(crate) fn cmd_avb_offline(args: &[String]) -> Result<(), Box<dyn std::error:
     use crate::color::Colorize;
     use crate::security::avb::{FLAG_HASHTREE_DISABLED, FLAG_VERIFICATION_DISABLED, VbmetaImage};
 
-    let usage = "用法: mtkclient-rs avb <info|disable> <vbmeta.img> [out]";
+    let usage = "Usage: mtkclient-rs avb <info|disable> <vbmeta.img> [out]";
     let action = args.first().ok_or(usage)?;
     let file = args.get(1).ok_or(usage)?;
-    let data = std::fs::read(file).map_err(|e| format!("读取 {file} 失败: {e}"))?;
-    let vb = VbmetaImage::parse(&data).map_err(|e| format!("解析 vbmeta 失败: {e}"))?;
+    let data = std::fs::read(file).map_err(|e| format!("Failed to read {file}: {e}"))?;
+    let vb = VbmetaImage::parse(&data).map_err(|e| format!("vbmeta parse failed: {e}"))?;
 
     match action.as_str() {
         "info" => {
@@ -27,10 +27,10 @@ pub(crate) fn cmd_avb_offline(args: &[String]) -> Result<(), Box<dyn std::error:
             let flags = FLAG_HASHTREE_DISABLED | FLAG_VERIFICATION_DISABLED;
             let patched = vb.disable_verification(flags);
             std::fs::write(&out_path, &patched)
-                .map_err(|e| format!("写出 {out_path} 失败: {e}"))?;
+                .map_err(|e| format!("Failed to write out {out_path}: {e}"))?;
             println!(
                 "{}",
-                format!("vbmeta 已禁用校验 (flags=0x{flags:02X}) -> {out_path}").green()
+                format!("vbmeta verification disabled (flags=0x{flags:02X}) -> {out_path}").green()
             );
             Ok(())
         }

@@ -20,7 +20,7 @@ pub struct ReplayLineError {
 
 impl std::fmt::Display for ReplayLineError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "第 {} 行解析失败: {}", self.line_no, self.err)
+        write!(f, "Line {} parse failed: {}", self.line_no, self.err)
     }
 }
 
@@ -119,24 +119,30 @@ pub fn filter<'a>(entries: &'a [LogEntry], needle: &str) -> Vec<&'a LogEntry> {
 /// Generate a human-readable summary (for CLI output, no color, easy to script-parse).
 pub fn format_report(report: &ReplayReport) -> String {
     let mut out = String::new();
-    out.push_str(&format!("轨迹回放分析：共 {} 条事件\n", report.total));
+    out.push_str(&format!(
+        "Trace replay analysis: {} events total\n",
+        report.total
+    ));
     out.push_str(&format!(
         "  ERROR {} | WARN {} | INFO {} | DEBUG {} | TRACE {}\n",
         report.errors, report.warns, report.infos, report.debugs, report.traces
     ));
     if report.gaps.is_empty() {
-        out.push_str("  序号连续性：OK（无缺口）\n");
+        out.push_str("  sequence continuity: OK (no gaps)\n");
     } else {
-        out.push_str(&format!("  序号缺口：{} 处\n", report.gaps.len()));
+        out.push_str(&format!(
+            "  sequence gaps: {} locations\n",
+            report.gaps.len()
+        ));
         for g in report.gaps.iter().take(10) {
             out.push_str(&format!(
-                "    seq {} 之后：期望 {}，实际 {}（可能漏记或拼接错误）\n",
+                "    after seq {}: expected {}, got {} (possibly a missed entry or a splice error)\n",
                 g.after_seq, g.expected, g.actual
             ));
         }
     }
     if !report.error_events.is_empty() {
-        out.push_str("  ERROR 事件：\n");
+        out.push_str("  ERROR event:\n");
         for e in report.error_events.iter().take(20) {
             out.push_str(&format!(
                 "    [{}] [{}] {}: {}\n",
@@ -145,7 +151,7 @@ pub fn format_report(report: &ReplayReport) -> String {
         }
     }
     if !report.warn_events.is_empty() {
-        out.push_str("  WARN 事件：\n");
+        out.push_str("  WARN event:\n");
         for e in report.warn_events.iter().take(20) {
             out.push_str(&format!(
                 "    [{}] [{}] {}: {}\n",
@@ -234,7 +240,7 @@ mod tests {
         let report = replay(&format!("{}\n", line(0, "ERROR", "da", "boom"))).unwrap();
         let text = format_report(&report);
         assert!(text.contains("ERROR 1"));
-        assert!(text.contains("序号连续性：OK"));
+        assert!(text.contains("sequence continuity: OK"));
         assert!(text.contains("boom"));
     }
 }

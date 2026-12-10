@@ -34,7 +34,7 @@ impl<'a> BitReader<'a> {
         let b = *self
             .data
             .get(self.pos)
-            .ok_or_else(|| Error::msg("DEFLATE: 位流提前结束"))?;
+            .ok_or_else(|| Error::msg("DEFLATE: bitstream ended prematurely"))?;
         let v = ((b >> self.bit) & 1) as u32;
         self.bit += 1;
         if self.bit == 8 {
@@ -61,16 +61,18 @@ impl<'a> BitReader<'a> {
 
     fn read_bytes(&mut self, n: usize) -> Result<&'a [u8]> {
         if self.bit != 0 {
-            return Err(Error::msg("DEFLATE: 读取原始字节前未对齐"));
+            return Err(Error::msg(
+                "DEFLATE: not byte-aligned before reading raw bytes",
+            ));
         }
         let end = self
             .pos
             .checked_add(n)
-            .ok_or_else(|| Error::msg("DEFLATE: 读取长度溢出"))?;
+            .ok_or_else(|| Error::msg("DEFLATE: read length overflow"))?;
         let s = self
             .data
             .get(self.pos..end)
-            .ok_or_else(|| Error::msg("DEFLATE: 原始数据越界"))?;
+            .ok_or_else(|| Error::msg("DEFLATE: raw data out of bounds"))?;
         self.pos = end;
         Ok(s)
     }
@@ -90,7 +92,7 @@ impl Huffman {
         let mut count = [0u16; 16];
         for &l in lengths {
             if l > 15 {
-                return Err(Error::msg("DEFLATE: Huffman 码长超过 15"));
+                return Err(Error::msg("DEFLATE: Huffman code length exceeds 15"));
             }
             count[l as usize] += 1;
         }
@@ -103,7 +105,7 @@ impl Huffman {
             left <<= 1;
             left -= c as i32;
             if left < 0 {
-                return Err(Error::msg("DEFLATE: Huffman 码过订阅"));
+                return Err(Error::msg("DEFLATE: Huffman code oversubscribed"));
             }
         }
 
@@ -136,7 +138,7 @@ impl Huffman {
             first = (first + cnt) << 1;
             code <<= 1;
         }
-        Err(Error::msg("DEFLATE: Huffman 解码无匹配码"))
+        Err(Error::msg("DEFLATE: no matching Huffman code"))
     }
 }
 
@@ -187,7 +189,7 @@ fn dynamic_tables(br: &mut BitReader<'_>) -> Result<(Huffman, Huffman)> {
     let hdist = br.get_bits(5)? as usize + 1;
     let hclen = br.get_bits(4)? as usize + 4;
     if hlit > 286 || hdist > 30 {
-        return Err(Error::msg("DEFLATE: 动态 Huffman 码数量非法"));
+        return Err(Error::msg("DEFLATE: invalid dynamic Huffman code count"));
     }
 
     let mut cl = [0u8; 19];
@@ -204,28 +206,28 @@ fn dynamic_tables(br: &mut BitReader<'_>) -> Result<(Huffman, Huffman)> {
             16 => {
                 let prev = *lengths
                     .last()
-                    .ok_or_else(|| Error::msg("DEFLATE: repeat 无前值"))?;
+                    .ok_or_else(|| Error::msg("DEFLATE: repeat with no previous value"))?;
                 let n = br.get_bits(2)? as usize + 3;
                 if lengths.len() + n > hlit + hdist {
-                    return Err(Error::msg("DEFLATE: repeat(16) 越界"));
+                    return Err(Error::msg("DEFLATE: repeat(16) out of bounds"));
                 }
                 lengths.extend(std::iter::repeat_n(prev, n));
             }
             17 => {
                 let n = br.get_bits(3)? as usize + 3;
                 if lengths.len() + n > hlit + hdist {
-                    return Err(Error::msg("DEFLATE: repeat(17) 越界"));
+                    return Err(Error::msg("DEFLATE: repeat(17) out of bounds"));
                 }
                 lengths.extend(std::iter::repeat_n(0, n));
             }
             18 => {
                 let n = br.get_bits(7)? as usize + 11;
                 if lengths.len() + n > hlit + hdist {
-                    return Err(Error::msg("DEFLATE: repeat(18) 越界"));
+                    return Err(Error::msg("DEFLATE: repeat(18) out of bounds"));
                 }
                 lengths.extend(std::iter::repeat_n(0, n));
             }
-            _ => return Err(Error::msg("DEFLATE: 非法码长符号")),
+            _ => return Err(Error::msg("DEFLATE: invalid code-length symbol")),
         }
     }
 
@@ -248,7 +250,9 @@ fn inflate_stream(br: &mut BitReader<'_>) -> Result<Vec<u8>> {
                 let len = br.get_bits(16)? as usize;
                 let nlen = br.get_bits(16)? as usize;
                 if (len ^ 0xFFFF) != nlen {
-                    return Err(Error::msg("DEFLATE: stored 块 LEN/NLEN 校验失败"));
+                    return Err(Error::msg(
+                        "DEFLATE: stored block LEN/NLEN verification failed",
+                    ));
                 }
                 let raw = br.read_bytes(len)?;
                 out.extend_from_slice(raw);
@@ -270,13 +274,13 @@ fn inflate_stream(br: &mut BitReader<'_>) -> Result<Vec<u8>> {
                         let len = LEN_BASE[li] as usize + br.get_bits(LEN_EXTRA[li])? as usize;
                         let ds = dist.decode(br)? as usize;
                         if ds >= 30 {
-                            return Err(Error::msg("DEFLATE: 非法距离码"));
+                            return Err(Error::msg("DEFLATE: invalid distance code"));
                         }
                         let distance =
                             DIST_BASE[ds] as usize + br.get_bits(DIST_EXTRA[ds])? as usize;
                         if distance == 0 || distance > out.len() {
                             return Err(Error::msg(format!(
-                                "DEFLATE: 距离 {distance} 超出已解压窗口 {}",
+                                "DEFLATE: distance {distance} exceeds the decompressed window {}",
                                 out.len()
                             )));
                         }
@@ -287,11 +291,11 @@ fn inflate_stream(br: &mut BitReader<'_>) -> Result<Vec<u8>> {
                             out.push(b);
                         }
                     } else {
-                        return Err(Error::msg("DEFLATE: 非法长度码"));
+                        return Err(Error::msg("DEFLATE: invalid length code"));
                     }
                 }
             }
-            3 => return Err(Error::msg("DEFLATE: 保留块类型 3")),
+            3 => return Err(Error::msg("DEFLATE: reserved block type 3")),
             _ => unreachable!(),
         }
         if is_final {
@@ -310,14 +314,17 @@ pub fn gzip_decompress(data: &[u8]) -> Result<Vec<u8>> {
         // header: ID1 ID2 CM FLG MTIME(4) XFL OS
         let hdr = br.read_bytes(10)?;
         if hdr[0] != 0x1F || hdr[1] != 0x8B {
-            return Err(Error::msg("gzip: 魔数错误"));
+            return Err(Error::msg("gzip: magic error"));
         }
         if hdr[2] != 8 {
-            return Err(Error::msg(format!("gzip: 不支持压缩方法 {}", hdr[2])));
+            return Err(Error::msg(format!(
+                "gzip: unsupported compression method {}",
+                hdr[2]
+            )));
         }
         let flg = hdr[3];
         if flg & 0xE0 != 0 {
-            return Err(Error::msg("gzip: 保留标志位非零"));
+            return Err(Error::msg("gzip: reserved flags are nonzero"));
         }
         // FEXTRA
         if flg & 0x04 != 0 {
@@ -348,16 +355,16 @@ pub fn gzip_decompress(data: &[u8]) -> Result<Vec<u8>> {
         let mut crc = Crc32::new();
         crc.feed(&member);
         if crc.finalize() != want_crc {
-            return Err(Error::msg("gzip: CRC32 校验失败"));
+            return Err(Error::msg("gzip: CRC32 check failed"));
         }
         if (member.len() as u32) != want_size {
-            return Err(Error::msg("gzip: ISIZE 校验失败"));
+            return Err(Error::msg("gzip: ISIZE check failed"));
         }
         out.extend_from_slice(&member);
     }
 
     if out.is_empty() && data.is_empty() {
-        return Err(Error::msg("gzip: 空数据"));
+        return Err(Error::msg("gzip: empty data"));
     }
     Ok(out)
 }

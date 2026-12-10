@@ -72,10 +72,10 @@ pub enum EntryParseError {
 impl fmt::Display for EntryParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let msg = match self {
-            Self::Malformed => "轨迹行不是合法的 JSON 对象",
-            Self::MissingField => "轨迹行缺少必需字段",
-            Self::BadLevel => "轨迹行级别字段无法识别",
-            Self::BadSeq => "轨迹行序号字段无法解析",
+            Self::Malformed => "Trace line is not a valid JSON object",
+            Self::MissingField => "Trace line is missing required fields",
+            Self::BadLevel => "Trace line level field cannot be recognized",
+            Self::BadSeq => "Trace line sequence field cannot be parsed",
         };
         write!(f, "{}", msg)
     }

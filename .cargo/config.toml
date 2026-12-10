@@ -1,46 +1,13 @@
-# Registry mirror: use the machine-global cfg (rsproxy-sparse) rather than a
-# project-local override, so dependency fetch works in this sandbox and on the
-# user's PC. The former TUNA override stalled here and its cache is isolated
-# from the fetched crates; kept below as a commented reference.
-# [source.crates-io]
-# replace-with = 'tuna'
-# [source.tuna]
-# registry = "sparse+https://mirrors.tuna.tsinghua.edu.cn/crates.io-index/"
-# [registries.tuna]
-# index = "sparse+https://mirrors.tuna.tsinghua.edu.cn/crates.io-index/"
+# Cargo configuration.
+#
+# Release builds strip symbols (see the `release` profile in Cargo.toml), so no
+# host-specific path rewriting is needed here. Keep this file free of any
+# machine-local paths: it is part of the public repository.
 
 [http]
 check-revoke = false
 
-# Strip source paths from release builds to avoid leaking the build environment.
-[target.x86_64-pc-windows-msvc]
-rustflags = [
-    "--remap-path-prefix=C:\\Users\\wqy=",
-    "--remap-path-prefix=D:\\test\\ZybClient=",
-    "--remap-path-prefix=/workspace/repo=",
-    "--remap-path-prefix=/usr/local/cargo=",
-    "--remap-path-prefix=/root/.cargo=",
-]
-
-# Same for the GNU toolchain; the last two entries also hide cargo registry paths
-# that third-party crates embed through file!().
-# Cross-linker: use mingw-w64 when building Windows GNU target from Linux.
-# Install: apt-get install gcc-mingw-w64-x86-64
+# Cross-linker for the Windows GNU target when building from Linux.
+# Install with: apt-get install gcc-mingw-w64-x86-64
 [target.x86_64-pc-windows-gnu]
 linker = "x86_64-w64-mingw32-gcc"
-rustflags = [
-    "--remap-path-prefix=C:\\Users\\wqy=",
-    "--remap-path-prefix=D:\\test\\ZybClient=",
-    "--remap-path-prefix=/workspace/repo=",
-    "--remap-path-prefix=/usr/local/cargo=",
-    "--remap-path-prefix=/root/.cargo=",
-]
-# Same path stripping for the 32-bit (i686) target.
-[target.i686-pc-windows-msvc]
-rustflags = [
-    "--remap-path-prefix=C:\\Users\\wqy=",
-    "--remap-path-prefix=D:\\test\\ZybClient=",
-    "--remap-path-prefix=/workspace/repo=",
-    "--remap-path-prefix=/usr/local/cargo=",
-    "--remap-path-prefix=/root/.cargo=",
-]

@@ -42,7 +42,10 @@ impl VirtualDevice {
             State::Handshake(i) => {
                 let want = wire::BROM_HANDSHAKE[i];
                 if b != want {
-                    self.ev(format!("handshake: 期望 0x{:02X} 收到 0x{:02X}", want, b));
+                    self.ev(format!(
+                        "handshake: expected 0x{:02X}, received 0x{:02X}",
+                        want, b
+                    ));
                     // Echo a wrong byte so the host retries
                     self.push(&[!b]);
                     State::Handshake(0)
@@ -141,7 +144,7 @@ impl VirtualDevice {
                     self.push(&(sum as u16).to_be_bytes());
                     self.push(&0u16.to_be_bytes());
                     self.ev(format!(
-                        "SEND_DA: 收到 {} 字节, checksum=0x{:04X}",
+                        "SEND_DA: received {} bytes, checksum=0x{:04X}",
                         self.da_buf.len(),
                         sum
                     ));
@@ -170,7 +173,7 @@ impl VirtualDevice {
                     self.push(&[wire::BROM_JUMP_ACK]);
                     // DA started → send SYNC
                     self.push(&wire::XFLASH_SYNC_SIGNAL.to_le_bytes());
-                    self.ev("DA: SYNC 已发送");
+                    self.ev("DA: SYNC sent");
                     State::DaHeader { buf: [0; 12], n: 0 }
                 }
             }
@@ -183,13 +186,13 @@ impl VirtualDevice {
                     let dtype = u32::from_le_bytes(buf[4..8].try_into().unwrap());
                     let len = u32::from_le_bytes(buf[8..12].try_into().unwrap()) as usize;
                     if magic != wire::XFLASH_MAGIC {
-                        self.ev(format!("DA: 包头 magic 错误 0x{:08X}", magic));
+                        self.ev(format!("DA: packet header magic error 0x{:08X}", magic));
                         // Resync: discard until the next magic (simplified: return to header state)
                         return Ok(());
                     }
                     let _ = dtype;
                     if len > 1024 * 1024 {
-                        self.ev(format!("DA: 包长异常 {}", len));
+                        self.ev(format!("DA: abnormal packet length {}", len));
                         return Ok(());
                     }
                     State::DaPayload {
@@ -204,10 +207,10 @@ impl VirtualDevice {
                     && self.profile.exploits.iter().any(|n| n == SIM_EXPLOITS[id]);
                 let status = if accepted {
                     self.bypassed = true;
-                    self.ev(format!("SIM exploit 接受: {}", SIM_EXPLOITS[id]));
+                    self.ev(format!("SIM exploit accepted: {}", SIM_EXPLOITS[id]));
                     0u8
                 } else {
-                    self.ev(format!("SIM exploit 拒绝: id={}", b));
+                    self.ev(format!("SIM exploit rejected: id={}", b));
                     1u8
                 };
                 self.push(&[wire::SIM_EXPLOIT_CMD, b, status]);
@@ -281,7 +284,7 @@ impl VirtualDevice {
                 State::Brom
             }
             other => {
-                self.ev(format!("BROM: 未支持命令 0x{:02X}", other));
+                self.ev(format!("BROM: unsupported command 0x{:02X}", other));
                 State::Brom
             }
         })

@@ -1,4 +1,4 @@
-﻿target/
+target/
 *.log
 *.zip
 *.msi
@@ -23,3 +23,12 @@ curl_aarch64
 # Lean 4 形式化子工程：源码入库，构建产物与工具链不入库
 formal/.lake/
 formal/lake-manifest.json
+
+# Internal working notes / development logs: kept locally, never published.
+AGENTS.md
+docs/ROADMAP.md
+docs/GAP_INVENTORY.md
+docs/SPEC_CROSSCHECK.md
+docs/FSTOOLKIT_TODO.md
+docs/ENGLISH_OUTPUT_MIGRATION.md
+docs/PLANNING_R9_SPEC_*.md

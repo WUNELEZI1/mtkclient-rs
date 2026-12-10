@@ -21,7 +21,7 @@ impl<'a> DAXFlash<'a> {
         ) {
             Ok(data) => data,
             Err(e) => {
-                warn!("加载 DA extensions 模板 da_x.bin 失败: {}", e);
+                warn!("Failed to load the DA extensions template da_x.bin: {}", e);
                 return None;
             }
         };
@@ -118,7 +118,7 @@ impl<'a> DAXFlash<'a> {
 
         // Critical check: register_devctrl and mmc_get_card must be found
         if register_devctrl.is_none() || mmc_get_card.is_none() {
-            warn!("无法找到关键函数 (register_devctrl 或 mmc_get_card)");
+            warn!("Cannot find key functions (register_devctrl or mmc_get_card)");
             return None;
         }
 
@@ -178,15 +178,18 @@ impl<'a> DAXFlash<'a> {
             daextdata[p..p + 4].copy_from_slice(&efuse_addr.to_le_bytes());
         }
 
-        trace!("DA Extensions 生成成功:");
-        trace!("  register_devctrl 地址: 0x{:08X}", register_devctrl_addr);
-        trace!("  mmc_get_card 地址: 0x{:08X}", mmc_get_card_addr);
+        trace!("DA extensions generated:");
         trace!(
-            "  mmc_set_part_config 地址: 0x{:08X}",
+            "  register_devctrl address: 0x{:08X}",
+            register_devctrl_addr
+        );
+        trace!("  mmc_get_card address: 0x{:08X}", mmc_get_card_addr);
+        trace!(
+            "  mmc_set_part_config address: 0x{:08X}",
             mmc_set_part_config_addr
         );
         trace!(
-            "  mmc_rpmb_send_command 地址: 0x{:08X}",
+            "  mmc_rpmb_send_command address: 0x{:08X}",
             mmc_rpmb_send_command_addr
         );
 

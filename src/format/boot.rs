@@ -72,7 +72,7 @@ pub fn slice(buf: &[u8], off: u64, size: u32) -> Result<&[u8], String> {
     let end = off + size as u64;
     if end > buf.len() as u64 {
         return Err(format!(
-            "越界: off={} size={} > buflen={}",
+            "Out of bounds: off={} size={} > buflen={}",
             off,
             size,
             buf.len()
@@ -83,17 +83,17 @@ pub fn slice(buf: &[u8], off: u64, size: u32) -> Result<&[u8], String> {
 
 pub fn parse(buf: &[u8]) -> Result<BootImage, String> {
     if buf.len() < 512 {
-        return Err("文件过小，不可能是 boot 镜像".into());
+        return Err("File too small to be a boot image".into());
     }
     if &buf[0..8] != BOOT_MAGIC {
         return Err(format!(
-            "魔数错误：期望 ANDROID!，实际 {:?}",
+            "Magic error: expected ANDROID!, got {:?}",
             &buf[0..8.min(buf.len())]
         ));
     }
     let page_size = rd_u32(buf, 36);
     if page_size == 0 || (page_size & (page_size - 1)) != 0 {
-        return Err(format!("page_size 非法: {}", page_size));
+        return Err(format!("invalid page_size: {}", page_size));
     }
     let hv = rd_u32(buf, 40);
     let version = match hv {
@@ -102,7 +102,7 @@ pub fn parse(buf: &[u8]) -> Result<BootImage, String> {
         2 => Version::V2,
         3 => Version::V3,
         4 => Version::V4,
-        _ => return Err(format!("未知 header_version: {}", hv)),
+        _ => return Err(format!("Unknown header_version: {}", hv)),
     };
     // The fixed header fields must all be present before any indexed read.
     // V1 adds recovery_dtbo fields at 1632..1644, V2 adds dtb_size at 1648..1652.
@@ -113,7 +113,7 @@ pub fn parse(buf: &[u8]) -> Result<BootImage, String> {
     };
     if buf.len() < required_len {
         return Err(format!(
-            "boot 头长度不足: 版本 {:?} 需要 {} 字节，实际 {} 字节",
+            "boot header too short: version {:?} needs {} bytes, got {} bytes",
             version,
             required_len,
             buf.len()
@@ -189,12 +189,12 @@ pub fn decompress(data: &[u8]) -> Result<Vec<u8>, String> {
 
 fn gzip_decompress(data: &[u8]) -> Result<Vec<u8>, String> {
     // Zero-dependency DEFLATE/gzip from src/compress (ported from fs_toolkit-rs).
-    crate::compress::gzip_decompress(data).map_err(|e| format!("gzip 解压失败: {e}"))
+    crate::compress::gzip_decompress(data).map_err(|e| format!("gzip decompression failed: {e}"))
 }
 
 fn xz_decompress(data: &[u8]) -> Result<Vec<u8>, String> {
     // Zero-dependency XZ/LZMA2 from src/compress (ported from fs_toolkit-rs).
-    crate::compress::xz_decompress(data).map_err(|e| format!("xz 解压失败: {e}"))
+    crate::compress::xz_decompress(data).map_err(|e| format!("xz decompression failed: {e}"))
 }
 
 fn lz4_legacy_decompress(data: &[u8]) -> Result<Vec<u8>, String> {
@@ -208,7 +208,7 @@ fn lz4_legacy_decompress(data: &[u8]) -> Result<Vec<u8>, String> {
             break;
         }
         if pos + csize > data.len() {
-            return Err("lz4 legacy: 块长度越界".into());
+            return Err("lz4 legacy: block length out of bounds".into());
         }
         let block = &data[pos..pos + csize];
         pos += csize;
@@ -219,9 +219,9 @@ fn lz4_legacy_decompress(data: &[u8]) -> Result<Vec<u8>, String> {
 
 fn lz4_frame_decompress(data: &[u8]) -> Result<Vec<u8>, String> {
     let mut pos = 4;
-    let flg = *data.get(pos).ok_or("lz4 frame: 截断")?;
+    let flg = *data.get(pos).ok_or("lz4 frame: truncated")?;
     pos += 1;
-    let _bd = *data.get(pos).ok_or("lz4 frame: 截断")?; // BD: maximum block size
+    let _bd = *data.get(pos).ok_or("lz4 frame: truncated")?; // BD: maximum block size
     pos += 1;
     let content_size = (flg & 0x08) != 0;
     let dict_id = (flg & 0x01) != 0;
@@ -247,7 +247,7 @@ fn lz4_frame_decompress(data: &[u8]) -> Result<Vec<u8>, String> {
         let uncompressed = (raw & 0x8000_0000) != 0;
         let size = (raw & 0x7FFF_FFFF) as usize;
         if pos + size > data.len() {
-            return Err("lz4 frame: 块长度越界".into());
+            return Err("lz4 frame: block length out of bounds".into());
         }
         let block = &data[pos..pos + size];
         pos += size;
@@ -282,7 +282,7 @@ pub fn lz4_block_decompress(src: &[u8]) -> Result<Vec<u8>, String> {
             }
         }
         if pos + lit > slen {
-            return Err("lz4: literal 越界".into());
+            return Err("lz4: literal out of bounds".into());
         }
         out.extend_from_slice(&src[pos..pos + lit]);
         pos += lit;
@@ -290,12 +290,12 @@ pub fn lz4_block_decompress(src: &[u8]) -> Result<Vec<u8>, String> {
             break;
         }
         if pos + 2 > slen {
-            return Err("lz4: offset 截断".into());
+            return Err("lz4: offset truncated".into());
         }
         let offset = (src[pos] as usize) | ((src[pos + 1] as usize) << 8);
         pos += 2;
         if offset == 0 {
-            return Err("lz4: offset 为 0".into());
+            return Err("lz4: offset is 0".into());
         }
         let mut mlen = (token & 0x0F) as usize;
         if mlen == 15 {
@@ -311,7 +311,7 @@ pub fn lz4_block_decompress(src: &[u8]) -> Result<Vec<u8>, String> {
         mlen += 4;
         let start = match out.len().checked_sub(offset) {
             Some(s) => s,
-            None => return Err("lz4: 反向引用越界".into()),
+            None => return Err("lz4: back-reference out of bounds".into()),
         };
         for i in 0..mlen {
             let b = out[start + i];
@@ -345,7 +345,11 @@ pub fn parse_cpio(buf: &[u8]) -> Result<Vec<CpioEntry>, String> {
                 pos += 1;
                 continue;
             }
-            return Err(format!("cpio 魔数错误 @{}: {:?}", pos, &buf[pos..pos + 6]));
+            return Err(format!(
+                "cpio magic error @{}: {:?}",
+                pos,
+                &buf[pos..pos + 6]
+            ));
         }
         let hx = |o: usize| {
             let s = &buf[pos + o..pos + o + 8];
@@ -362,22 +366,24 @@ pub fn parse_cpio(buf: &[u8]) -> Result<Vec<CpioEntry>, String> {
         let name_end = name_pos
             .checked_add(namesize.saturating_sub(1))
             .filter(|&end| end <= buf.len())
-            .ok_or_else(|| format!("cpio 名称越界 @{}: namesize={}", pos, namesize))?;
+            .ok_or_else(|| format!("cpio name out of bounds @{}: namesize={}", pos, namesize))?;
         let name = String::from_utf8_lossy(&buf[name_pos..name_end]).into_owned();
         // newc alignment rules (same as the Linux initramfs parser):
         // the name field is aligned to (namesize+3)&!3, the data field to (filesize+3)&!3
-        let namefield_len = namesize.checked_add(3).ok_or("cpio namesize 溢出")? & !3;
+        let namefield_len = namesize.checked_add(3).ok_or("cpio namesize overflow")? & !3;
         let data_pos = pos
             .checked_add(110)
             .and_then(|v| v.checked_add(namefield_len))
-            .ok_or("cpio 数据偏移溢出")?;
+            .ok_or("cpio data offset overflow")?;
         let data_end = data_pos
-            .checked_add(filesize.checked_add(3).ok_or("cpio filesize 溢出")? & !3)
-            .ok_or("cpio 数据偏移溢出")?;
+            .checked_add(filesize.checked_add(3).ok_or("cpio filesize overflow")? & !3)
+            .ok_or("cpio data offset overflow")?;
         if name == "TRAILER!!!" {
             break;
         }
-        let data_limit = data_pos.checked_add(filesize).ok_or("cpio 数据偏移溢出")?;
+        let data_limit = data_pos
+            .checked_add(filesize)
+            .ok_or("cpio data offset overflow")?;
         let data = if filesize > 0 && data_limit <= buf.len() {
             buf[data_pos..data_limit].to_vec()
         } else {
@@ -392,7 +398,7 @@ pub fn parse_cpio(buf: &[u8]) -> Result<Vec<CpioEntry>, String> {
         });
         // A malformed entry must still advance the cursor to avoid an infinite loop.
         if data_end <= pos {
-            return Err(format!("cpio 条目未前进 @{}", pos));
+            return Err(format!("cpio entry did not advance @{}", pos));
         }
         pos = data_end;
     }

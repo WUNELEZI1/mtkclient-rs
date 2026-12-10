@@ -91,7 +91,7 @@ pub fn check(session: &mut dyn Session, part: &str) -> VerificationState {
             Ok(d) => d,
             Err(e) => {
                 return VerificationState::Unknown {
-                    reason: format!("读取 {} 失败: {}", name, e),
+                    reason: format!("Failed to read {}: {}", name, e),
                 };
             }
         };
@@ -104,7 +104,8 @@ pub fn check(session: &mut dyn Session, part: &str) -> VerificationState {
             } else {
                 VerificationState::Enabled {
                     source,
-                    detail: "vbmeta 未置位 HASHTREE_DISABLED / VERIFICATION_DISABLED".into(),
+                    detail: "vbmeta has neither HASHTREE_DISABLED nor VERIFICATION_DISABLED set"
+                        .into(),
                 }
             };
         }
@@ -126,11 +127,11 @@ pub fn check(session: &mut dyn Session, part: &str) -> VerificationState {
             VerificationState::Enabled {
                 source,
                 detail: format!(
-                    "设备{}锁且 dm_verity_state={}",
+                    "Device {} locked and dm_verity_state={}",
                     if v4.lock_state == 3 {
-                        "已解"
+                        "Unlocked"
                     } else {
-                        "未解"
+                        "Locked"
                     },
                     v4.dm_verity_state
                 ),
@@ -139,7 +140,7 @@ pub fn check(session: &mut dyn Session, part: &str) -> VerificationState {
     }
 
     VerificationState::Unknown {
-        reason: "既读不到 vbmeta，也读不到可解析的 seccfg".into(),
+        reason: "Neither vbmeta nor a parseable seccfg could be read".into(),
     }
 }
 
@@ -151,13 +152,16 @@ pub fn warn_after_write(session: &mut dyn Session, part: &str) {
     }
     match check(session, part) {
         VerificationState::Disabled { source } => {
-            info!("AVB 体检通过: 验证已关闭（{}）", source);
+            info!(
+                "AVB health check passed: verification disabled ({})",
+                source
+            );
         }
         VerificationState::Enabled { source, detail } => {
             eprintln!(
                 "{}",
                 format!(
-                    "警告: 已写入 {}，但设备 AVB 验证仍开启（{}；{}）",
+                    "Warning: wrote {}, but device AVB verification is still enabled ({}; {})",
                     part, source, detail
                 )
                 .red()
@@ -165,14 +169,14 @@ pub fn warn_after_write(session: &mut dyn Session, part: &str) {
             );
             eprintln!(
                 "{}",
-                "      未关闭验证时刷入修改过的镜像，开机可能校验失败、无法启动。\n\
-                     \x20     建议先执行 `mtkclient-rs vbmeta disable-verification`（或解锁 BL）再刷。".to_string()
+                "      Flashing a modified image while verification is on may fail to boot.\n\
+                     \x20     Run `mtkclient-rs vbmeta disable-verification` (or unlock the bootloader) first.".to_string()
                 .red()
             );
         }
         VerificationState::Unknown { reason } => {
             warn!(
-                "写入 {} 后无法确认 AVB 验证状态（{}）；如开机失败请检查 vbmeta",
+                "Wrote {} but could not confirm AVB verification state ({}); check vbmeta if boot fails",
                 part, reason
             );
         }
@@ -194,10 +198,14 @@ mod tests {
             "vendor_b",
             "dtbo",
         ] {
-            assert!(is_avb_protected(p), "{} 应受 AVB 保护", p);
+            assert!(is_avb_protected(p), "{} should be AVB-protected", p);
         }
         for p in ["vbmeta", "vbmeta_a", "userdata", "persist", "nvram"] {
-            assert!(!is_avb_protected(p), "{} 不应触发 AVB 警告", p);
+            assert!(
+                !is_avb_protected(p),
+                "{} should not trigger an AVB warning",
+                p
+            );
         }
     }
 
@@ -218,11 +226,11 @@ mod tests {
             VerificationState::Enabled { source, .. } => {
                 assert!(
                     source.contains("vbmeta_a"),
-                    "应优先读同槽位 vbmeta，实际: {}",
+                    "Should read the same-slot vbmeta first, got: {}",
                     source
                 );
             }
-            other => panic!("v5-clean 的 vbmeta flags=0，应为 Enabled: {:?}", other),
+            other => panic!("v5-clean vbmeta flags=0, expected Enabled: {:?}", other),
         }
     }
 
@@ -237,9 +245,12 @@ mod tests {
         let mut s = ready_session(profile);
         match check(&mut s, "boot_a") {
             VerificationState::Disabled { source } => {
-                assert!(source.contains("lock_state=3"), "实际: {}", source)
+                assert!(source.contains("lock_state=3"), "actual: {}", source)
             }
-            other => panic!("解锁且 dm_verity=0 应判为 Disabled: {:?}", other),
+            other => panic!(
+                "unlocked with dm_verity=0 should be judged Disabled: {:?}",
+                other
+            ),
         }
     }
 

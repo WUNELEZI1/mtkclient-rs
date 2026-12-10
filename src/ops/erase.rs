@@ -33,7 +33,7 @@ impl Op for EraseOp {
     fn run(&self, ctx: &mut OpCtx<'_>) -> Result<OpOutcome, String> {
         let span = ctx.session.find_partition(&self.part)?;
         if span.size == 0 {
-            return Err(format!("分区 {} 大小为 0，无法擦除", self.part));
+            return Err(format!("Partition {} has size 0; cannot erase", self.part));
         }
 
         // Erase always requires confirmation (data cannot be recovered); unrecoverable partitions need a token every time
@@ -41,30 +41,32 @@ impl Op for EraseOp {
         ctx.confirm_action(
             "erase",
             danger,
-            &format!("擦除 {}（{} 字节）", self.part, span.size),
+            &format!("Erasing {} ({} bytes)", self.part, span.size),
         )?;
 
         info!(
-            "擦除 {} @ 0x{:X}（{} 字节）",
+            "Erasing {} @ 0x{:X} ({} bytes)",
             self.part, span.addr, span.size
         );
         let bytes = ctx.session.erase_partition(&self.part)?;
-        info!("擦除完成: {} ({} 字节)", self.part, bytes);
+        info!("Erase complete: {} ({} bytes)", self.part, bytes);
 
         let mut check_note = String::new();
         if self.check && span.size >= 512 {
             let head = ctx.session.read_flash(span.addr, 4096.min(span.size))?;
             let blank = head.iter().all(|b| *b == 0xFF || *b == 0x00);
             if !blank {
-                warn!("擦除后抽样读回非空（前 4 KiB 仍有数据），请检查 DA/存储状态");
-                check_note = "（抽样非空，建议复擦）".into();
+                warn!(
+                    "Post-erase sample readback is non-empty (first 4 KiB still has data); check DA/storage state"
+                );
+                check_note = "(sample non-empty; consider re-erasing)".into();
             } else {
-                check_note = "（抽样为空）".into();
+                check_note = "(sample empty)".into();
             }
         }
 
         Ok(OpOutcome {
-            summary: format!("已擦除 {}（{} 字节）{}", self.part, bytes, check_note),
+            summary: format!("Erased {} ({} bytes){}", self.part, bytes, check_note),
             artifacts: Vec::new(),
             facts: vec![
                 ("bytes".into(), bytes.to_string()),

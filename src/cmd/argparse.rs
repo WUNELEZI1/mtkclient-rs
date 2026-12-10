@@ -45,14 +45,14 @@ fn take_value<'a>(
             *i += 1;
             args.get(*i)
                 .map(String::as_str)
-                .ok_or_else(|| ParseError(format!("{flag} 缺少参数值")))
+                .ok_or_else(|| ParseError(format!("{flag} is missing a value")))
         }
     }
 }
 
 fn parse_typed<T: std::str::FromStr>(raw: &str, flag: &str) -> Result<T, ParseError> {
     raw.parse::<T>()
-        .map_err(|_| ParseError(format!("{flag} 的参数 '{raw}' 不是合法数值")))
+        .map_err(|_| ParseError(format!("Argument '{raw}' for {flag} is not a valid number")))
 }
 
 /// Parse an argv slice (including `argv[0]`) into [`Cli`].
@@ -127,7 +127,7 @@ pub fn parse_from(argv: Vec<String>) -> Result<Cli, ParseError> {
                     "false" | "0" => false,
                     _ => {
                         return Err(ParseError(format!(
-                            "--patch_da 的参数 '{v}' 非法（true/false）"
+                            "Invalid --patch_da argument '{v}' (true/false)"
                         )));
                     }
                 };
@@ -140,7 +140,7 @@ pub fn parse_from(argv: Vec<String>) -> Result<Cli, ParseError> {
                     "brom" | "preloader" | "auto"
                 ) {
                     return Err(ParseError(format!(
-                        "--mode 的参数 '{v}' 非法（brom/preloader/auto）"
+                        "Invalid --mode argument '{v}' (brom/preloader/auto)"
                     )));
                 }
                 cli.mode = v.to_ascii_lowercase();
@@ -150,7 +150,7 @@ pub fn parse_from(argv: Vec<String>) -> Result<Cli, ParseError> {
                 // Accept every registry technique + CVE alias; see `exploit list`.
                 if ExploitKind::from_cli(v).is_none() {
                     return Err(ParseError(format!(
-                        "--exploit 的参数 '{v}' 非法；用 `exploit list` 查看全部技术，常见值: kamakiri2/carbonara/heapb8/cve-20069"
+                        "Invalid --exploit argument '{v}'; use `exploit list` to list all techniques; common values: kamakiri2/carbonara/heapb8/cve-20069"
                     )));
                 }
                 cli.exploit = Some(v.to_string());
@@ -159,7 +159,7 @@ pub fn parse_from(argv: Vec<String>) -> Result<Cli, ParseError> {
                 let v = take_value(args, &mut i, inline, "--da_x_speed")?;
                 let speed = parse_typed::<u8>(v, "--da_x_speed")?;
                 if !(1..=3).contains(&speed) {
-                    return Err(ParseError("--da_x_speed 必须在 1..=3".into()));
+                    return Err(ParseError("--da_x_speed must be in 1..=3".into()));
                 }
                 cli.da_x_speed = speed;
             }
@@ -173,7 +173,7 @@ pub fn parse_from(argv: Vec<String>) -> Result<Cli, ParseError> {
             "--max-retries" => typed_plain!(max_retries, "--max-retries", u32),
             // Unknown root flag: mirror clap's strict behavior (error, don't silently ignore).
             other => {
-                return Err(ParseError(format!("未知选项: {other}")));
+                return Err(ParseError(format!("Unknown option: {other}")));
             }
         }
         i += 1;
@@ -203,7 +203,10 @@ mod tests {
         assert!(!cli.usb_log);
         assert!(cli.patch_da);
         assert!(!cli.no_elevate);
-        assert_eq!(cli.mode, "auto", "小白友好的默认应为自动探测");
+        assert_eq!(
+            cli.mode, "auto",
+            "The beginner-friendly default should be auto-detection"
+        );
         assert_eq!(cli.da_x_speed, 3);
         assert!(!cli.sim_chaos);
         assert_eq!(cli.max_retries, 3);
@@ -328,7 +331,7 @@ mod tests {
         ] {
             assert!(
                 parse_from(argv(&["--exploit", name])).is_ok(),
-                "应接受 --exploit {name}"
+                "Should accept --exploit {name}"
             );
         }
         assert!(parse_from(argv(&["--exploit", "nonsense"])).is_err());

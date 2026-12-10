@@ -45,24 +45,24 @@ const REENUM_WAIT_MS: u64 = 2500;
 /// Switch the BROM device to the WinUSB driver (Zadig-style)
 pub fn switch_to_winusb() -> Result<(), String> {
     info!(
-        "[DRIVER] 切换 BROM 设备 (0x{:04X}:0x{:04X}) 到 WinUSB 驱动（Zadig 风格）...",
+        "[DRIVER] switching BROM device (0x{:04X}:0x{:04X}) to the WinUSB driver (Zadig style)...",
         MTK_VID, MTK_BROM_PID
     );
 
     if !super::admin::is_admin() {
-        return Err("需要管理员权限才能切换驱动".to_string());
+        return Err("Administrator privileges are required to switch the driver".to_string());
     }
 
     // Step 1: fast path — skip only when SetupAPI confirms the current service is WinUSB/libwdi
     if current_driver_is_winusb() {
-        info!("[DRIVER] SetupAPI 确认设备已是 WinUSB，无需切换");
+        info!("[DRIVER] SetupAPI confirms the device is already WinUSB; no switch needed");
         return Ok(());
     }
 
     let mut last_err = String::new();
     for attempt in 1..=INSTALL_RETRY_COUNT {
         info!(
-            "[DRIVER] WinUSB 安装尝试 {}/{}",
+            "[DRIVER] WinUSB install attempt {}/{}",
             attempt, INSTALL_RETRY_COUNT
         );
 
@@ -71,7 +71,10 @@ pub fn switch_to_winusb() -> Result<(), String> {
             Ok(d) => d,
             Err(e) => {
                 last_err = e;
-                warn!("[DRIVER] 第 {} 次未找到设备: {}", attempt, last_err);
+                warn!(
+                    "[DRIVER] device not found on attempt {}: {}",
+                    attempt, last_err
+                );
                 if attempt < INSTALL_RETRY_COUNT {
                     let delay = INSTALL_BACKOFF_BASE_MS * (1u64 << (attempt - 1));
                     std::thread::sleep(Duration::from_millis(delay));
@@ -82,10 +85,11 @@ pub fn switch_to_winusb() -> Result<(), String> {
 
         // Step 3: generate the WinUSB INF with wdi-rs prepare_driver
         let inf_dir = get_inf_dir();
-        std::fs::create_dir_all(&inf_dir).map_err(|e| format!("创建 INF 目录失败: {}", e))?;
+        std::fs::create_dir_all(&inf_dir)
+            .map_err(|e| format!("Failed to create the INF directory: {}", e))?;
 
         info!(
-            "[DRIVER] wdi-rs prepare_driver - 生成/签名 WinUSB INF: {}\\{}",
+            "[DRIVER] wdi-rs prepare_driver - generate/sign WinUSB INF: {}\\{}",
             inf_dir.display(),
             INF_NAME
         );
@@ -101,11 +105,13 @@ pub fn switch_to_winusb() -> Result<(), String> {
             use_wcid_driver: false,
         };
 
-        let inf_dir_str = inf_dir.to_str().ok_or("INF 目录路径包含非 UTF-8 字符")?;
+        let inf_dir_str = inf_dir
+            .to_str()
+            .ok_or("INF directory path contains non-UTF-8 characters")?;
         if let Err(e) = prepare_driver(&device, inf_dir_str, INF_NAME, &options) {
-            last_err = format!("wdi-rs prepare_driver 失败: {}", e);
+            last_err = format!("wdi-rs prepare_driver failed: {}", e);
             warn!(
-                "[DRIVER] 第 {} 次 prepare_driver 失败: {}",
+                "[DRIVER] prepare_driver attempt {} failed: {}",
                 attempt, last_err
             );
             if attempt < INSTALL_RETRY_COUNT {
@@ -114,13 +120,16 @@ pub fn switch_to_winusb() -> Result<(), String> {
             }
             continue;
         }
-        info!("[DRIVER] WinUSB INF 已生成、签名、并注册到驱动商店");
+        info!("[DRIVER] WinUSB INF generated, signed, and registered in the driver store");
 
         // Step 4: force-install via the Windows API
-        info!("[DRIVER] 调用 UpdateDriverForPlugAndPlayDevicesW (INSTALLFLAG_FORCE)...");
+        info!("[DRIVER] calling UpdateDriverForPlugAndPlayDevicesW (INSTALLFLAG_FORCE)...");
         if let Err(e) = force_install_via_api(&device, &inf_dir) {
-            last_err = format!("强制安装失败: {}", e);
-            warn!("[DRIVER] 第 {} 次强制安装失败: {}", attempt, last_err);
+            last_err = format!("Forced install failed: {}", e);
+            warn!(
+                "[DRIVER] forced install attempt {} failed: {}",
+                attempt, last_err
+            );
             if attempt < INSTALL_RETRY_COUNT {
                 let delay = INSTALL_BACKOFF_BASE_MS * (1u64 << (attempt - 1));
                 std::thread::sleep(Duration::from_millis(delay));
@@ -132,19 +141,29 @@ pub fn switch_to_winusb() -> Result<(), String> {
         // On some machines the device stays bound to the old driver after the first install; a re-enumeration is required to switch to WinUSB reliably.
         match unsafe { super::setupapi::find_and_restart_brom_device() } {
             Ok(()) => {
-                info!("[DRIVER] 已触发设备重枚举，等待 WinUSB 驱动生效...");
+                info!(
+                    "[DRIVER] device re-enumeration triggered; waiting for the WinUSB driver to take effect..."
+                );
                 std::thread::sleep(Duration::from_millis(REENUM_WAIT_MS));
             }
-            Err(e) => warn!("[DRIVER] 主动重枚举失败（依赖轮询兜底）: {}", e),
+            Err(e) => warn!(
+                "[DRIVER] proactive re-enumeration failed (relying on polling fallback): {}",
+                e
+            ),
         }
 
         // Step 6: SetupAPI verification (the driver becomes WinUSB after device re-enumeration)
         if poll_libusb_ready(POLL_TIMEOUT_SEC) {
-            info!("[DRIVER] 设备已切换到 WinUSB（验证通过）");
+            info!("[DRIVER] device switched to WinUSB (verified)");
             return Ok(());
         }
-        last_err = "WinUSB 强制安装后设备驱动未变为 WinUSB（轮询超时）".to_string();
-        warn!("[DRIVER] 第 {} 次验证失败: {}", attempt, last_err);
+        last_err =
+            "After forced WinUSB install the device driver did not become WinUSB (poll timeout)"
+                .to_string();
+        warn!(
+            "[DRIVER] verification attempt {} failed: {}",
+            attempt, last_err
+        );
         // Polling timed out but the device may still be online, merely stuck on the old driver: trigger one more
         // re-enumeration to nudge it, avoiding a full prepare cycle (saves time, improves first-install success).
         if attempt < INSTALL_RETRY_COUNT {
@@ -157,10 +176,10 @@ pub fn switch_to_winusb() -> Result<(), String> {
     }
 
     Err(format!(
-        "WinUSB 驱动安装失败（已重试 {} 次）: {}\n\
-         手动解决：以管理员身份打开设备管理器 → 找到 \"MTK USB Port\" / \"BROM\" 设备 → \
-         右键“更新驱动程序” → “浏览我的计算机以查找驱动” → 指向目录 '{}' → \
-         选择 {} 强制安装。",
+        "WinUSB driver install failed (after {} retries): {}\n\
+         Manual fix: open Device Manager as administrator -> find the \"MTK USB Port\" / \"BROM\" device -> \
+         right-click \"Update driver\" -> \"Browse my computer for drivers\" -> point to '{}' -> \
+         select {} to force-install.",
         INSTALL_RETRY_COUNT,
         last_err,
         get_inf_dir().display(),
@@ -171,13 +190,16 @@ pub fn switch_to_winusb() -> Result<(), String> {
 /// Find the BROM device with wdi-rs create_list (with retries, waiting for the device to stabilize)
 fn find_brom_device() -> Result<wdi_rs::Device, String> {
     // The device may be re-enumerating after the COM port closes; give it some time
-    info!("[DRIVER] 等待设备稳定 ({}ms)...", STABILIZE_DELAY_MS);
+    info!(
+        "[DRIVER] waiting for the device to stabilize ({}ms)...",
+        STABILIZE_DELAY_MS
+    );
     std::thread::sleep(Duration::from_millis(STABILIZE_DELAY_MS));
 
     let mut last_err = String::new();
     for attempt in 1..=RETRY_COUNT {
         info!(
-            "[DRIVER] wdi-rs create_list 第 {}/{} 次尝试",
+            "[DRIVER] wdi-rs create_list attempt {}/{}",
             attempt, RETRY_COUNT
         );
 
@@ -192,20 +214,20 @@ fn find_brom_device() -> Result<wdi_rs::Device, String> {
                 for device in devices.iter() {
                     if device.vid == MTK_VID && device.pid == MTK_BROM_PID {
                         info!(
-                            "[DRIVER] 找到 BROM 设备: vid=0x{:04X} pid=0x{:04X} mi={}",
+                            "[DRIVER] found BROM device: vid=0x{:04X} pid=0x{:04X} mi={}",
                             device.vid, device.pid, device.mi
                         );
                         return Ok(device);
                     }
                 }
                 last_err = format!(
-                    "BROM 设备不在列表中 (VID=0x{:04X}, PID=0x{:04X})",
+                    "BROM device not in the list (VID=0x{:04X}, PID=0x{:04X})",
                     MTK_VID, MTK_BROM_PID
                 );
                 warn!("[DRIVER] {}", last_err);
             }
             Err(e) => {
-                last_err = format!("wdi-rs create_list 失败: {}", e);
+                last_err = format!("wdi-rs create_list failed: {}", e);
                 warn!("[DRIVER] {}", last_err);
             }
         }
@@ -236,7 +258,7 @@ fn get_inf_dir() -> PathBuf {
 fn force_install_via_api(device: &wdi_rs::Device, inf_dir: &std::path::Path) -> Result<(), String> {
     let inf_path = inf_dir.join(INF_NAME);
     if !inf_path.exists() {
-        return Err(format!("INF 文件不存在: {}", inf_path.display()));
+        return Err(format!("INF file does not exist: {}", inf_path.display()));
     }
 
     let inf_path_w: Vec<u16> = inf_path
@@ -250,12 +272,12 @@ fn force_install_via_api(device: &wdi_rs::Device, inf_dir: &std::path::Path) -> 
         .as_deref()
         .or(device.device_id.as_deref())
         .ok_or_else(|| {
-            "设备没有 hardware_id 或 device_id（无法调用 UpdateDriverForPlugAndPlayDevicesW)"
+            "Device has no hardware_id or device_id (cannot call UpdateDriverForPlugAndPlayDevicesW)"
                 .to_string()
         })?;
 
     info!(
-        "[DRIVER] 使用硬件 ID 调用 UpdateDriverForPlugAndPlayDevicesW: {}",
+        "[DRIVER] calling UpdateDriverForPlugAndPlayDevicesW with the hardware ID: {}",
         hardware_id
     );
 
@@ -279,13 +301,13 @@ fn force_install_via_api(device: &wdi_rs::Device, inf_dir: &std::path::Path) -> 
     if result == 0 {
         let err = std::io::Error::last_os_error();
         Err(format!(
-            "UpdateDriverForPlugAndPlayDevicesW 失败: {} (err={})",
+            "UpdateDriverForPlugAndPlayDevicesW failed: {} (err={})",
             err,
             err.raw_os_error().unwrap_or(0)
         ))
     } else {
         info!(
-            "[DRIVER] Windows API 强制安装成功 (reboot_required={})",
+            "[DRIVER] Windows API forced install succeeded (reboot_required={})",
             reboot_required
         );
         Ok(())
@@ -298,7 +320,7 @@ fn poll_libusb_ready(max_seconds: u32) -> bool {
         std::thread::sleep(Duration::from_millis(POLL_INTERVAL_MS));
         if current_driver_is_winusb() {
             info!(
-                "[DRIVER] SetupAPI 验证 WinUSB 通过 ({}×{}ms)",
+                "[DRIVER] SetupAPI verified WinUSB ({}x{}ms)",
                 i, POLL_INTERVAL_MS
             );
             return true;

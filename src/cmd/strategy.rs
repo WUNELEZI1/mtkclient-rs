@@ -38,14 +38,17 @@ pub fn cmd_strategy(args: &[String]) -> Result<(), String> {
     let state = build_state(args);
     let mode = Mode::Auto;
     println!(
-        "[strategy] 域={} 模式={} 设备: {}",
+        "[strategy] domain={} mode={} device: {}",
         domain,
         mode.label(),
         state.summary()
     );
-    println!("[strategy] 目标能力=[{}]", required.names().join(","));
     println!(
-        "[strategy] 三维权重: 触发=确定性 | 过程=风险/耗时(越低越稳) | 结果=能力增益; 稳定性优先\n"
+        "[strategy] target capability=[{}]",
+        required.names().join(",")
+    );
+    println!(
+        "[strategy] three-axis weights: trigger=certainty | process=risk/cost (lower is safer) | result=capability gain; stability first\n"
     );
 
     match domain.as_str() {
@@ -65,7 +68,7 @@ pub fn cmd_strategy(args: &[String]) -> Result<(), String> {
         }
         "os" => {
             let planner = OsAdaptPlanner::new(HostOs::current());
-            println!("[strategy] 主机 OS={}", planner.host().label());
+            println!("[strategy] host OS={}", planner.host().label());
             // OS adaptation grants no device capability; drive with an empty goal
             // to display its weighted read-only decisions.
             run(&planner, &state, CapabilitySet::EMPTY, "OsAdaptPlanner");
@@ -79,21 +82,21 @@ pub fn cmd_strategy(args: &[String]) -> Result<(), String> {
             run(&fp, &state, required, "FsPlanner");
             println!();
             let op = OsAdaptPlanner::new(HostOs::current());
-            println!("[strategy] 主机 OS={}", op.host().label());
+            println!("[strategy] host OS={}", op.host().label());
             run(&op, &state, CapabilitySet::EMPTY, "OsAdaptPlanner");
         }
         "m0" => {
             println!(
-                "[strategy] R9 M0 确定性悲观规划器（SSP+指数效用，无信念，写类不进自动规划）\n"
+                "[strategy] R9 M0 deterministic pessimistic planner (SSP + exponential utility, no belief, write-class excluded from auto-planning)\n"
             );
             // `--verify` runs the G1–G5 / AS1–AS6 acceptance audit instead of a plan.
             if flag(args, "--verify") {
                 let checks = m0::audit(required, mode, &state);
                 print!("{}", m0::render_audit(&checks));
                 if checks.iter().all(|c| c.ok) {
-                    println!("M0 验收结论: 全部通过");
+                    println!("M0 acceptance verdict: all checks passed");
                 } else {
-                    println!("M0 验收结论: 存在失败项");
+                    println!("M0 acceptance verdict: there are failing checks");
                 }
             } else {
                 let result = m0::plan(&state, required, mode);
@@ -110,16 +113,20 @@ fn run<P: StrategyPlanner>(planner: &P, state: &DeviceState, goal: CapabilitySet
     let mut frame = Frame::new(state, CapabilitySet::EMPTY, goal, 0);
     // Print the full weighted candidate table (feasible + excluded) for auditability.
     let cands: Vec<Candidate> = planner.candidates(&frame);
-    println!("  候选步骤 ({}):", cands.len());
+    println!("  candidate steps ({}):", cands.len());
     for c in &cands {
         println!(
-            "    {:<28} {:<7} 触{:>3} 过{:>3} 果{:>3} {} {}",
+            "    {:<28} {:<7} trg{:>3} prc{:>3} res{:>3} {} {}",
             c.key,
             c.phase,
             c.weights.trigger,
             c.weights.process,
             c.weights.result,
-            if c.feasible { "[可行]" } else { "[排除]" },
+            if c.feasible {
+                "[FEASIBLE]"
+            } else {
+                "[EXCLUDED]"
+            },
             c.why
         );
     }
@@ -158,7 +165,7 @@ fn build_state(args: &[String]) -> DeviceState {
 }
 
 fn usage() -> String {
-    "用法: strategy <exploit|fs|os|all|m0> [op] [--chip 0x6768] [--safety 0x6] [--attached] [--verify]\n  m0 --verify: 跑 G1–G5/AS1–AS6 验收审计（只读）".to_string()
+    "Usage: strategy <exploit|fs|os|all|m0> [op] [--chip 0x6768] [--safety 0x6] [--attached] [--verify]\n  m0 --verify: run the G1-G5/AS1-AS6 acceptance audit (read-only)".to_string()
 }
 
 fn flag(args: &[String], key: &str) -> bool {

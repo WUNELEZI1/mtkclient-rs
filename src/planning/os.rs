@@ -53,7 +53,7 @@ impl HostOs {
             Self::Linux => "libusb + udev（/dev/ttyACM*）",
             Self::Windows => "WinUSB / libusbK（COM*）",
             Self::MacOs => "libusb（/dev/cu.usbmodem*）",
-            Self::Unknown => "未知主机：使用通用 libusb 路径",
+            Self::Unknown => "Unknown host: using the generic libusb path",
         }
     }
 }
@@ -88,9 +88,9 @@ impl TargetOs {
 
     pub const fn path_hint(self) -> &'static str {
         match self {
-            Self::Android => "路径按 Android FBE（/data，ext4/f2fs/erofs）",
-            Self::Linux => "路径按 Linux（/，POSIX 分隔符）",
-            Self::Unknown => "路径未知：不假设分区布局",
+            Self::Android => "Path follows Android FBE (/data, ext4/f2fs/erofs)",
+            Self::Linux => "Path follows Linux (/, POSIX separators)",
+            Self::Unknown => "Unknown path: no assumption about the partition layout",
         }
     }
 }
@@ -132,7 +132,7 @@ impl StrategyPlanner for OsAdaptPlanner {
                 TriWeights::new(95, 10, 30),
                 30,
                 true,
-                format!("主机 {} / 目标 {}", self.host.label(), target.label()),
+                format!("host {} / target {}", self.host.label(), target.label()),
             ),
             Candidate::new(
                 format!("os:{}:usb", self.host.label()),
@@ -141,7 +141,7 @@ impl StrategyPlanner for OsAdaptPlanner {
                 TriWeights::new(90, 20, 55),
                 60,
                 true,
-                format!("USB 适配: {}", self.host.usb_hint()),
+                format!("USB adaptation: {}", self.host.usb_hint()),
             ),
             Candidate::new(
                 format!("os:{}:path", target.label()),
@@ -150,7 +150,7 @@ impl StrategyPlanner for OsAdaptPlanner {
                 TriWeights::new(85, 15, 70),
                 80,
                 target != TargetOs::Unknown,
-                format!("路径适配: {}", target.path_hint()),
+                format!("Path adaptation: {}", target.path_hint()),
             ),
         ]
     }

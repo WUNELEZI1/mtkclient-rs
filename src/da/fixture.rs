@@ -68,10 +68,10 @@ pub enum FixtureError {
 impl std::fmt::Display for FixtureError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            FixtureError::BadLine(n) => write!(f, "第 {} 行格式错误", n),
-            FixtureError::UnknownSegment(n) => write!(f, "第 {} 行未知段名", n),
-            FixtureError::BadHex(n) => write!(f, "第 {} 行 hex 非法", n),
-            FixtureError::LenMismatch(n) => write!(f, "第 {} 行长度与 len 不一致", n),
+            FixtureError::BadLine(n) => write!(f, "Line {} has a format error", n),
+            FixtureError::UnknownSegment(n) => write!(f, "Line {} has an unknown segment name", n),
+            FixtureError::BadHex(n) => write!(f, "Line {} has invalid hex", n),
+            FixtureError::LenMismatch(n) => write!(f, "Line {} length does not match len", n),
         }
     }
 }

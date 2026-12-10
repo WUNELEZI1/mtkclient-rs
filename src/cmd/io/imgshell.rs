@@ -27,7 +27,7 @@ pub fn cmd_imgshell(
     match kind {
         "boot" => shell_boot(da, args),
         "proinfo" => shell_proinfo(da, args),
-        _ => Err(format!("未知 fs_shell 模式: {kind}").into()),
+        _ => Err(format!("Unknown fs_shell mode: {kind}").into()),
     }
 }
 
@@ -38,14 +38,16 @@ fn load_source(
     file: Option<&String>,
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     if let Some(f) = file {
-        std::fs::read(f).map_err(|e| format!("读取 {f} 失败: {e}").into())
+        std::fs::read(f).map_err(|e| format!("Failed to read {f}: {e}").into())
     } else {
-        let (addr, size) = da
-            .find_partition_addr(partition)
-            .map_err(|e| format!("查找 {partition} 分区失败: {e}（可显式指定文件路径）"))?;
-        info!("读取 {partition} 分区: 0x{addr:X}, {} 字节", size);
+        let (addr, size) = da.find_partition_addr(partition).map_err(|e| {
+            format!(
+                "Failed to find partition {partition}: {e} (you may specify a file path explicitly)"
+            )
+        })?;
+        info!("Reading partition {partition}: 0x{addr:X}, {} bytes", size);
         da.readflash_data(addr, size)
-            .map_err(|e| format!("读取 {partition} 失败: {e}").into())
+            .map_err(|e| format!("Failed to read {partition}: {e}").into())
     }
 }
 
@@ -57,25 +59,26 @@ fn shell_boot(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn std::err
     let file = args.first();
     let buf = load_source(da, "boot", file)?;
 
-    let bi = parse_boot(&buf).map_err(|e| format!("boot 头解析失败: {e}"))?;
+    let bi = parse_boot(&buf).map_err(|e| format!("boot header parse failed: {e}"))?;
     if bi.ramdisk_size == 0 {
-        return Err("该 boot 镜像无 ramdisk（cpio 浏览不可用）".into());
+        return Err("This boot image has no ramdisk (cpio browser unavailable)".into());
     }
     let ramdisk = crate::format::boot::slice(&buf, bi.ramdisk_off, bi.ramdisk_size)?;
-    let cpio = decompress(ramdisk).map_err(|e| format!("ramdisk 解压失败: {e}"))?;
-    let entries = parse_cpio(&cpio).map_err(|e| format!("cpio 解析失败: {e}"))?;
+    let cpio = decompress(ramdisk).map_err(|e| format!("ramdisk decompression failed: {e}"))?;
+    let entries = parse_cpio(&cpio).map_err(|e| format!("cpio parse failed: {e}"))?;
 
-    println!("{}", "═══ boot ramdisk (cpio) 浏览 ═══".cyan().bold());
+    println!("{}", "═══ boot ramdisk (cpio) browser ═══".cyan().bold());
     println!(
-        "  镜像: {}",
-        file.cloned().unwrap_or_else(|| "设备 boot 分区".into())
+        "  image: {}",
+        file.cloned()
+            .unwrap_or_else(|| "device boot partition".into())
     );
-    println!("  版本: {:?}  page_size: {}", bi.version, bi.page_size);
+    println!("  version: {:?}  page_size: {}", bi.version, bi.page_size);
     println!("  cmdline: {}", bi.cmdline);
-    println!("  cpio 条目: {}", entries.len());
+    println!("  cpio entries: {}", entries.len());
     println!(
         "{}",
-        "命令: ls [path] | cat <file> | extract <dir> | info | quit".dimmed()
+        "Commands: ls [path] | cat <file> | extract <dir> | info | quit".dimmed()
     );
 
     let mut stdin = std::io::stdin().lock();
@@ -102,7 +105,7 @@ fn shell_boot(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn std::err
                 if bi.dtb_size > 0 {
                     println!("  dtb: off={} size={}", bi.dtb_offset, bi.dtb_size);
                 }
-                println!("  cpio 条目数: {}", entries.len());
+                println!("  cpio entries: {}", entries.len());
             }
             "ls" => {
                 let prefix = rest.first().copied().unwrap_or("");
@@ -128,16 +131,16 @@ fn shell_boot(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn std::err
                         format!("{:04o}", e.mode & 0o7777).dimmed()
                     );
                 }
-                println!("{}", format!("共 {shown} 条").dimmed());
+                println!("{}", format!("{shown} entries total").dimmed());
             }
             "cat" => {
-                let name = rest.first().ok_or("用法: cat <file>")?;
+                let name = rest.first().ok_or("Usage: cat <file>")?;
                 match entries.iter().find(|e| e.name == *name) {
                     Some(e) => {
                         std::io::stdout().write_all(&e.data).ok();
                         println!();
                     }
-                    None => println!("{}", format!("未找到: {name}").red()),
+                    None => println!("{}", format!("Not found: {name}").red()),
                 }
             }
             "extract" => {
@@ -155,11 +158,11 @@ fn shell_boot(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn std::err
                         n += 1;
                     }
                 }
-                println!("{}", format!("已导出 {n} 个条目到 {dir}/").green());
+                println!("{}", format!("Exported {n} entries to {dir}/").green());
             }
             other => println!(
                 "{}",
-                format!("未知命令: {other}（ls/cat/extract/info/quit）").yellow()
+                format!("Unknown command: {other} (ls/cat/extract/info/quit)").yellow()
             ),
         }
     }
@@ -175,12 +178,13 @@ fn shell_proinfo(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn std::
     let buf = load_source(da, "proinfo", file)?;
     let analysis = proinfo::parse(&buf);
 
-    println!("{}", "═══ proinfo 浏览 ═══".cyan().bold());
+    println!("{}", "═══ proinfo browser ═══".cyan().bold());
     println!(
-        "  镜像: {}",
-        file.cloned().unwrap_or_else(|| "设备 proinfo 分区".into())
+        "  image: {}",
+        file.cloned()
+            .unwrap_or_else(|| "device proinfo partition".into())
     );
-    println!("{}", "命令: show | raw <len> | quit".dimmed());
+    println!("{}", "Commands: show | raw <len> | quit".dimmed());
 
     let mut stdin = std::io::stdin().lock();
     loop {
@@ -200,7 +204,7 @@ fn shell_proinfo(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn std::
             "show" => {
                 println!(
                     "{}",
-                    format!("==== proinfo 解析 ({} 字节) ====", buf.len()).bold()
+                    format!("==== proinfo parse ({} bytes) ====", buf.len()).bold()
                 );
                 if let Some(m) = &analysis.magic {
                     println!("  magic  : {m}");
@@ -209,7 +213,7 @@ fn shell_proinfo(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn std::
                     println!("  version: {v}");
                 }
                 if !analysis.blocks.is_empty() {
-                    println!("  块表(有 magic):");
+                    println!("  block table (with magic):");
                     for b in &analysis.blocks {
                         println!(
                             "    {:<20} offset={:#x} length={}",
@@ -217,7 +221,7 @@ fn shell_proinfo(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn std::
                         );
                     }
                 } else {
-                    println!("  未识别到 PROINFO magic；启发式扫描候选:");
+                    println!("  PROINFO magic not recognized; heuristic scan candidates:");
                     for b in &analysis.scan {
                         println!(
                             "    {:<20} offset={:#x} length={}",
@@ -225,7 +229,9 @@ fn shell_proinfo(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn std::
                         );
                     }
                     if analysis.scan.is_empty() {
-                        println!("    (无候选，可能布局与假定格式不同)");
+                        println!(
+                            "    (no candidates; the layout may differ from the assumed format)"
+                        );
                     }
                 }
             }
@@ -234,7 +240,10 @@ fn shell_proinfo(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn std::
                 let len = len.min(buf.len());
                 dump_hex(&buf[..len]);
             }
-            other => println!("{}", format!("未知命令: {other}（show/raw/quit）").yellow()),
+            other => println!(
+                "{}",
+                format!("Unknown command: {other} (show/raw/quit)").yellow()
+            ),
         }
     }
     Ok(())

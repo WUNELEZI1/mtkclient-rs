@@ -35,7 +35,7 @@ impl SuperMetadata {
         // Step 1: scan for the Header magic "0PLA"
         let header_offset = Self::find_header_magic(data, max_scan)?;
         debug!(
-            "找到 LP_METADATA_HEADER_MAGIC at offset 0x{:04X}",
+            "Found LP_METADATA_HEADER_MAGIC at offset 0x{:04X}",
             header_offset
         );
 
@@ -77,7 +77,7 @@ impl SuperMetadata {
             header.partitions.num_entries,
             header.partitions.entry_size as usize,
         )?;
-        debug!("解析 {} 个 logical partition", partitions.len());
+        debug!("Parsed {} logical partitions", partitions.len());
 
         let extents = Self::parse_extents(
             data,
@@ -85,7 +85,7 @@ impl SuperMetadata {
             header.extents.num_entries,
             header.extents.entry_size as usize,
         )?;
-        debug!("解析 {} 个 extent", extents.len());
+        debug!("Parsed {} extents", extents.len());
 
         let groups = Self::parse_groups(
             data,
@@ -93,7 +93,7 @@ impl SuperMetadata {
             header.groups.num_entries,
             header.groups.entry_size as usize,
         );
-        debug!("解析 {} 个 group", groups.len());
+        debug!("Parsed {} groups", groups.len());
 
         // Determine block_size: prefer geometry, otherwise default to 512
         let block_size = geometry
@@ -131,7 +131,7 @@ impl SuperMetadata {
             }
         }
         Err(format!(
-            "未找到 LP_METADATA_HEADER_MAGIC (0x{:08X})，扫描范围 0..0x{:X}",
+            "LP_METADATA_HEADER_MAGIC (0x{:08X}) not found; scan range 0..0x{:X}",
             HEADER_MAGIC, max_scan
         ))
     }
@@ -151,7 +151,10 @@ impl SuperMetadata {
             }
             let magic = u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap());
             if magic == GEOMETRY_MAGIC {
-                debug!("找到 LP_METADATA_GEOMETRY_MAGIC at offset 0x{:04X}", offset);
+                debug!(
+                    "Found LP_METADATA_GEOMETRY_MAGIC at offset 0x{:04X}",
+                    offset
+                );
                 // AOSP fixes the sector size at 512 (LP_SECTOR_SIZE); some vendors store
                 // logical_block_size at geometry offset 48 (4096 is common). In the AOSP spec
                 // that offset is actually the low half of first_logical_sector (uint64), so reading it
@@ -169,7 +172,7 @@ impl SuperMetadata {
                 return Some(LpMetadataGeometry { logical_block_size });
             }
         }
-        warn!("未找到 LP_METADATA_GEOMETRY_MAGIC，使用默认值");
+        warn!("LP_METADATA_GEOMETRY_MAGIC not found; using defaults");
         None
     }
 
@@ -182,7 +185,7 @@ impl SuperMetadata {
         const MIN_HEADER_SIZE: usize = 128;
         if offset + MIN_HEADER_SIZE > data.len() {
             return Err(format!(
-                "数据不足，Header 需要 {} 字节，可用 {} 字节",
+                "Insufficient data: header needs {} bytes, {} available",
                 MIN_HEADER_SIZE,
                 data.len().saturating_sub(offset)
             ));
@@ -191,7 +194,7 @@ impl SuperMetadata {
         let magic = u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap());
         if magic != HEADER_MAGIC {
             return Err(format!(
-                "Header magic 不匹配: 期望 0x{:08X}, 实际 0x{:08X}",
+                "Header magic mismatch: expected 0x{:08X}, got 0x{:08X}",
                 HEADER_MAGIC, magic
             ));
         }
@@ -224,7 +227,7 @@ impl SuperMetadata {
     fn read_table_descriptor(data: &[u8], offset: usize) -> Result<TableDescriptor, String> {
         if offset + 12 > data.len() {
             return Err(format!(
-                "数据不足，无法读取 TableDescriptor at 0x{:X}",
+                "Insufficient data; cannot read TableDescriptor at 0x{:X}",
                 offset
             ));
         }
@@ -247,7 +250,7 @@ impl SuperMetadata {
     ) -> Result<Vec<LpMetadataPartition>, String> {
         if entry_size < 48 {
             return Err(format!(
-                "Partition entry_size {} 过小（至少 48）",
+                "Partition entry_size {} too small (min 48)",
                 entry_size
             ));
         }
@@ -258,7 +261,7 @@ impl SuperMetadata {
         for i in 0..count {
             let eo = offset + i as usize * entry_size;
             if eo + entry_size > data.len() {
-                warn!("Partition[{}] 超出数据范围", i);
+                warn!("Partition[{}] exceeds data bounds", i);
                 break;
             }
 
@@ -303,7 +306,10 @@ impl SuperMetadata {
         entry_size: usize,
     ) -> Result<Vec<LpMetadataExtent>, String> {
         if entry_size < 24 {
-            return Err(format!("Extent entry_size {} 过小（至少 24）", entry_size));
+            return Err(format!(
+                "Extent entry_size {} too small (min 24)",
+                entry_size
+            ));
         }
 
         let mut extents = Vec::with_capacity(count as usize);
@@ -311,7 +317,7 @@ impl SuperMetadata {
         for i in 0..count {
             let eo = offset + i as usize * entry_size;
             if eo + entry_size > data.len() {
-                warn!("Extent[{}] 超出数据范围", i);
+                warn!("Extent[{}] exceeds data bounds", i);
                 break;
             }
 
@@ -352,7 +358,7 @@ impl SuperMetadata {
         entry_size: usize,
     ) -> Vec<LpMetadataGroup> {
         if entry_size < 48 {
-            warn!("Group entry_size {} 过小（至少 48）", entry_size);
+            warn!("Group entry_size {} too small (min 48)", entry_size);
             return Vec::new();
         }
 

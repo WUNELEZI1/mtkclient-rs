@@ -55,7 +55,7 @@ impl Explorer {
                 let inode_data = read_inode(read_fn, &lp, &sb, inode_num)?;
                 let mode = get_inode_mode(&inode_data);
                 if !is_dir_mode(mode) {
-                    return Err("不是目录".into());
+                    return Err("Not a directory".into());
                 }
             }
 
@@ -88,7 +88,7 @@ impl Explorer {
                         self.current_path = try_path;
                         return Ok(());
                     } else {
-                        return Err("不是目录".into());
+                        return Err("Not a directory".into());
                     }
                 }
                 Err(_) => {
@@ -116,7 +116,7 @@ impl Explorer {
             let inode_data = read_inode(read_fn, &lp, &sb, inode_num)?;
             let mode = get_inode_mode(&inode_data);
             if !is_dir_mode(mode) {
-                return Err("不是目录".into());
+                return Err("Not a directory".into());
             }
         }
 
@@ -154,7 +154,7 @@ impl Explorer {
 
         let (part_name, sub_path) = self.split_target(target)?;
         if part_name.is_empty() {
-            return Err("用法: tree <partition>[/path] [depth]".into());
+            return Err("Usage: tree <partition>[/path] [depth]".into());
         }
 
         let part_idx = self.find_partition(&part_name)?;
@@ -192,7 +192,7 @@ impl Explorer {
             Ok(d) => d,
             Err(e) => {
                 // non-extent inode / legacy ext format, etc.: skip without crashing
-                println!("{}(读取失败: {})", prefix, e);
+                println!("{}(read failed: {})", prefix, e);
                 return Ok(());
             }
         };
@@ -241,8 +241,8 @@ impl Explorer {
         let part = &self.partitions[part_idx];
         let total_size = self.partition_size(part_idx);
 
-        println!("分区名: {}", part.name);
-        println!("大小:   {} ({} bytes)", fmt_size(total_size), total_size);
+        println!("Partition name: {}", part.name);
+        println!("Size:   {} ({} bytes)", fmt_size(total_size), total_size);
 
         let mut tags = Vec::new();
         if (part.attributes & LP_ATTR_READONLY) != 0 {
@@ -256,14 +256,14 @@ impl Explorer {
             }
         }
         println!(
-            "标记:   {}",
+            "Flags:   {}",
             if tags.is_empty() {
-                "无".to_string()
+                "None".to_string()
             } else {
                 tags.join(" ")
             }
         );
-        println!("Extent:  {} 段", part.num_extents);
+        println!("Extent:  {} extents", part.num_extents);
 
         for i in 0..part.num_extents {
             let ext_idx = part.first_extent_index + i;
@@ -283,14 +283,14 @@ impl Explorer {
         match read_ext4_superblock(read_fn, &lp) {
             Ok(sb) => {
                 println!();
-                println!("文件系统: ext4");
-                println!("块大小:   {} bytes", sb.block_size);
-                println!("Inode/组: {}", sb.inodes_per_group);
-                println!("Inode大小: {} bytes", sb.inode_size);
+                println!("Filesystem: ext4");
+                println!("Block size: {} bytes", sb.block_size);
+                println!("Inode/group: {}", sb.inodes_per_group);
+                println!("Inode size: {} bytes", sb.inode_size);
             }
             Err(_) => {
                 println!();
-                println!("文件系统: 未知（无法读取 ext4 superblock）");
+                println!("Filesystem: unknown (cannot read the ext4 superblock)");
             }
         }
 

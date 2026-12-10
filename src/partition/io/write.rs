@@ -59,16 +59,16 @@ impl<'a> DAXFlash<'a> {
         );
 
         // Open the file (streaming read to avoid loading it all into memory)
-        let file = std::fs::File::open(in_file).map_err(|e| format!("无法打开文件: {}", e))?;
+        let file = std::fs::File::open(in_file).map_err(|e| format!("Cannot open file: {}", e))?;
         let file_meta = file
             .metadata()
-            .map_err(|e| format!("无法获取文件元数据: {}", e))?;
+            .map_err(|e| format!("Cannot get file metadata: {}", e))?;
         let file_size = file_meta.len();
 
         // Try to resolve special partitions first (boot1/boot2/rpmb)
         let (parttype, addr, part_size) =
             if let Some((pt, addr, size)) = self.resolve_special_partition(part_name) {
-                info!("写入特殊分区 {} (parttype={})", part_name, pt);
+                info!("Writing special partition {} (parttype={})", part_name, pt);
                 (pt, addr, size)
             } else {
                 // No GPT cache: try the gpt.bin cache first, then read from the device
@@ -83,15 +83,15 @@ impl<'a> DAXFlash<'a> {
         // Validate: the file must not exceed the partition size
         if file_size > part_size {
             return Err(format!(
-                "文件大小 ({}) 超过分区 {} 容量 ({} 字节)，写入被拒绝",
+                "File size ({}) exceeds partition {} capacity ({} bytes); write refused",
                 file_size, part_name, part_size
             ));
         }
         if file_size == part_size {
-            info!("  文件大小与分区容量完全匹配");
+            info!("  file size exactly matches partition capacity");
         } else {
             info!(
-                "  文件大小: {} 字节, 分区容量: {} 字节",
+                "  file size: {} bytes, partition capacity: {} bytes",
                 file_size, part_size
             );
         }
@@ -107,7 +107,7 @@ impl<'a> DAXFlash<'a> {
         let start_offset = match check_write_resume(in_file, addr, write_size) {
             Some(offset) => {
                 info!(
-                    "  断点续传: 从 0x{:X} ({}) 继续，已写入 {}/{} 字节 ({:.1}%)",
+                    "  resume: continuing from 0x{:X} ({}), written {}/{} bytes ({:.1}%)",
                     offset,
                     offset,
                     offset,
@@ -122,12 +122,12 @@ impl<'a> DAXFlash<'a> {
         // Open the file and seek to the resume position
         use std::io::{Seek, SeekFrom};
         let file_for_seek =
-            std::fs::File::open(in_file).map_err(|e| format!("无法打开文件: {}", e))?;
+            std::fs::File::open(in_file).map_err(|e| format!("Cannot open file: {}", e))?;
         let mut file_seekable = file_for_seek;
         if start_offset > 0 {
             file_seekable
                 .seek(SeekFrom::Start(start_offset))
-                .map_err(|e| format!("文件 seek 失败: {}", e))?;
+                .map_err(|e| format!("File seek failed: {}", e))?;
         }
 
         let remaining = write_size.saturating_sub(start_offset);
@@ -161,12 +161,12 @@ impl<'a> DAXFlash<'a> {
     /// Mirrors Python formatflash (xflash_lib.py:formatflash)
     /// Protocol: FORMAT command → send_param → wait for STATUS_COMPLETE (0x40040005)
     pub fn erase_partition(&mut self, part_name: &str) -> Result<(), String> {
-        info!("擦除分区 {}...", part_name);
+        info!("Erasing partition {}...", part_name);
 
         // Try to resolve special partitions first (boot1/boot2/rpmb)
         let (parttype, addr, size) =
             if let Some((pt, addr, size)) = self.resolve_special_partition(part_name) {
-                info!("擦除特殊分区 {} (parttype={})", part_name, pt);
+                info!("Erasing special partition {} (parttype={})", part_name, pt);
                 (pt, addr, size)
             } else {
                 // No GPT cache: read the GPT automatically
@@ -185,7 +185,7 @@ impl<'a> DAXFlash<'a> {
 
         let st = self.status()?;
         if st != 0 {
-            return Err(format!("FORMAT 命令 status error: 0x{:08X}", st));
+            return Err(format!("FORMAT command status error: 0x{:08X}", st));
         }
 
         // Send parameters: storage(4) + parttype(4) + addr(8) + size(8) + NandExtension(32)
@@ -215,7 +215,7 @@ impl<'a> DAXFlash<'a> {
             let elapsed = erase_start.elapsed().as_secs();
             if elapsed > 0 && elapsed % 5 == 0 {
                 info!(
-                    "  擦除中... 已等待 {}s (分区 {}, {:.2} MB)",
+                    "  erasing... waited {}s (partition {}, {:.2} MB)",
                     elapsed,
                     part_name,
                     size as f64 / 1024.0 / 1024.0
@@ -228,7 +228,7 @@ impl<'a> DAXFlash<'a> {
 
         // FORMAT success statuses: STATUS_COMPLETE or 0x00000000 (ACK)
         if status != STATUS_COMPLETE && status != 0x00000000 {
-            return Err(format!("擦除失败: status=0x{:08X}", status));
+            return Err(format!("Erase failed: status=0x{:08X}", status));
         }
 
         // An ACK must be sent after STATUS_COMPLETE to finish the FORMAT transaction,
@@ -242,7 +242,7 @@ impl<'a> DAXFlash<'a> {
         self.preloader.device.drain_pipes();
 
         info!(
-            "  擦除完成: 分区 {} (0x{:X} @ 0x{:X})",
+            "  erase complete: partition {} (0x{:X} @ 0x{:X})",
             part_name, size, addr
         );
         Ok(())

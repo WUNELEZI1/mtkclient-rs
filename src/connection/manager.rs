@@ -82,7 +82,7 @@ impl ConnectionManager {
             // must not grab or mask it.
             loop {
                 if crate::cancel::requested() {
-                    return Err("用户取消等待".to_string());
+                    return Err("User cancelled while waiting".to_string());
                 }
 
                 // 1. Check the BROM device first (PID=0x0003)
@@ -97,7 +97,7 @@ impl ConnectionManager {
                     #[cfg(target_os = "windows")]
                     UsbBusDetectionResult::SerialPort(ref port_name) => {
                         if !port_name.is_empty() {
-                            info!("[AUTO] 检测到 BROM COM 口: {}", port_name);
+                            info!("[AUTO] BROM COM port detected: {}", port_name);
                             match self.serial_handshake_and_switch(port_name, context) {
                                 Ok(preloader) => {
                                     info!("{}", crate::i18n::t("log_brom_com_ok").green().bold());
@@ -106,7 +106,7 @@ impl ConnectionManager {
                                     return Ok((preloader, DeviceMode::Brom));
                                 }
                                 Err(e) => {
-                                    trace!("[AUTO] BROM 串口握手失败: {}", e);
+                                    trace!("[AUTO] BROM serial handshake failed: {}", e);
                                 }
                             }
                         }
@@ -115,11 +115,14 @@ impl ConnectionManager {
                     #[cfg(target_os = "windows")]
                     UsbBusDetectionResult::Unknown(driver_mfg) => {
                         warn!(
-                            "[AUTO] BROM 设备驱动未知: {}，主动安装 WinUSB 驱动...",
+                            "[AUTO] BROM device driver unknown: {}; proactively installing the WinUSB driver...",
                             driver_mfg
                         );
                         if let Err(e) = crate::connection::driver::switch_to_winusb() {
-                            warn!("[AUTO] WinUSB 驱动安装失败: {}，将继续重试", e);
+                            warn!(
+                                "[AUTO] WinUSB driver install failed: {}; will keep retrying",
+                                e
+                            );
                         }
                     }
                     _ => {}
@@ -152,7 +155,7 @@ impl ConnectionManager {
                             // reuse (a DA does not survive process exit, and the constant PID made
                             // device_online match falsely).
                             info!(
-                                "[AUTO] 检测到 Preloader 设备: {} (PID={:04X})",
+                                "[AUTO] Preloader device detected: {} (PID={:04X})",
                                 p.port_name, info.pid
                             );
                             match self.preloader_serial_handshake(&p.port_name) {
@@ -165,7 +168,7 @@ impl ConnectionManager {
                                     return Ok((preloader, DeviceMode::Preloader));
                                 }
                                 Err(e) => {
-                                    warn!("[AUTO] Preloader 握手失败: {}", e);
+                                    warn!("[AUTO] Preloader handshake failed: {}", e);
                                 }
                             }
                         }
@@ -184,7 +187,7 @@ impl ConnectionManager {
         // relies on detect_brom_driver_from_usb_bus.
         if let Some((vid, pid, device_type)) = crate::usb::get_first_mtk_vid_pid() {
             info!(
-                "[USB] 启动诊断：nusb 已枚举到 MTK 设备 VID=0x{:04X} PID=0x{:04X} type={:?}",
+                "[USB] starting diagnostics: nusb enumerated an MTK device VID=0x{:04X} PID=0x{:04X} type={:?}",
                 vid, pid, device_type
             );
         }
@@ -201,7 +204,7 @@ impl ConnectionManager {
         loop {
             // Ctrl+C check: stop waiting when the user cancels
             if crate::cancel::requested() {
-                return Err("用户取消等待".to_string());
+                return Err("User cancelled while waiting".to_string());
             }
 
             let detection_result = detect_brom_driver_from_usb_bus();
@@ -210,7 +213,7 @@ impl ConnectionManager {
                 UsbBusDetectionResult::WinUsbReady => {
                     info!(
                         "{}",
-                        "[USB] 检测到 WinUSB 驱动 (libwdi)，直接走 WinUSB 直连"
+                        "[USB] WinUSB driver detected (libwdi); using direct WinUSB access"
                             .green()
                             .bold()
                     );
@@ -224,13 +227,15 @@ impl ConnectionManager {
                         // The device is on the USB bus with a serial driver, but no COM port name
                         // matched via the registry. Solution: enumerate all COM ports and try the
                         // BROM handshake on each.
-                        warn!("[COM] 注册表匹配不到 COM 口，枚举所有 COM 口逐个尝试握手...");
+                        warn!(
+                            "[COM] no COM port matched in the registry; enumerating all COM ports and trying each handshake..."
+                        );
 
                         let all_ports =
                             crate::connection::driver::detect::enumerate_all_com_ports();
                         if all_ports.is_empty() {
                             warn!(
-                                "[COM] 系统中没有任何 COM 口；当前仍是串口驱动，继续等待串口设备"
+                                "[COM] no COM ports on the system; still on a serial driver, continuing to wait for a serial device"
                             );
                             std::thread::sleep(
                                 SmartInitDecision::ReconnectInterval.sleep_duration(),
@@ -239,60 +244,68 @@ impl ConnectionManager {
                         }
 
                         info!(
-                            "[COM] 系统中有 {} 个 COM 口: {:?}",
+                            "[COM] {} COM ports on the system: {:?}",
                             all_ports.len(),
                             all_ports
                         );
 
                         for port in &all_ports {
-                            info!("[COM] 尝试 {} ...", port);
+                            info!("[COM] trying {} ...", port);
                             match self.serial_handshake_and_switch(port, context) {
                                 Ok(preloader) => {
                                     info!(
                                         "{}",
-                                        format!("[COM] {} 串口握手+WinUSB切换成功", port)
-                                            .green()
-                                            .bold()
+                                        format!(
+                                            "[COM] {} serial handshake + WinUSB switch succeeded",
+                                            port
+                                        )
+                                        .green()
+                                        .bold()
                                     );
                                     ConnectedState::new(DeviceMode::Brom, Some(port.clone()))
                                         .apply(self);
                                     return Ok((preloader, DeviceMode::Brom));
                                 }
                                 Err(e) => {
-                                    trace!("[COM] {} 不是 BROM 设备: {}", port, e);
+                                    trace!("[COM] {} is not a BROM device: {}", port, e);
                                 }
                             }
                         }
 
                         warn!(
-                            "[COM] 所有 COM 口均握手失败；当前仍是串口驱动，不进入 WinUSB 直连，继续等待"
+                            "[COM] all COM ports failed handshake; still on a serial driver, not switching to direct WinUSB, continuing to wait"
                         );
                         consecutive_handshake_failures += all_ports.len() as u32;
                         std::thread::sleep(SmartInitDecision::ReconnectInterval.sleep_duration());
                         continue;
                     }
 
-                    info!("[COM] 发现 BROM COM 口: {}", port_name);
+                    info!("[COM] found BROM COM port: {}", port_name);
 
                     for attempt in 1..=SERIAL_HANDSHAKE_RETRY {
                         info!(
-                            "[COM] 尝试第 {}/{} 次打开串口...",
+                            "[COM] attempt {}/{} to open serial port...",
                             attempt, SERIAL_HANDSHAKE_RETRY
                         );
                         match self.serial_handshake_and_switch(&port_name, context) {
                             Ok(preloader) => {
-                                info!("{}", "COM 口前置握手成功，已切换到 WinUSB".green().bold());
+                                info!(
+                                    "{}",
+                                    "COM port pre-handshake succeeded, switched to WinUSB"
+                                        .green()
+                                        .bold()
+                                );
                                 ConnectedState::new(DeviceMode::Brom, Some(port_name)).apply(self);
                                 return Ok((preloader, DeviceMode::Brom));
                             }
                             Err(e) => {
                                 warn!(
-                                    "[COM] 第 {}/{} 次握手失败: {}",
+                                    "[COM] handshake attempt {}/{} failed: {}",
                                     attempt, SERIAL_HANDSHAKE_RETRY, e
                                 );
                                 if attempt < SERIAL_HANDSHAKE_RETRY {
                                     info!(
-                                        "[COM] 等待 {} 秒后重试...",
+                                        "[COM] retrying after {} seconds...",
                                         SERIAL_HANDSHAKE_RETRY_DELAY_SECS
                                     );
                                     std::thread::sleep(
@@ -304,7 +317,7 @@ impl ConnectionManager {
                     }
 
                     warn!(
-                        "[COM] 连续 {} 次失败；当前仍是串口驱动，不进入 WinUSB 直连，继续等待",
+                        "[COM] {} consecutive failures; still on a serial driver, not switching to direct WinUSB, continuing to wait",
                         SERIAL_HANDSHAKE_RETRY
                     );
                     consecutive_handshake_failures += SERIAL_HANDSHAKE_RETRY;
@@ -315,7 +328,7 @@ impl ConnectionManager {
                 #[cfg(target_os = "windows")]
                 UsbBusDetectionResult::Unknown(driver_mfg) => {
                     warn!(
-                        "[USB] 未知/未安装驱动: {}，主动安装 WinUSB 驱动...",
+                        "[USB] unknown/uninstalled driver: {}; proactively installing the WinUSB driver...",
                         driver_mfg
                     );
                     // Unknown means the device is not bound to WinUSB (possibly no driver at all),
@@ -323,42 +336,50 @@ impl ConnectionManager {
                     // switch_to_winusb force-installs by hardware ID; the device re-enumerates and
                     // the next loop iteration sees WinUsbReady and connects directly.
                     if let Err(e) = crate::connection::driver::switch_to_winusb() {
-                        warn!("[USB] WinUSB 驱动安装失败: {}，将继续重试", e);
+                        warn!(
+                            "[USB] WinUSB driver install failed: {}; will keep retrying",
+                            e
+                        );
                     }
                 }
                 UsbBusDetectionResult::NotFound => {
-                    trace!("[USB] 未找到 BROM 设备，尝试枚举 COM 口...");
+                    trace!("[USB] BROM device not found; trying to enumerate COM ports...");
 
                     // libusb may not see devices using the serial driver, so enumerate COM ports directly
                     let all_ports = crate::connection::driver::detect::enumerate_all_com_ports();
                     if !all_ports.is_empty() {
                         info!(
-                            "[COM] 系统中有 {} 个 COM 口: {:?}",
+                            "[COM] {} COM ports on the system: {:?}",
                             all_ports.len(),
                             all_ports
                         );
 
                         for port in &all_ports {
-                            info!("[COM] 尝试 {} ...", port);
+                            info!("[COM] trying {} ...", port);
                             match self.serial_handshake_and_switch(port, context) {
                                 Ok(preloader) => {
                                     info!(
                                         "{}",
-                                        format!("[COM] {} 串口握手+WinUSB切换成功", port)
-                                            .green()
-                                            .bold()
+                                        format!(
+                                            "[COM] {} serial handshake + WinUSB switch succeeded",
+                                            port
+                                        )
+                                        .green()
+                                        .bold()
                                     );
                                     ConnectedState::new(DeviceMode::Brom, Some(port.clone()))
                                         .apply(self);
                                     return Ok((preloader, DeviceMode::Brom));
                                 }
                                 Err(e) => {
-                                    trace!("[COM] {} 不是 BROM 设备: {}", port, e);
+                                    trace!("[COM] {} is not a BROM device: {}", port, e);
                                 }
                             }
                         }
 
-                        warn!("[COM] 所有 COM 口均握手失败，继续等待设备...");
+                        warn!(
+                            "[COM] all COM ports failed handshake; continuing to wait for device..."
+                        );
                     }
 
                     std::thread::sleep(SmartInitDecision::ReconnectInterval.sleep_duration());
@@ -372,13 +393,13 @@ impl ConnectionManager {
         &mut self,
         context: &UsbContext,
     ) -> Result<(Preloader, DeviceMode), String> {
-        info!("[USB] 尝试 WinUSB 直连...");
-        info!("[USB] 等待 BROM 设备出现 (PID=0x0003, 无限等待)...");
+        info!("[USB] trying direct WinUSB access...");
+        info!("[USB] waiting for a BROM device to appear (PID=0x0003, wait indefinitely)...");
 
         let usb_device = self.reconnect_loop(context, UsbStage::Brom)?;
 
         info!(
-            "[USB] WinUSB 设备已打开: VID={:04x}, PID={:04x}, stage={:?}",
+            "[USB] WinUSB device opened: VID={:04x}, PID={:04x}, stage={:?}",
             usb_device.vid, usb_device.pid, usb_device.stage
         );
 
@@ -386,13 +407,13 @@ impl ConnectionManager {
         let mut preloader = Preloader::new(Box::new(usb_device));
         if !preloader
             .init()
-            .map_err(|e| format!("WinUSB BROM 握手失败: {}", e))?
+            .map_err(|e| format!("WinUSB BROM handshake failed: {}", e))?
         {
-            return Err("WinUSB BROM 握手未完成".to_string());
+            return Err("WinUSB BROM handshake incomplete".to_string());
         }
         info!(
             "{}",
-            "[USB] BROM 握手成功（看门狗已关，HW code 已获取）"
+            "[USB] BROM handshake succeeded (watchdog off, HW code acquired)"
                 .green()
                 .bold()
         );
@@ -416,7 +437,7 @@ impl ConnectionManager {
                 let total_failures = consecutive_failures + 1;
                 if total_failures >= MAX_CONSECUTIVE_HANDSHAKE_FAILURES {
                     error!(
-                        "连续 {} 次握手失败，DA 会话可能已失效。已删除会话状态文件，请重启设备后重试。",
+                        "{} consecutive handshake failures; the DA session may be invalid. The session state file was deleted; reboot the device and retry.",
                         total_failures
                     );
                     crate::connection::reset_session();
@@ -440,21 +461,24 @@ impl ConnectionManager {
         // 2. Full init: handshake + disable watchdog + fetch hw_code + set chip
         if !serial_preloader
             .init()
-            .map_err(|e| format!("串口 init 失败: {}", e))?
+            .map_err(|e| format!("Serial init failed: {}", e))?
         {
-            return Err("串口握手失败".to_string());
+            return Err("Serial handshake failed".to_string());
         }
 
         let chip = serial_preloader.chip;
-        info!("COM 口 init 成功，chip={:?}", chip.map(|c| c.hw_code));
+        info!(
+            "COM port init succeeded, chip={:?}",
+            chip.map(|c| c.hw_code)
+        );
 
         // 3. Release the COM port
         drop(serial_preloader);
-        info!("COM 口已释放");
+        info!("COM port released");
 
         // 4. wdi-rs switches to WinUSB (uninstall usbser.sys, install WinUSB)
         crate::connection::driver::switch_to_winusb()
-            .map_err(|e| format!("切换 WinUSB 驱动失败: {}", e))?;
+            .map_err(|e| format!("Failed to switch to the WinUSB driver: {}", e))?;
 
         // 5. Wait for re-enumeration (the device re-enumerates after the driver switch)
         std::thread::sleep(Duration::from_secs(USB_REENUM_DELAY_SECS));
@@ -462,7 +486,7 @@ impl ConnectionManager {
         // 6. Open the device via libusb1-sys (poll for 10 seconds)
         let usb_device = self.reconnect_loop(context, UsbStage::Brom)?;
         info!(
-            "WinUSB 打开成功: VID={:04X} PID={:04X}",
+            "WinUSB opened: VID={:04X} PID={:04X}",
             usb_device.vid, usb_device.pid
         );
 

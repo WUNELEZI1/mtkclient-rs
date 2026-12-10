@@ -201,7 +201,7 @@ impl Cli {
         match super::argparse::parse_from(argv) {
             Ok(cli) => cli,
             Err(e) => {
-                eprintln!("参数错误: {e}");
+                eprintln!("Argument error: {e}");
                 std::process::exit(2);
             }
         }

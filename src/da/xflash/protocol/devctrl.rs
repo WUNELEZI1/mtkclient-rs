@@ -15,7 +15,7 @@ impl<'a> DAXFlash<'a> {
     /// would fail with a timeout. Callers that need to clear stale data should call
     /// drain_pending() manually at an appropriate point.
     pub(crate) fn xflash_sync(&mut self) -> Result<bool, String> {
-        trace!("执行 XFlash 同步命令...");
+        trace!("Executing the XFlash sync command...");
 
         // Python: self.sync() -> self.xsend(self.Cmd.SYNC_SIGNAL) = 0x434E5953
         let pkt = pack3(CMD_MAGIC, 0x01, 4);
@@ -24,7 +24,7 @@ impl<'a> DAXFlash<'a> {
             .device
             .write(&CMD_SYNC_SIGNAL.to_le_bytes())?;
 
-        trace!("[SYNC] 已发送 SYNC_SIGNAL (0x434E5953)");
+        trace!("[SYNC] sent SYNC_SIGNAL (0x434E5953)");
         Ok(true)
     }
 
@@ -58,7 +58,7 @@ impl<'a> DAXFlash<'a> {
             // This keeps the cmd response out of the queue so later commands do not read stale data
             if st == CMD_SYNC_SIGNAL {
                 trace!(
-                    "[send_devctrl] stage1=SYNC (DA init residual), 跳过 cmd 0x{:06X}",
+                    "[send_devctrl] stage1=SYNC (DA init residual); skipping cmd 0x{:06X}",
                     cmd
                 );
                 // Read and discard exactly one leftover packet (no drain loop, to avoid consuming later responses)
@@ -69,9 +69,12 @@ impl<'a> DAXFlash<'a> {
             // 0x00010009 = DEVICE_CTRL unsupported (some devices/DA versions)
             // 0xC0010004 = command unsupported
             if st != 0xC0010004 && st != 0x00010009 {
-                warn!("send_devctrl DEVICE_CTRL 阶段1 状态: 0x{:08X}", st);
+                warn!("send_devctrl DEVICE_CTRL stage-1 status: 0x{:08X}", st);
             }
-            trace!("[send_devctrl] stage1 status=0x{:08X}, 继续完成握手...", st);
+            trace!(
+                "[send_devctrl] stage1 status=0x{:08X}; continuing the handshake...",
+                st
+            );
         }
 
         // xsend(cmd) - sent when stage1 succeeds (SYNC returned early above)
@@ -83,10 +86,10 @@ impl<'a> DAXFlash<'a> {
         let stage2_ok = st2 == 0;
         if !stage2_ok {
             if st2 != 0xC0010004 && st2 != 0x00010009 {
-                warn!("send_devctrl(0x{:06X}) 阶段2 状态: 0x{:08X}", cmd, st2);
+                warn!("send_devctrl(0x{:06X}) stage-2 status: 0x{:08X}", cmd, st2);
             }
             trace!(
-                "[send_devctrl] stage2 status=0x{:08X}, 继续完成握手...",
+                "[send_devctrl] stage2 status=0x{:08X}; continuing the handshake...",
                 st2
             );
         }
@@ -107,7 +110,7 @@ impl<'a> DAXFlash<'a> {
             } else {
                 // Command or device unsupported: return empty data (mirrors Python: always b"")
                 trace!(
-                    "[send_devctrl] cmd=0x{:06X} stage2 不支持(0x{:08X})，返回空",
+                    "[send_devctrl] cmd=0x{:06X} stage2 unsupported (0x{:08X}); returning empty",
                     cmd, st2
                 );
                 return Ok(vec![]);
@@ -309,7 +312,7 @@ impl<'a> DAXFlash<'a> {
     pub(crate) fn get_usb_speed(&mut self) -> Result<String, String> {
         let data = self.send_devctrl(0x010115, None)?; // GET_USB_SPEED
         if data.is_empty() {
-            return Err("get_usb_speed 返回空".to_string());
+            return Err("get_usb_speed returned no data".to_string());
         }
         // The device may return a numeric value (u32 LE) or a string; support both formats
         let speed = if data.len() >= 4 {
@@ -322,7 +325,10 @@ impl<'a> DAXFlash<'a> {
                     // Not a known numeric value; try parsing as a UTF-8 string
                     let s = String::from_utf8_lossy(&data).trim().to_string();
                     if s.is_empty() || !s.chars().all(|c| c.is_ascii_graphic() || c == ' ') {
-                        trace!("  USB 速度: 未知值 0x{:08X}, raw={:02X?}", val, data);
+                        trace!(
+                            "  USB speed: unknown value 0x{:08X}, raw={:02X?}",
+                            val, data
+                        );
                         return Ok("unknown".to_string());
                     }
                     // Valid string: return it directly
@@ -334,13 +340,13 @@ impl<'a> DAXFlash<'a> {
             // Fewer than 4 bytes: try string parsing
             let s = String::from_utf8_lossy(&data).trim().to_string();
             if s.is_empty() || !s.chars().all(|c| c.is_ascii_graphic() || c == ' ') {
-                trace!("  USB 速度: raw={:02X?}", data);
+                trace!("  USB speed: raw={:02X?}", data);
                 "unknown".to_string()
             } else {
                 s
             }
         };
-        trace!("  USB 速度: {}", speed);
+        trace!("  USB speed: {}", speed);
         Ok(speed)
     }
 
@@ -353,7 +359,7 @@ impl<'a> DAXFlash<'a> {
         self.preloader.device.write(&0x010114u32.to_le_bytes())?; // SWITCH_USB_SPEED
         let st = self.status()?;
         if st != 0 {
-            return Err(format!("SWITCH_USB_SPEED 状态: 0x{:08X}", st));
+            return Err(format!("SWITCH_USB_SPEED status: 0x{:08X}", st));
         }
 
         // Python: self.xsend(pack("<I", 0x0E8D2001)) + status
@@ -362,10 +368,10 @@ impl<'a> DAXFlash<'a> {
         self.preloader.device.write(&0x0E8D2001u32.to_le_bytes())?; // MediaTek USB VID magic
         let st2 = self.status()?;
         if st2 != 0 {
-            return Err(format!("set_usb_speed magic 状态: 0x{:08X}", st2));
+            return Err(format!("set_usb_speed magic status: 0x{:08X}", st2));
         }
 
-        info!("已发送 USB 速度切换命令");
+        info!("Sent the USB speed-switch command");
         Ok(())
     }
 }

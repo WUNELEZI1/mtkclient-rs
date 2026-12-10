@@ -48,28 +48,34 @@ pub enum FsError {
 impl std::fmt::Display for FsError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            FsError::Unsupported(cap) => write!(f, "fs 能力 {} 尚未接入", cap),
-            FsError::InvalidInput(msg) => write!(f, "fs 输入无效: {}", msg),
+            FsError::Unsupported(cap) => write!(f, "fs capability {} not yet wired up", cap),
+            FsError::InvalidInput(msg) => write!(f, "invalid fs input: {}", msg),
             FsError::TooLarge { what, got, max } => {
-                write!(f, "{} 大小异常: {} 字节（上限 {}）", what, got, max)
+                write!(f, "{} abnormal size: {} bytes (limit {})", what, got, max)
             }
             FsError::LengthMismatch {
                 what,
                 expected,
                 got,
-            } => write!(f, "{} 长度不符: 期望 {}，实际 {}", what, expected, got),
+            } => write!(
+                f,
+                "{} length mismatch: expected {}, got {}",
+                what, expected, got
+            ),
             FsError::CrcMismatch {
                 what,
                 expected,
                 got,
             } => write!(
                 f,
-                "{} CRC32 不符: 期望 0x{:08X}，实际 0x{:08X}",
+                "{} CRC32 mismatch: expected 0x{:08X}, got 0x{:08X}",
                 what, expected, got
             ),
-            FsError::Sha256Mismatch { what } => write!(f, "{} SHA256 不符", what),
-            FsError::AuthFailure { what } => write!(f, "{} 认证失败（tag 不符）", what),
-            FsError::Io(msg) => write!(f, "fs IO 错误: {}", msg),
+            FsError::Sha256Mismatch { what } => write!(f, "{} SHA256 mismatch", what),
+            FsError::AuthFailure { what } => {
+                write!(f, "{} authentication failed (tag mismatch)", what)
+            }
+            FsError::Io(msg) => write!(f, "fs IO error: {}", msg),
         }
     }
 }

@@ -83,7 +83,7 @@ impl MockPort {
         let idx = self.faults.iter().position(|f| f.at >= from && f.at < to)?;
         let f = self.faults.remove(idx);
         Some(match f.kind {
-            FaultKind::Error => PortError::Io("mock: 注入的 IO 错误".into()),
+            FaultKind::Error => PortError::Io("mock: injected IO error".into()),
             FaultKind::Timeout => PortError::Timeout,
             FaultKind::Disconnect => PortError::Disconnected,
         })

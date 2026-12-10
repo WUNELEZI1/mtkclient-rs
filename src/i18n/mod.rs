@@ -218,14 +218,14 @@ mod tests {
                 let text = catalog[i];
                 assert!(
                     !text.trim().is_empty(),
-                    "key={} lang_idx={} 翻译为空",
+                    "key={} lang_idx={} translation is empty",
                     key,
                     lang_idx
                 );
                 assert_eq!(
                     text.matches('{').count(),
                     count,
-                    "key={} lang_idx={} 占位符数量不一致",
+                    "key={} lang_idx={} placeholder counts differ",
                     key,
                     lang_idx
                 );
@@ -236,7 +236,7 @@ mod tests {
     #[test]
     fn log_keys_are_localized() {
         for key in ["log_da_loaded", "log_wait_device", "log_write_done"] {
-            assert!(!t(key).is_empty(), "缺少 key: {}", key);
+            assert!(!t(key).is_empty(), "Missing key: {}", key);
         }
         set(Lang::En);
         assert_eq!(t("log_da_loaded"), "DA loaded");
@@ -252,8 +252,8 @@ mod tests {
     fn help_mentions_sim_in_all_langs() {
         for l in [Lang::En, Lang::ZhCn, Lang::Fr, Lang::Ru, Lang::Es, Lang::Ar] {
             set(l);
-            assert!(help().contains("--sim"), "缺少 --sim: {:?}", l);
-            assert!(help().contains("mock://"), "缺少 mock://: {:?}", l);
+            assert!(help().contains("--sim"), "Missing --sim: {:?}", l);
+            assert!(help().contains("mock://"), "Missing mock://: {:?}", l);
         }
         set(Lang::En);
     }

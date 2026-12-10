@@ -96,25 +96,25 @@ impl FsPlanner {
         if self.backend == BackendMode::ContractOnly {
             return (
                 false,
-                "fs_toolkit-rs 后端未接线（契约 stub），不支持真实读/写/擦".to_string(),
+                "fs_toolkit-rs backend not wired (contract stub); real read/write/erase unsupported".to_string(),
             );
         }
         match op {
-            FsOp::Detect => (true, "后端已连接：可探测类型".to_string()),
+            FsOp::Detect => (true, "Backend connected: probe-capable type".to_string()),
             FsOp::Read
                 if frame.gap.contains(Capability::StorageRead)
                     || frame.acquired.contains(Capability::StorageRead) =>
             {
-                (true, "后端已连接：只读，非破坏性".to_string())
+                (true, "Backend connected: read-only, non-destructive".to_string())
             }
-            FsOp::Read => (false, "读能力不在目标缺口内".to_string()),
+            FsOp::Read => (false, "Read capability is not in the target gap".to_string()),
             FsOp::Write if frame.gap.contains(Capability::StorageWrite) => {
-                (true, "后端已连接：写目标在缺口内，仍需用户确认".to_string())
+                (true, "Backend connected: write target is in the gap; user confirmation still required".to_string())
             }
-            FsOp::Write => (false, "写能力不在目标缺口内".to_string()),
+            FsOp::Write => (false, "Write capability is not in the target gap".to_string()),
             FsOp::Erase => (
                 false,
-                "擦除不可逆：必须显式请求且经安全确认，自动规划永不选择".to_string(),
+                "Erase is irreversible: it must be explicitly requested and safely confirmed; automatic planning never selects it".to_string(),
             ),
         }
     }
@@ -188,7 +188,10 @@ mod tests {
         let p = FsPlanner::default();
         let cands = p.candidates(&f);
         assert!(cands.iter().all(|c| !c.feasible));
-        assert!(f.choose(&cands).is_none(), "契约 stub 不得伪造成功");
+        assert!(
+            f.choose(&cands).is_none(),
+            "A contract stub must not fabricate success"
+        );
     }
 
     #[test]
@@ -207,7 +210,7 @@ mod tests {
         let cands = p.candidates(&f);
         let erase = cands.iter().find(|c| c.phase == "erase").unwrap();
         assert!(!erase.feasible);
-        assert!(erase.why.contains("不可逆"));
+        assert!(erase.why.contains("irreversible"));
     }
 
     #[test]

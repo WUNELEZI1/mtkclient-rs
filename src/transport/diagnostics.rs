@@ -25,26 +25,26 @@ impl EnumerateDiagnostics {
     pub fn report(&self) -> String {
         let mut out = String::new();
         if let Some(d) = &self.driver_state {
-            out.push_str(&format!("驱动状态: {}\n", d));
+            out.push_str(&format!("Driver status: {}\n", d));
         }
         if self.found.is_empty() {
-            out.push_str("枚举结果: 未发现 MTK 设备\n");
+            out.push_str("enumeration: no MTK device found\n");
         } else {
             for (vid, pid, sn, kind) in &self.found {
                 out.push_str(&format!(
-                    "枚举结果: {:04X}:{:04X} sn={} kind={:?}\n",
+                    "enumeration: {:04X}:{:04X} sn={} kind={:?}\n",
                     vid, pid, sn, kind
                 ));
             }
         }
         if let Some(e) = &self.expected {
-            out.push_str(&format!("期望: {}\n", e));
+            out.push_str(&format!("expected: {}\n", e));
         }
         if let Some(a) = &self.actual {
-            out.push_str(&format!("实际: {}\n", a));
+            out.push_str(&format!("actual: {}\n", a));
         }
         for a in &self.attempts {
-            out.push_str(&format!("尝试: {}\n", a));
+            out.push_str(&format!("try: {}\n", a));
         }
         out
     }

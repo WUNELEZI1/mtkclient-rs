@@ -41,12 +41,12 @@ fn status_code_domain_classification() {
 
 #[test]
 fn xflash_error_from_status_preserves_code() {
-    let e = XFlashError::from_status(0xC001_0005).expect("应为错误");
+    let e = XFlashError::from_status(0xC001_0005).expect("Should be an error");
     assert_eq!(e.code, 0xC001_0005);
     assert_eq!(e.kind, StatusCode::ProtocolError);
     // Display contains both the classification and the raw code
     let s = e.to_string();
-    assert!(s.contains("协议错误"), "{}", s);
+    assert!(s.contains("Protocol error"), "{}", s);
     assert!(s.contains("C0010005"), "{}", s);
 }
 
@@ -71,7 +71,7 @@ fn structured_errors_convert_to_app_error() {
 
 #[test]
 fn session_error_display() {
-    assert_eq!(SessionError::DaNotLoaded.to_string(), "DA 尚未加载");
+    assert_eq!(SessionError::DaNotLoaded.to_string(), "DA not loaded yet");
 }
 
 #[test]
@@ -102,7 +102,7 @@ fn xml_error_from_kind_other_keeps_message() {
     assert_eq!(e.message, "boom");
     // Non-Other variants use the classification's readable text
     let e2 = XmlError::from_kind(XmlErrorKind::UnsupportedCmd);
-    assert_eq!(e2.message, "设备不支持该命令");
+    assert_eq!(e2.message, "Device does not support this command");
 }
 
 #[test]

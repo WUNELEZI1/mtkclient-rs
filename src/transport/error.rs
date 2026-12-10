@@ -31,12 +31,12 @@ impl PortError {
 impl fmt::Display for PortError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            PortError::Timeout => write!(f, "传输超时"),
-            PortError::Disconnected => write!(f, "设备已断开"),
+            PortError::Timeout => write!(f, "Transfer timeout"),
+            PortError::Disconnected => write!(f, "device disconnected"),
             #[cfg(test)]
-            PortError::NotSupported(op) => write!(f, "后端不支持: {}", op),
+            PortError::NotSupported(op) => write!(f, "Backend unsupported: {}", op),
             #[cfg(test)]
-            PortError::Io(e) => write!(f, "IO 错误: {}", e),
+            PortError::Io(e) => write!(f, "IO error: {}", e),
         }
     }
 }

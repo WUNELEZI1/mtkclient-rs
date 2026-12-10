@@ -64,7 +64,7 @@ fn handle_packet(
         PacketAction::SkipMessage => {
             *skipped += 1;
             debug!(
-                "[xread] 设备异步消息(len={}): {}",
+                "[xread] device async message (len={}): {}",
                 payload.len(),
                 format_device_message(&payload)
             );

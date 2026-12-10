@@ -16,20 +16,26 @@ impl DaEngine {
     ) -> Result<(), EngineError> {
         let mut rp = self.retrying(port);
         let port: &mut dyn StreamPort = &mut rp;
-        let id = crate::transport::vdev::exploit_id(name)
-            .ok_or_else(|| EngineError::Protocol(format!("仿真设备不认识 exploit: {}", name)))?;
+        let id = crate::transport::vdev::exploit_id(name).ok_or_else(|| {
+            EngineError::Protocol(format!(
+                "Simulation device does not recognize exploit: {}",
+                name
+            ))
+        })?;
         Self::wr(port, &[wire::SIM_EXPLOIT_CMD, id])?;
         let resp = Self::rd_vec(port, 3)?;
         if resp[0] != wire::SIM_EXPLOIT_CMD || resp[1] != id {
-            return Err(EngineError::Protocol("exploit 握手回包不匹配".into()));
+            return Err(EngineError::Protocol(
+                "exploit handshake response mismatch".into(),
+            ));
         }
         if resp[2] != 0 {
             return Err(EngineError::Protocol(format!(
-                "设备拒绝了 exploit {}（该芯片不适用）",
+                "Device rejected exploit {} (not applicable to this chip)",
                 name
             )));
         }
-        debug!("[engine] exploit {} 已被设备接受", name);
+        debug!("[engine] exploit {} accepted by the device", name);
         Ok(())
     }
 }

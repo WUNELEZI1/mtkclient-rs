@@ -46,7 +46,7 @@ impl LpTranslator {
             acc += ext.size;
         }
         Err(format!(
-            "offset 0x{:X} 超出 LP 范围 (total 0x{:X})",
+            "offset 0x{:X} exceeds LP range (total 0x{:X})",
             logical_offset, self.total_size
         ))
     }
@@ -85,14 +85,14 @@ where
     let geo_data = read_fn(0x1000, 4096)?;
     if geo_data.len() < 52 {
         return Err(format!(
-            "短读：期望 52 字节（LP geometry），实际 {}",
+            "Short read: expected 52 bytes (LP geometry), got {}",
             geo_data.len()
         ));
     }
     let geo_magic = u32::from_le_bytes(geo_data[0..4].try_into().unwrap());
     if geo_magic != LP_GEOMETRY_MAGIC && geo_magic != LP_GEOMETRY_MAGIC_ALT {
         return Err(format!(
-            "LP geometry magic 不匹配: 0x{:08X} (期望 0x{:08X} 或 0x{:08X})",
+            "LP geometry magic mismatch: 0x{:08X} (expected 0x{:08X} or 0x{:08X})",
             geo_magic, LP_GEOMETRY_MAGIC, LP_GEOMETRY_MAGIC_ALT
         ));
     }
@@ -102,7 +102,7 @@ where
     let hdr_data = read_fn(0x3000, 4096)?;
     if hdr_data.len() < 4 {
         return Err(format!(
-            "短读：期望 4 字节（LP header magic），实际 {}",
+            "Short read: expected 4 bytes (LP header magic), got {}",
             hdr_data.len()
         ));
     }
@@ -119,7 +119,7 @@ where
             }
         }
         let ho = hdr_offset.ok_or(format!(
-            "LP header magic 不匹配 @ 0x3000: 0x{:08X}, 扫描也未找到 0x{:08X}",
+            "LP header magic mismatch @ 0x3000: 0x{:08X}; scan also found no 0x{:08X}",
             hdr_magic, LP_HEADER_MAGIC
         ))?;
         // Re-parse using the scanned data
@@ -139,7 +139,7 @@ where
 {
     if hdr_data.len() < 104 {
         return Err(format!(
-            "短读：期望 104 字节（LP header），实际 {}",
+            "Short read: expected 104 bytes (LP header), got {}",
             hdr_data.len()
         ));
     }

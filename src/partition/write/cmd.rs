@@ -23,7 +23,7 @@ impl<'a> DAXFlash<'a> {
             let plen = u32::from_le_bytes(data[..4].try_into().unwrap());
             let read_plen = u32::from_le_bytes(data[4..8].try_into().unwrap());
             trace!(
-                "DA 写包长度: {} 字节 ({:.2} MiB), 读包长度: {} 字节 ({:.2} MiB)",
+                "DA write packet length: {} bytes ({:.2} MiB), read packet length: {} bytes ({:.2} MiB)",
                 plen,
                 plen as f64 / 1024.0 / 1024.0,
                 read_plen,
@@ -62,7 +62,7 @@ impl<'a> DAXFlash<'a> {
                 .is_ok()
             {
                 warn!(
-                    "已按 MTK_FORCE_PKT_LEN 请求包长 {} 字节（DA 支持性未经验证）",
+                    "Requested a packet length of {} bytes via MTK_FORCE_PKT_LEN (DA support not verified)",
                     target
                 );
             }
@@ -87,7 +87,7 @@ impl<'a> DAXFlash<'a> {
         for attempt in 0..3 {
             if attempt > 0 {
                 warn!(
-                    "[cmd_write_data] 第 {} 次尝试失败，执行 drain + 重试...",
+                    "[cmd_write_data] attempt {} failed; draining + retrying...",
                     attempt
                 );
                 self.preloader.device.drain_pending();
@@ -97,35 +97,37 @@ impl<'a> DAXFlash<'a> {
             // xsend(WRITE_DATA)
             let pkt = pack3(CMD_MAGIC, 0x01, 4);
             if let Err(e) = self.write_with_retry(&pkt, "cmd_write_data xsend") {
-                trace!("[cmd_write_data] write header 失败: {}", e);
+                trace!("[cmd_write_data] write header failed: {}", e);
                 continue;
             }
             if let Err(e) =
                 self.write_with_retry(&CMD_WRITE_DATA.to_le_bytes(), "cmd_write_data CMD")
             {
-                trace!("[cmd_write_data] write CMD 失败: {}", e);
+                trace!("[cmd_write_data] write CMD failed: {}", e);
                 continue;
             }
 
             let mut st = match self.status() {
                 Ok(s) => s,
                 Err(e) => {
-                    trace!("[cmd_write_data] status 读取失败: {}", e);
+                    trace!("[cmd_write_data] status read failed: {}", e);
                     continue;
                 }
             };
             if st == CMD_WRITE_DATA {
-                warn!("cmd_write_data 读到 WRITE_DATA echo，尝试再读一次 status 进行重同步");
+                warn!(
+                    "cmd_write_data read a WRITE_DATA echo; reading status once more to resynchronize"
+                );
                 st = match self.status() {
                     Ok(s) => s,
                     Err(e) => {
-                        trace!("[cmd_write_data] 二次 status 读取失败: {}", e);
+                        trace!("[cmd_write_data] second status read failed: {}", e);
                         continue;
                     }
                 };
             }
             if st == 0 {
-                trace!("[cmd_write_data] status ok, 发送 56B 参数");
+                trace!("[cmd_write_data] status ok, sending 56B parameters");
                 let mut param = Vec::with_capacity(56);
                 param.extend_from_slice(&storage.to_le_bytes());
                 param.extend_from_slice(&parttype.to_le_bytes());
@@ -136,15 +138,15 @@ impl<'a> DAXFlash<'a> {
                 return Ok(true);
             }
             warn!(
-                "[cmd_write_data] 尝试 {}/2 失败: status=0x{:08X}",
+                "[cmd_write_data] attempt {}/2 failed: status=0x{:08X}",
                 attempt + 1,
                 st
             );
         }
 
         Err(
-            "cmd_write_data 多次尝试后仍然失败。可能原因：DA 状态机未同步，或设备端写入超时。\
-             建议：1) 让设备重新进入 BROM 模式后重试；2) 检查 USB 连接稳定性。"
+            "cmd_write_data still failed after multiple attempts. Possible causes: the DA state machine is out of sync, or the device-side write timed out.\
+             Suggestions: 1) re-enter BROM mode and retry; 2) check USB connection stability."
                 .to_string(),
         )
     }

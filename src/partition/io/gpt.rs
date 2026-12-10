@@ -17,16 +17,17 @@ fn gpt_full_file() -> std::path::PathBuf {
 
 impl<'a> DAXFlash<'a> {
     pub(crate) fn save_gpt_cache_file(path: &str, data: &[u8]) -> Result<(), String> {
-        GptInfo::parse(data).map_err(|e| format!("GPT 缓存数据无效: {}", e))?;
-        std::fs::write(path, data).map_err(|e| format!("写 GPT 缓存失败 '{}': {}", path, e))?;
+        GptInfo::parse(data).map_err(|e| format!("GPT cache data invalid: {}", e))?;
+        std::fs::write(path, data)
+            .map_err(|e| format!("Failed to write GPT cache '{}': {}", path, e))?;
         crate::connection::session::save_gpt_cache_path(path);
         Ok(())
     }
 
     pub(crate) fn load_gpt_cache_from_file(path: &str) -> Result<Vec<u8>, String> {
-        let data =
-            std::fs::read(path).map_err(|e| format!("读取 GPT 缓存失败 '{}': {}", path, e))?;
-        GptInfo::parse(&data).map_err(|e| format!("GPT 缓存无效 '{}': {}", path, e))?;
+        let data = std::fs::read(path)
+            .map_err(|e| format!("Failed to read GPT cache '{}': {}", path, e))?;
+        GptInfo::parse(&data).map_err(|e| format!("GPT cache invalid '{}': {}", path, e))?;
         Ok(data)
     }
 
@@ -37,12 +38,12 @@ impl<'a> DAXFlash<'a> {
 
         match Self::load_gpt_cache_from_file(&path) {
             Ok(data) => {
-                debug!("复用 GPT 缓存: {} ({} 字节)", path, data.len());
+                debug!("Reusing GPT cache: {} ({} bytes)", path, data.len());
                 self.last_gpt_data = Some(data);
                 true
             }
             Err(e) => {
-                debug!("GPT 缓存不可用，将重新读取: {}", e);
+                debug!("GPT cache unavailable, will re-read: {}", e);
                 false
             }
         }
@@ -50,13 +51,13 @@ impl<'a> DAXFlash<'a> {
 
     /// Read the GPT partition table (USB version)
     pub fn read_gpt(&mut self) -> Result<(), String> {
-        info!("读取 GPT 分区表...");
+        info!("Reading the GPT partition table...");
 
         // Step 1: read 32KB first, covering most GPT headers + partition tables
         let initial_len: u64 = 32768;
         let mut gpt_data = self.readflash_data(0, initial_len)?;
         if gpt_data.len() < 604 {
-            return Err("GPT 头数据不足（需要至少 604 字节）".to_string());
+            return Err("Insufficient GPT header data (need at least 604 bytes)".to_string());
         }
 
         // Reuse GptInfo::parse to parse the GPT header (auto-locates the base by searching the EFI PART signature)
@@ -68,7 +69,7 @@ impl<'a> DAXFlash<'a> {
             let needed_len = 512 + num_entries * entry_size;
 
             debug!(
-                "  GPT 分区数: {}, 分区项大小: {} 字节, 需要: {} 字节",
+                "  GPT partition count: {}, entry size: {} bytes, required: {} bytes",
                 num_entries, entry_size, needed_len
             );
 
@@ -77,7 +78,7 @@ impl<'a> DAXFlash<'a> {
                 gpt_data = self.readflash_data(0, needed_len)?;
             }
         }
-        debug!("  读取 GPT 数据: {} 字节", gpt_data.len());
+        debug!("  reading GPT data: {} bytes", gpt_data.len());
 
         // Keep the raw data for debug mode
         self.last_gpt_data = Some(gpt_data.clone());
@@ -85,9 +86,9 @@ impl<'a> DAXFlash<'a> {
         // Write the full raw data to the tmp/ directory
         let gpt_full_path = gpt_full_file();
         std::fs::write(&gpt_full_path, &gpt_data)
-            .map_err(|e| format!("写 gpt_full.bin 失败: {}", e))?;
+            .map_err(|e| format!("Failed to write gpt_full.bin: {}", e))?;
         debug!(
-            "已写入 {}, {} 字节",
+            "Wrote {}, {} bytes",
             gpt_full_path.display(),
             gpt_data.len()
         );
@@ -96,7 +97,7 @@ impl<'a> DAXFlash<'a> {
         let gpt_cache_path = gpt_cache_file();
         Self::save_gpt_cache_file(&gpt_cache_path.to_string_lossy(), &gpt_data)?;
         debug!(
-            "已写入 {}, {} 字节",
+            "Wrote {}, {} bytes",
             gpt_cache_path.display(),
             gpt_data.len()
         );
@@ -122,7 +123,7 @@ impl<'a> DAXFlash<'a> {
         // Get super partition info
         let (super_addr, super_size) = self
             .find_partition_addr("super")
-            .map_err(|e| format!("查找 super 分区失败: {}", e))?;
+            .map_err(|e| format!("Failed to find the super partition: {}", e))?;
         let meta_read_size = std::cmp::min(super_size, 1024 * 1024) as u64;
 
         // Strategy 1: first 1MB of the super partition (primary)
@@ -130,14 +131,14 @@ impl<'a> DAXFlash<'a> {
             Ok(primary_data) => {
                 if let Ok(meta) = crate::partition::lp::SuperMetadata::parse(&primary_data) {
                     debug!(
-                        "Super 动态分区解析成功（primary）: {} 个 logical partition",
+                        "Super dynamic partitions parsed (primary): {} logical partitions",
                         meta.partitions.len()
                     );
                     self.super_metadata = Some(meta);
                     return Ok(());
                 }
             }
-            Err(e) => debug!("读取 super 分区失败: {}", e),
+            Err(e) => debug!("Failed to read the super partition: {}", e),
         }
 
         // Strategy 2: last 1MB of the super partition (backup)
@@ -146,14 +147,14 @@ impl<'a> DAXFlash<'a> {
             Ok(backup_data) => {
                 if let Ok(meta) = crate::partition::lp::SuperMetadata::parse(&backup_data) {
                     debug!(
-                        "Super 动态分区解析成功（backup）: {} 个 logical partition",
+                        "Super dynamic partitions parsed (backup): {} logical partitions",
                         meta.partitions.len()
                     );
                     self.super_metadata = Some(meta);
                     return Ok(());
                 }
             }
-            Err(e) => debug!("读取 super backup 失败: {}", e),
+            Err(e) => debug!("Failed to read super backup: {}", e),
         }
 
         // Strategy 3: first 1MB of the metadata partition (MTK Virtual A/B)
@@ -163,25 +164,25 @@ impl<'a> DAXFlash<'a> {
                 Ok(metadata_data) => {
                     let non_zero = metadata_data.iter().filter(|&&b| b != 0).count();
                     debug!(
-                        "metadata 数据中非零字节: {} / {}",
+                        "nonzero bytes in metadata data: {} / {}",
                         non_zero,
                         metadata_data.len()
                     );
                     if let Ok(meta) = crate::partition::lp::SuperMetadata::parse(&metadata_data) {
                         debug!(
-                            "Super 动态分区解析成功（metadata 分区）: {} 个 logical partition",
+                            "Super dynamic partitions parsed (metadata partition): {} logical partitions",
                             meta.partitions.len()
                         );
                         self.super_metadata = Some(meta);
                         return Ok(());
                     }
                 }
-                Err(e) => debug!("读取 metadata 分区失败: {}", e),
+                Err(e) => debug!("Failed to read the metadata partition: {}", e),
             }
         }
 
         Err(
-            "无法解析 super 动态分区元数据（super primary/backup 和 metadata 分区均失败）"
+            "Cannot parse super dynamic partition metadata (super primary/backup and the metadata partition all failed)"
                 .to_string(),
         )
     }
@@ -203,7 +204,7 @@ impl<'a> DAXFlash<'a> {
         let gpt_data = self
             .last_gpt_data
             .clone()
-            .ok_or_else(|| "无 GPT 数据，请先运行 printgpt".to_string())?;
+            .ok_or_else(|| "No GPT data; run printgpt first".to_string())?;
 
         let gpt_info = GptInfo::parse(&gpt_data)?;
 
@@ -221,7 +222,7 @@ impl<'a> DAXFlash<'a> {
                 if let Some(slotted) = crate::slot::resolve_slot_name(&gpt_info, partition, slot)
                     && let Some(entry) = gpt_info.find_partition(&slotted)
                 {
-                    debug!("A/B 槽位解析: {} -> {}", partition, slotted);
+                    debug!("A/B slot resolution: {} -> {}", partition, slotted);
                     return Ok((entry.start_addr, entry.size));
                 }
             }
@@ -230,7 +231,10 @@ impl<'a> DAXFlash<'a> {
         // 3. Not found in GPT: try resolving a logical partition from the super dynamic partitions
         if partition != "super" && partition != "metadata" {
             if self.super_metadata.is_none() {
-                trace!("GPT 中未找到 {}，尝试从 super 动态分区解析...", partition);
+                trace!(
+                    "{} not found in GPT; trying to resolve from super dynamic partitions...",
+                    partition
+                );
                 let _ = self.ensure_super_metadata();
             }
 
@@ -239,14 +243,14 @@ impl<'a> DAXFlash<'a> {
             {
                 let (super_addr, _) = self.find_partition_addr("super")?;
                 debug!(
-                    "从 super 动态分区中找到 {}[{}]: 偏移 0x{:08X}, 大小 0x{:08X} ({}字节)",
+                    "Found {}[{}] in super dynamic partitions: offset 0x{:08X}, size 0x{:08X} ({} bytes)",
                     partition, actual_name, offset, size, size
                 );
                 return Ok((super_addr + offset, size));
             }
         }
 
-        Err(format!("未找到分区: {}", partition))
+        Err(format!("Partition not found: {}", partition))
     }
 
     /// Resolve special partition names (boot1/boot2/rpmb, etc.), returning (parttype, addr, size)
@@ -281,19 +285,19 @@ impl<'a> DAXFlash<'a> {
                 // When get_emmc_info fails, uniformly fall back to 4MB.
                 let size = 0x400000;
                 trace!(
-                    "{} fallback: GPT 第一个分区起始=0x{:X}, 使用固定 boot 大小=0x{:X}",
+                    "{} fallback: first GPT partition starts at 0x{:X}, using fixed boot size=0x{:X}",
                     name, first.start_addr, size
                 );
                 return Some((if lower.starts_with("boot1") { 1 } else { 2 }, 0, size));
             }
             // Default 4MB when there is no GPT data
-            trace!("{} fallback: 无 GPT 数据，默认大小=4MB", name);
+            trace!("{} fallback: no GPT data, default size=4MB", name);
             return Some((if lower.starts_with("boot1") { 1 } else { 2 }, 0, 0x400000));
         }
 
         // rpmb fallback defaults to 4MB
         if lower == "rpmb" || lower == "emmc_rpmb" {
-            trace!("rpmb fallback: 默认大小=4MB");
+            trace!("rpmb fallback: default size=4MB");
             return Some((3, 0, 0x400000));
         }
 

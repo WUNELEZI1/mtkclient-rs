@@ -18,7 +18,7 @@ impl DeviceProfile {
             }
             let (k, v) = line
                 .split_once('=')
-                .ok_or_else(|| format!("第 {} 行缺少 '=': {}", i + 1, line))?;
+                .ok_or_else(|| format!("Line {} is missing '=': {}", i + 1, line))?;
             let (k, v) = (k.trim(), v.trim());
             match k {
                 "name" => p.name = v.to_string(),
@@ -50,13 +50,13 @@ impl DeviceProfile {
                         "sd" => 2,
                         "mmc" => 3,
                         "ufs_card" => 6,
-                        other => return Err(format!("未知 storage.type: {}", other)),
+                        other => return Err(format!("Unknown storage.type: {}", other)),
                     }
                 }
                 "partition" => {
                     let parts: Vec<&str> = v.split(':').collect();
                     if parts.len() != 3 {
-                        return Err(format!("partition 需要 name:start:size: {}", v));
+                        return Err(format!("partition requires name:start:size: {}", v));
                     }
                     let start = num(parts[1])?.0;
                     let size = num(parts[2])?.0;
@@ -65,7 +65,7 @@ impl DeviceProfile {
                 "fault" => {
                     let parts: Vec<&str> = v.split(':').collect();
                     if parts.len() != 2 {
-                        return Err(format!("fault 需要 kind:at: {}", v));
+                        return Err(format!("fault requires kind:at: {}", v));
                     }
                     let at = num(parts[1])?.0;
                     match parts[0] {
@@ -73,7 +73,7 @@ impl DeviceProfile {
                         "dead" => p.faults.push((at as usize, DeviceFault::Dead)),
                         "write_dead" => p.faults.push((0, DeviceFault::WriteDead(at))),
                         "write_silent" => p.faults.push((0, DeviceFault::WriteSilent(at))),
-                        other => return Err(format!("未知 fault 类型: {}", other)),
+                        other => return Err(format!("Unknown fault type: {}", other)),
                     }
                 }
                 "exploit" => p.exploits.push(v.to_string()),
@@ -82,7 +82,7 @@ impl DeviceProfile {
                         "none" | "off" | "-" => None,
                         "a" | "A" => Some('a'),
                         "b" | "B" => Some('b'),
-                        other => return Err(format!("slot 只能是 a/b/none: {}", other)),
+                        other => return Err(format!("slot must be a/b/none: {}", other)),
                     }
                 }
                 "bootctrl" => p.bootctrl = truthy(v),
@@ -98,7 +98,7 @@ impl DeviceProfile {
                     p.daext_boot_to_status1 = Some(num(v)?.as_num::<u32>(k)?)
                 }
                 "daext.accept" => p.daext_accept = truthy(v),
-                other => return Err(format!("未知配置项: {}", other)),
+                other => return Err(format!("Unknown config item: {}", other)),
             }
         }
         if p.partitions.is_empty() {
@@ -116,7 +116,7 @@ fn truthy(v: &str) -> bool {
 struct ParsedNum(u64);
 impl ParsedNum {
     fn as_num<T: TryFrom<u64>>(&self, key: &str) -> Result<T, String> {
-        T::try_from(self.0).map_err(|_| format!("{} 数值超出范围: {}", key, self.0))
+        T::try_from(self.0).map_err(|_| format!("{} value out of range: {}", key, self.0))
     }
 }
 

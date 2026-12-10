@@ -16,7 +16,7 @@ pub fn cmd_multi(
     log_level: u8,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if args.is_empty() {
-        return Err("用法: mtkclient multi \"<cmd1>;<cmd2>;...\"".into());
+        return Err("Usage: mtkclient multi \"<cmd1>;<cmd2>;...\"".into());
     }
 
     let commands_str = &args[0];
@@ -24,7 +24,7 @@ pub fn cmd_multi(
 
     info!(
         "{}",
-        format!("multi 模式: {} 个命令待执行", commands.len())
+        format!("multi mode: {} commands queued", commands.len())
             .green()
             .bold()
     );
@@ -39,7 +39,12 @@ pub fn cmd_multi(
             continue;
         }
 
-        info!("[{}/{}] 执行: {}", i + 1, commands.len(), cmd_str.cyan());
+        info!(
+            "[{}/{}] executing: {}",
+            i + 1,
+            commands.len(),
+            cmd_str.cyan()
+        );
 
         // Parse the subcommand
         let parts: Vec<String> = cmd_str.split_whitespace().map(String::from).collect();
@@ -63,13 +68,13 @@ pub fn cmd_multi(
         match result {
             Ok(()) => {
                 success_count += 1;
-                info!("{}", format!("[{}/{}] 完成", i + 1, commands.len()).green());
+                info!("{}", format!("[{}/{}] done", i + 1, commands.len()).green());
             }
             Err(e) => {
                 fail_count += 1;
                 error!(
                     "{}",
-                    format!("[{}/{}] 失败: {}", i + 1, commands.len(), e).red()
+                    format!("[{}/{}] failed: {}", i + 1, commands.len(), e).red()
                 );
                 // A failing subcommand does not abort the remaining ones
             }
@@ -79,14 +84,14 @@ pub fn cmd_multi(
     }
 
     info!(
-        "multi 执行完毕: {} 成功, {} 失败, 共 {} 个命令",
+        "multi finished: {} succeeded, {} failed, {} commands total",
         success_count,
         fail_count,
         commands.len()
     );
 
     if fail_count > 0 {
-        Err(format!("{} 个命令执行失败", fail_count).into())
+        Err(format!("{} command(s) failed", fail_count).into())
     } else {
         Ok(())
     }

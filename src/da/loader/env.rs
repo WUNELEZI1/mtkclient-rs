@@ -44,7 +44,7 @@ impl<'a> DAXFlash<'a> {
         for attempt in 1..=MAX_RETRY {
             if crate::cancel::force_requested() || crate::cancel::requested() {
                 self.preloader.device.cancel_pending_transfers();
-                return Err(format!("{} write 已取消", label));
+                return Err(format!("{} write cancelled", label));
             }
             match self.preloader.device.write(data) {
                 Ok(_) => return Ok(()),
@@ -72,7 +72,7 @@ impl<'a> DAXFlash<'a> {
                         }
                     } else {
                         return Err(format!(
-                            "{} write 失败 ({}次重试后): {}",
+                            "{} write failed (after {} retries): {}",
                             label, MAX_RETRY, last_err
                         ));
                     }
@@ -85,7 +85,7 @@ impl<'a> DAXFlash<'a> {
     /// Set up the environment
     /// Python: xsend(CMD_SETUP_ENVIRONMENT) → send_param(20 bytes) → status()
     pub fn setup_env(&mut self) -> Result<bool, String> {
-        trace!("设置环境...");
+        trace!("Setting up the environment...");
 
         // xsend(CMD_SETUP_ENVIRONMENT)
         let pkt = pack3(CMD_MAGIC, 0x01, 4);
@@ -110,17 +110,17 @@ impl<'a> DAXFlash<'a> {
             return Err(format!("setup_env status error: 0x{:08X}", st));
         }
         if st == 0xC0010003 {
-            trace!("setup_env: 0xC0010003（已初始化），跳过");
+            trace!("setup_env: 0xC0010003 (already initialized), skipping");
         }
 
-        trace!("环境设置成功");
+        trace!("Environment set up successfully");
         Ok(true)
     }
 
     /// Initialize hardware
     /// Python: xsend(CMD_SETUP_HW_INIT_PARAMS) → send_param(pack("<I", 0x0)) → status()
     pub fn setup_hw_init(&mut self) -> Result<bool, String> {
-        info!("初始化硬件...");
+        info!("Initializing hardware...");
 
         // xsend(CMD_SETUP_HW_INIT_PARAMS)
         let pkt = pack3(CMD_MAGIC, 0x01, 4);
@@ -139,17 +139,17 @@ impl<'a> DAXFlash<'a> {
             return Err(format!("setup_hw_init status error: 0x{:08X}", st));
         }
         if st == 0xC0010003 {
-            trace!("setup_hw_init: 0xC0010003（已初始化），跳过");
+            trace!("setup_hw_init: 0xC0010003 (already initialized), skipping");
         }
 
-        trace!("硬件初始化成功");
+        trace!("Hardware initialization succeeded");
         Ok(true)
     }
 
     /// Send EMI data to initialize DRAM
     /// Flow: send INIT_EXT_RAM → send EMI data → verify status
     pub fn send_emi(&mut self, emi: &[u8]) -> Result<bool, String> {
-        trace!("发送 EMI 数据初始化 DRAM...");
+        trace!("Sending EMI data to initialize DRAM...");
         trace!(
             "[EMI DEBUG] len={}, first 64 bytes={}",
             emi.len(),
@@ -207,7 +207,7 @@ impl<'a> DAXFlash<'a> {
             return Err(format!("EMI data status error: 0x{:08X}", st3));
         }
 
-        trace!("EMI 数据发送成功");
+        trace!("EMI data sent successfully");
         Ok(true)
     }
 
@@ -221,7 +221,7 @@ impl<'a> DAXFlash<'a> {
         timeout: f32,
     ) -> Result<bool, String> {
         if display {
-            trace!("Boot 到地址: 0x{:08X}, 大小: {} 字节", addr, da.len());
+            trace!("Boot to address: 0x{:08X}, size: {} bytes", addr, da.len());
         }
 
         // Set a generous write timeout
@@ -246,7 +246,9 @@ impl<'a> DAXFlash<'a> {
             ));
         }
         if st == CMD_SYNC_SIGNAL {
-            trace!("BOOT_TO status1 为延迟到达的 SYNC 信号，视为良性并继续");
+            trace!(
+                "BOOT_TO status1 is a late-arriving SYNC signal; treating it as benign and continuing"
+            );
         }
 
         // Python: param = pack("<QQ", addr, len(da)) + usbwrite(pkt1) + usbwrite(param)
@@ -280,7 +282,7 @@ impl<'a> DAXFlash<'a> {
                 Err(e) => {
                     if display {
                         warn!(
-                            "Stage2 数据传输中断（设备开始执行，剩余 {} 字节）: {}",
+                            "Stage2 data transfer interrupted (device started executing, {} bytes remaining): {}",
                             remaining, e
                         );
                     }
@@ -306,13 +308,13 @@ impl<'a> DAXFlash<'a> {
             Ok(st2) => {
                 if st2 == CMD_SYNC_SIGNAL || st2 == 0x0 {
                     if display {
-                        trace!("Boot 成功 (status=0x{:08X})", st2);
+                        trace!("Boot succeeded (status=0x{:08X})", st2);
                     }
                     Ok(true)
                 } else {
                     // Python: other status codes are only logged as errors, no exception
                     if display {
-                        warn!("boot_to 状态: 0x{:08X}", st2);
+                        warn!("boot_to status: 0x{:08X}", st2);
                     }
                     Ok(true) // do not return an error; continue
                 }
@@ -320,7 +322,7 @@ impl<'a> DAXFlash<'a> {
             Err(_) => {
                 // Python: log an error but continue if status read fails
                 if display {
-                    warn!("boot_to status 读取失败（设备已重新枚举）");
+                    warn!("boot_to status read failed (device re-enumerated)");
                 }
                 Ok(true)
             }

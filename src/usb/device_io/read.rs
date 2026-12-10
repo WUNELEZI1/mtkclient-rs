@@ -31,7 +31,9 @@ impl UsbDevice {
         }
 
         let max_packet_size = self.in_ep_max_packet_size;
-        let ep_in = self.in_endpoint_mut().ok_or("输入端点未初始化")?;
+        let ep_in = self
+            .in_endpoint_mut()
+            .ok_or("Input endpoint not initialized")?;
         if ep_in.pending() != 0 {
             return Ok(false);
         }
@@ -48,9 +50,11 @@ impl UsbDevice {
         }
 
         let timeout = self.timeout;
-        let ep_in = self.in_endpoint_mut().ok_or("输入端点未初始化")?;
+        let ep_in = self
+            .in_endpoint_mut()
+            .ok_or("Input endpoint not initialized")?;
         if ep_in.pending() == 0 {
-            return Err("没有待完成的预提交读取".to_string());
+            return Err("No pending pre-commit reads".to_string());
         }
 
         let result = match ep_in.wait_next_complete(timeout) {
@@ -94,7 +98,9 @@ impl UsbDevice {
         let submit_len = bulk_in_submit_len(buf.len(), self.in_ep_max_packet_size);
 
         let timeout = self.timeout;
-        let ep_in = self.in_endpoint_mut().ok_or("输入端点未初始化")?;
+        let ep_in = self
+            .in_endpoint_mut()
+            .ok_or("Input endpoint not initialized")?;
 
         let buffer = nusb::transfer::Buffer::new(submit_len);
         ep_in.submit(buffer);
@@ -119,7 +125,7 @@ impl UsbDevice {
                 let copy_len =
                     copy_from_bulk_packet(&result.buffer[..actual_len], buf, &mut self.in_buf);
                 if copy_len > 0 {
-                    usb_trace("RX", "USB设备::读取", &buf[..copy_len]);
+                    usb_trace("RX", "UsbDevice::read", &buf[..copy_len]);
                 }
                 Ok(copy_len)
             }
@@ -131,7 +137,9 @@ impl UsbDevice {
                     }
                     // The ep_in borrow from the previous wait_next_complete has ended (NLL), so self can be borrowed again
                     let _ = self.clear_halt_in();
-                    let ep_in = self.in_endpoint_mut().ok_or("输入端点未初始化")?;
+                    let ep_in = self
+                        .in_endpoint_mut()
+                        .ok_or("Input endpoint not initialized")?;
                     let buffer = nusb::transfer::Buffer::new(submit_len);
                     ep_in.submit(buffer);
                     let result = match ep_in.wait_next_complete(timeout) {
@@ -150,7 +158,7 @@ impl UsbDevice {
                                 &mut self.in_buf,
                             );
                             if copy_len > 0 {
-                                usb_trace("RX", "USB设备::读取", &buf[..copy_len]);
+                                usb_trace("RX", "UsbDevice::read", &buf[..copy_len]);
                             }
                             Ok(copy_len)
                         }
@@ -202,7 +210,9 @@ impl UsbDevice {
         let mut overread = Vec::new();
         {
             let timeout = self.timeout;
-            let ep_in = self.in_endpoint_mut().ok_or("输入端点未初始化")?;
+            let ep_in = self
+                .in_endpoint_mut()
+                .ok_or("Input endpoint not initialized")?;
 
             // Double-buffered pipeline: submit the first transfer up front
             if total < buf.len() {
@@ -225,7 +235,7 @@ impl UsbDevice {
                                 );
                             }
                             return Err(format!(
-                                "USB 读取超时，仅收到 {}/{} 字节",
+                                "USB read timeout, only received {}/{} bytes",
                                 total,
                                 buf.len()
                             ));
@@ -260,7 +270,7 @@ impl UsbDevice {
                         if err_str.contains("timeout") || err_str.contains("Timeout") {
                             if total > 0 {
                                 return Err(format!(
-                                    "USB 读取超时，仅收到 {}/{} 字节",
+                                    "USB read timeout, only received {}/{} bytes",
                                     total,
                                     buf.len()
                                 ));
@@ -278,7 +288,7 @@ impl UsbDevice {
             trace!("[USB READ EXACT] total read: {}/{} bytes", total, buf.len());
         }
         if total > 0 {
-            usb_trace("RX", "USB设备::精确读取", &buf[..total]);
+            usb_trace("RX", "UsbDevice::exact read", &buf[..total]);
         }
         Ok(total)
     }
@@ -298,7 +308,9 @@ impl UsbDevice {
 
         // Double-buffered pipeline: submit the first transfer up front
         {
-            let ep_in = self.in_endpoint_mut().ok_or("输入端点未初始化")?;
+            let ep_in = self
+                .in_endpoint_mut()
+                .ok_or("Input endpoint not initialized")?;
             if out.len() < len {
                 let remaining = len - out.len();
                 let submit_len = bulk_in_submit_len(remaining, max_packet_size);
@@ -310,7 +322,9 @@ impl UsbDevice {
             let remaining = len - out.len();
             let timeout = self.timeout;
             let (result, actual_len) = {
-                let ep_in = self.in_endpoint_mut().ok_or("输入端点未初始化")?;
+                let ep_in = self
+                    .in_endpoint_mut()
+                    .ok_or("Input endpoint not initialized")?;
                 let result = match ep_in.wait_next_complete(timeout) {
                     Some(r) => r,
                     None => {
@@ -357,7 +371,7 @@ impl UsbDevice {
         // nusb: implement clear_halt via a control transfer
         // SET_FEATURE with ENDPOINT_HALT (0x00) clears the halt
         let ep_addr = in_ep_addr(self);
-        let interface = self.interface_mut().ok_or("设备未初始化")?;
+        let interface = self.interface_mut().ok_or("Device not initialized")?;
         let control = nusb::transfer::ControlOut {
             control_type: ControlType::Standard,
             recipient: Recipient::Endpoint,

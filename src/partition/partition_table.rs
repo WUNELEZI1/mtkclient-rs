@@ -185,8 +185,8 @@ pub fn generate_scatter_from_gpt(
     }
 
     std::fs::write(output_file, lines.join("\n"))
-        .map_err(|e| format!("写入 scatter 文件失败: {}", e))?;
-    info!("scatter 文件已生成: {}", output_file);
+        .map_err(|e| format!("Failed to write the scatter file: {}", e))?;
+    info!("scatter file generated: {}", output_file);
 
     Ok(partition_info_list)
 }

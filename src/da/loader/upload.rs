@@ -32,13 +32,19 @@ impl<'a> DAXFlash<'a> {
     /// Fetch or cache DA file data (auto-decompresses .bin.gz)
     fn load_da_file(&mut self) -> Result<Vec<u8>, String> {
         if let Some(ref data) = self.da_file_data {
-            trace!("[DA_CACHE] 复用缓存的 DA 文件数据 ({} 字节)", data.len());
+            trace!(
+                "[DA_CACHE] reusing cached DA file data ({} bytes)",
+                data.len()
+            );
             return Ok(data.clone());
         }
         let (path, _path_str) = self.open_da_path();
         let da_data = crate::system::compress::read_file_auto_decompress(&path)
-            .map_err(|e| format!("读取 DA 文件失败: {}", e))?;
-        trace!("[DA_CACHE] 读取 DA 文件并缓存 ({} 字节)", da_data.len());
+            .map_err(|e| format!("Failed to read the DA file: {}", e))?;
+        trace!(
+            "[DA_CACHE] read and cached DA file ({} bytes)",
+            da_data.len()
+        );
         self.da_file_data = Some(da_data.clone());
         Ok(da_data)
     }
@@ -52,7 +58,7 @@ impl<'a> DAXFlash<'a> {
             && let Some((data, regions)) = guard.as_ref()
         {
             trace!(
-                "[DA_PRELOAD] 使用后台线程预解析的 DA 数据 ({} 字节, {} regions)",
+                "[DA_PRELOAD] using DA data pre-parsed by background thread ({} bytes, {} regions)",
                 data.len(),
                 regions.len()
             );
@@ -61,14 +67,14 @@ impl<'a> DAXFlash<'a> {
         }
 
         // Fallback: synchronous read + parse (use the chip da_code to match entries in the DA file)
-        trace!("[DA_PRELOAD] 后台线程未就绪，回退到同步加载");
+        trace!("[DA_PRELOAD] background thread not ready; falling back to synchronous load");
         let da_data = self.load_da_file()?;
         let da_code = self
             .preloader
             .chip
             .as_ref()
             .map(|c| c.da_code)
-            .ok_or_else(|| "芯片配置不可用，无法确定 DA code".to_string())?;
+            .ok_or_else(|| "Chip config unavailable; cannot determine the DA code".to_string())?;
         let (_magic, regions, _is_v6) = parse_da_header(&da_data, da_code)?;
         Ok((da_data, regions))
     }
@@ -76,12 +82,12 @@ impl<'a> DAXFlash<'a> {
     /// Upload the Stage1 DA
     /// Mirrors Python xflash_lib.py:upload_da1
     pub fn upload_da1(&mut self) -> Result<bool, String> {
-        trace!("上传 XFlash 阶段 1...");
+        trace!("Uploading XFlash stage 1...");
 
         let (da_data, regions) = self.load_da_with_regions()?;
 
         if regions.len() < 2 {
-            return Err("DA 文件格式错误，无法找到 Stage1 region".to_string());
+            return Err("Malformed DA file, cannot find the Stage1 region".to_string());
         }
 
         let stage1 = &regions[1];
@@ -91,7 +97,7 @@ impl<'a> DAXFlash<'a> {
         let _da1_sig_len = stage1.sig_len;
 
         info!(
-            "upload_da1: DA 文件大小={} bytes (0x{:X}), DA1 地址=0x{:08X}, DA1 大小={} bytes (0x{:X})",
+            "upload_da1: DA file size={} bytes (0x{:X}), DA1 address=0x{:08X}, DA1 size={} bytes (0x{:X})",
             da_data.len(),
             da_data.len(),
             da1_address,
@@ -102,21 +108,21 @@ impl<'a> DAXFlash<'a> {
         let da1_start = da1_buf_offset as usize;
         let da1_end = da1_start + da1_len as usize;
         if da1_end > da_data.len() {
-            return Err("DA 文件格式错误，Stage1 数据超出文件范围".to_string());
+            return Err("Malformed DA file, Stage1 data exceeds file bounds".to_string());
         }
 
         let mut da1_patched = da_data[da1_start..da1_end].to_vec();
-        trace!("应用 DA1 patch...");
+        trace!("Applying DA1 patch...");
         Self::patch_da1(&mut da1_patched);
 
         if !self
             .preloader
             .send_da(da1_address, da1_len, 0x100, &da1_patched)?
         {
-            return Err("发送 DA 失败".to_string());
+            return Err("Failed to send DA".to_string());
         }
 
-        trace!("成功上传 stage 1，跳转中...");
+        trace!("Stage 1 uploaded successfully; jumping...");
 
         // jump_da already consumes the 0xC0 sync signal (skipping 0x00 padding), so no re-read is needed
         self.preloader.jump_da(da1_address)?;
@@ -144,7 +150,7 @@ impl<'a> DAXFlash<'a> {
         if resp != CMD_SYNC_SIGNAL {
             return Err(format!("Error jumping to DA: got 0x{:08X}", resp));
         }
-        info!("已接收 DA 同步信号");
+        info!("Received the DA sync signal");
 
         Ok(true)
     }
@@ -152,12 +158,12 @@ impl<'a> DAXFlash<'a> {
     /// Upload the Stage2 DA
     /// Flow: check whether EMI is needed → send EMI → call boot_to to upload Stage2 → reinit
     pub fn upload_da2(&mut self) -> Result<bool, String> {
-        trace!("上传 XFlash 阶段 2...");
+        trace!("Uploading XFlash stage 2...");
 
         let (da_data, regions) = self.load_da_with_regions()?;
 
         if regions.len() < 3 {
-            return Err("DA 文件格式错误，无法找到 Stage2 region".to_string());
+            return Err("Malformed DA file, cannot find the Stage2 region".to_string());
         }
 
         let stage2 = &regions[2];
@@ -167,14 +173,14 @@ impl<'a> DAXFlash<'a> {
         let da2_sig_len = stage2.sig_len;
 
         trace!(
-            "  偏移: 0x{:08X}, 大小: 0x{:08X}, 地址: 0x{:08X}",
+            "  offset: 0x{:08X}, size: 0x{:08X}, address: 0x{:08X}",
             da2_buf_offset, da2_len, da2_address
         );
 
         let da2_start = da2_buf_offset as usize;
         let da2_end_raw = da2_start + da2_len as usize;
         if da2_end_raw > da_data.len() {
-            return Err("DA 文件格式错误，Stage2 数据超出文件范围".to_string());
+            return Err("Malformed DA file, Stage2 data exceeds file bounds".to_string());
         }
 
         let sig_len = da2_sig_len as usize;
@@ -186,18 +192,18 @@ impl<'a> DAXFlash<'a> {
         };
         if sig_len > 0 {
             trace!(
-                "  DA2 原始大小: 0x{:X} ({}) 字节",
+                "  DA2 original size: 0x{:X} ({}) bytes",
                 da2_size_before, da2_size_before
             );
             trace!(
-                "  DA2 截断后大小: 0x{:X} ({}) 字节 (已截断 0x{:X} 字节签名)",
+                "  DA2 size after trim: 0x{:X} ({}) bytes (0x{:X} signature bytes trimmed)",
                 da2_data.len(),
                 da2_data.len(),
                 sig_len
             );
         }
 
-        trace!("应用 DA2 patch...");
+        trace!("Applying DA2 patch...");
         Self::patch_da2(&mut da2_data);
 
         self.da2_data = da2_data.clone();
@@ -206,17 +212,20 @@ impl<'a> DAXFlash<'a> {
         // Normal path: boot_to sends DA2 and jumps. Success/failure semantics are unchanged.
         match self.boot_to(da2_address, &da2_data, true, 0.5) {
             Ok(true) => {}
-            Ok(false) => return Err("上传 Stage2 失败".to_string()),
+            Ok(false) => return Err("Stage2 upload failed".to_string()),
             Err(e) => {
                 // When the normal DA2 upload fails (e.g. DA1's DA2 hash check rejects an unsigned/modified DA2),
                 // fall back to the Carbonara (DA2 hash spoofing) exploit path and retry once.
-                warn!("常规 DA2 上传失败 ({}), 尝试 Carbonara fallback...", e);
+                warn!(
+                    "Regular DA2 upload failed ({}); trying the Carbonara fallback...",
+                    e
+                );
                 self.carbonara_upload_da2(&da_data, &regions, &da2_data)
-                    .map_err(|ce| format!("{}; Carbonara fallback 也失败: {}", e, ce))?;
+                    .map_err(|ce| format!("{}; Carbonara fallback also failed: {}", e, ce))?;
             }
         }
 
-        trace!("Stage2 上传成功");
+        trace!("Stage2 upload succeeded");
         Ok(true)
     }
 
@@ -232,10 +241,10 @@ impl<'a> DAXFlash<'a> {
         regions: &[DaRegion],
         da2_data: &[u8],
     ) -> Result<(), String> {
-        let mut carbonara =
-            Carbonara::new(da_data, regions).map_err(|e| format!("Carbonara 初始化失败: {}", e))?;
+        let mut carbonara = Carbonara::new(da_data, regions)
+            .map_err(|e| format!("Carbonara init failed: {}", e))?;
         info!(
-            "Carbonara: DA1 @ 0x{:08X} ({} 字节), DA2 @ 0x{:08X} ({} 字节)",
+            "Carbonara: DA1 @ 0x{:08X} ({} bytes), DA2 @ 0x{:08X} ({} bytes)",
             carbonara.da1_addr(),
             carbonara.da1_data().len(),
             carbonara.da2_addr(),

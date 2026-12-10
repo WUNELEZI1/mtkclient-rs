@@ -55,11 +55,11 @@ pub fn parse_hex(hex_str: &str) -> Result<Vec<u8>, String> {
         .collect();
 
     if s.is_empty() {
-        return Err("HEX 字符串为空".to_string());
+        return Err("HEX string is empty".to_string());
     }
     if s.len() % 2 != 0 {
         return Err(format!(
-            "HEX 字符串长度不是偶数: {} ({} 字符)",
+            "HEX string length is not even: {} ({} chars)",
             hex_str,
             s.len()
         ));
@@ -69,7 +69,7 @@ pub fn parse_hex(hex_str: &str) -> Result<Vec<u8>, String> {
         .step_by(2)
         .map(|i| {
             u8::from_str_radix(&s[i..i + 2], 16)
-                .map_err(|e| format!("HEX 解析失败 @ 位置 {}: {}", i, e))
+                .map_err(|e| format!("HEX parse failed @ position {}: {}", i, e))
         })
         .collect()
 }
@@ -257,11 +257,11 @@ mod tests {
     #[test]
     fn iso8601_shape() {
         let s = now_iso8601();
-        assert_eq!(s.len(), 20, "实际: {}", s);
+        assert_eq!(s.len(), 20, "actual: {}", s);
         assert!(s.ends_with('Z'));
         assert_eq!(&s[4..5], "-");
         assert_eq!(&s[10..11], "T");
         // After 2020 (the lifetime of this repository)
-        assert!(s.as_str() > "2020-01-01T00:00:00Z", "实际: {}", s);
+        assert!(s.as_str() > "2020-01-01T00:00:00Z", "actual: {}", s);
     }
 }

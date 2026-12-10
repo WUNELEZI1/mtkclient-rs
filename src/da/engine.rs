@@ -118,7 +118,7 @@ impl DaEngine {
         Self::rd(port, &mut echo)?;
         if echo[0] != cmd {
             return Err(EngineError::Protocol(format!(
-                "echo 0x{:02X} 期望回显 0x{:02X}，实际 0x{:02X}",
+                "echo 0x{:02X}: expected 0x{:02X}, got 0x{:02X}",
                 cmd, cmd, echo[0]
             )));
         }
@@ -132,7 +132,7 @@ impl DaEngine {
         let echo = Self::rd_vec(port, 4)?;
         if echo != be {
             return Err(EngineError::Protocol(format!(
-                "4 字节回显不匹配: 发 {:02X?} 收 {:02X?}",
+                "4-byte echo mismatch: sent {:02X?} received {:02X?}",
                 be, echo
             )));
         }
@@ -189,24 +189,29 @@ impl DaEngine {
             let len = u32::from_le_bytes(hdr[8..12].try_into().unwrap()) as usize;
             if magic != wire::XFLASH_MAGIC {
                 return Err(EngineError::Protocol(format!(
-                    "包头 magic 错误 0x{:08X}",
+                    "Packet header magic error 0x{:08X}",
                     magic
                 )));
             }
             if len > 64 * 1024 * 1024 {
-                return Err(EngineError::Protocol(format!("包长异常 {}", len)));
+                return Err(EngineError::Protocol(format!(
+                    "Abnormal packet length {}",
+                    len
+                )));
             }
             let payload = Self::rd_vec(port, len)?;
             if dtype == wire::XFLASH_TYPE_MESSAGE {
                 debug!(
-                    "[engine] 设备消息: {}",
+                    "[engine] device message: {}",
                     String::from_utf8_lossy(&payload).trim_end_matches(['\0', '\r', '\n'])
                 );
                 continue;
             }
             return Ok(payload);
         }
-        Err(EngineError::Protocol("设备消息刷屏".into()))
+        Err(EngineError::Protocol(
+            "Device messages flooding the output".into(),
+        ))
     }
 
     fn status(port: &mut dyn StreamPort) -> Result<u32, EngineError> {
@@ -221,7 +226,10 @@ impl DaEngine {
     fn expect_status(port: &mut dyn StreamPort, what: &str) -> Result<(), EngineError> {
         let st = Self::status(port)?;
         if st != 0 {
-            return Err(EngineError::Protocol(format!("{} 状态 0x{:08X}", what, st)));
+            return Err(EngineError::Protocol(format!(
+                "{} status 0x{:08X}",
+                what, st
+            )));
         }
         Ok(())
     }
@@ -245,7 +253,7 @@ mod tests {
         let mut e = DaEngine::new();
         let info = e.connect(&mut dev).unwrap();
         assert_eq!(info.hw_code, 0x0707);
-        assert_eq!(info.target_config & 0x2, 0x2, "SLA 位（0x2）应为 1");
+        assert_eq!(info.target_config & 0x2, 0x2, "SLA bit (0x2) should be 1");
         assert_eq!(e.phase(), Phase::Brom);
     }
 

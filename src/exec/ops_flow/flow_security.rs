@@ -13,7 +13,7 @@ fn cve_20069_selected_only_when_unpatched() {
         .unwrap();
     assert!(
         r.executed.iter().any(|x| x.contains("cve-20069")),
-        "未修补设备必须走 CVE-2022-20069 路径: {:?}",
+        "An unpatched device must take the CVE-2022-20069 path: {:?}",
         r.executed
     );
 
@@ -29,15 +29,15 @@ fn cve_20069_selected_only_when_unpatched() {
         .execute(&PrintGptOp, &mut s, false, 0)
         .unwrap_err()
         .to_string();
-    assert!(err.contains("cve-20069"), "实际: {}", err);
-    assert!(err.contains("not-vulnerable"), "实际: {}", err);
+    assert!(err.contains("cve-20069"), "actual: {}", err);
+    assert!(err.contains("not-vulnerable"), "actual: {}", err);
 }
 
 /// carbonara-hardened scenario: DA1 already has the patch signature → probe returns NotVulnerable,
 /// Planner must not put carbonara into any path (even if the device has SLA on and needs a bypass).
 #[test]
 fn carbonara_hardened_plan_never_selects_carbonara() {
-    let dev = VirtualDevice::from_preset("carbonara-hardened").expect("预设存在");
+    let dev = VirtualDevice::from_preset("carbonara-hardened").expect("Preset exists");
     // Simulate a hardened DA1: carry the Carbonara V5 patch signature
     let mut da = vec![0xABu8; 4096];
     da[0x800..0x808].copy_from_slice(b"\x06\x9B\x4F\xF0\x80\x40\x02\xA9");
@@ -48,12 +48,12 @@ fn carbonara_hardened_plan_never_selects_carbonara() {
         .unwrap();
     assert!(
         !r.executed.iter().any(|x| x.contains("carbonara")),
-        "加固 DA1 下不得规划 carbonara: {:?}",
+        "carbonara must not be planned with hardened DA1: {:?}",
         r.executed
     );
     assert!(
         r.executed.iter().any(|x| x.contains("kamakiri2")),
-        "SLA 设备仍应走 kamakiri2 bypass: {:?}",
+        "SLA device should still use the kamakiri2 bypass: {:?}",
         r.executed
     );
 }
@@ -93,8 +93,8 @@ fn chaos_bitflip_write_is_detected_by_verify() {
         .unwrap_err()
         .to_string();
     assert!(
-        err.contains("校验失败") || err.contains("断点"),
-        "位翻转必须被回读校验发现，实际: {}",
+        err.contains("Verification failed") || err.contains("Checkpoint"),
+        "A bit flip must be caught by readback verification, got: {}",
         err
     );
 }

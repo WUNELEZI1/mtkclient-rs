@@ -130,9 +130,9 @@ fn apply_patches(
             if end <= data.len() {
                 data[idx..end].copy_from_slice(replacement);
                 if log_individual {
-                    info!("已修补 {}: {}", tag, name);
+                    info!("Patched {}: {}", tag, name);
                 } else {
-                    debug!("已修补 {}: {}", tag, name);
+                    debug!("Patched {}: {}", tag, name);
                 }
                 count += 1;
             }
@@ -152,7 +152,7 @@ pub fn patch_da1(data: &mut [u8]) {
         let end = idx + replacement.len();
         if end <= data.len() {
             data[idx..end].copy_from_slice(replacement);
-            debug!("已修补 DA1: hash_check3");
+            debug!("DA1 patched: hash_check3");
             patch_count += 1;
         }
     }
@@ -160,10 +160,10 @@ pub fn patch_da1(data: &mut [u8]) {
     // DA1-specific: da_version_check
     if let Some(idx) = find_binary(data, b"\x1F\xB5\x00\x23\x01\xA8\x00\x93\x00\xF0", 0) {
         data[idx..idx + 4].copy_from_slice(b"\x00\x20\x70\x47");
-        debug!("已修补 DA1: 版本检查");
+        debug!("DA1 patched: version check");
         patch_count += 1;
     } else {
-        warn!("DA1 version check 模式未找到");
+        warn!("DA1 version-check pattern not found");
     }
 
     // DA1-specific: hash_check
@@ -171,7 +171,7 @@ pub fn patch_da1(data: &mut [u8]) {
         let end = idx + 4;
         if end <= data.len() {
             data[idx..end].copy_from_slice(b"\x00\x00\x00\x00");
-            debug!("已修补 DA1: hash_check");
+            debug!("DA1 patched: hash_check");
             patch_count += 1;
         }
     }
@@ -182,15 +182,15 @@ pub fn patch_da1(data: &mut [u8]) {
         let end = idx + replacement.len();
         if end <= data.len() {
             data[idx..end].copy_from_slice(replacement);
-            debug!("已修补 DA1: hash_check2");
+            debug!("DA1 patched: hash_check2");
             patch_count += 1;
         }
     }
 
     if patch_count == 0 {
-        warn!("DA1 无修补应用");
+        warn!("No patch applied to DA1");
     } else {
-        info!("已修补 DA1: {} 个补丁已应用", patch_count);
+        info!("DA1 patched: {} patches applied", patch_count);
     }
 }
 
@@ -201,7 +201,7 @@ pub fn patch_da2(data: &mut [u8]) {
     // DA2-specific: huawei security
     if let Some(idx) = find_binary(data, b"\x01\x2B\x03\xD1\x01\x23", 0) {
         data[idx..idx + 4].copy_from_slice(b"\x00\x00\x00\x00");
-        info!("已修补 DA2: huawei security");
+        info!("DA2 patched: huawei security");
         patch_count += 1;
     }
 
@@ -212,7 +212,7 @@ pub fn patch_da2(data: &mut [u8]) {
         {
             let auth_flag_ptr = u32::from_le_bytes(data[oppo - 4..oppo].try_into().unwrap());
             info!(
-                "已修补 DA2: oppo security (mt6765, ptr=0x{:08X})",
+                "DA2 patched: oppo security (mt6765, ptr=0x{:08X})",
                 auth_flag_ptr
             );
             patch_count += 1;
@@ -234,7 +234,7 @@ pub fn patch_da2(data: &mut [u8]) {
             }
         }
         if oppo_patched {
-            info!("已修补 DA2: oppo security (loop)");
+            info!("DA2 patched: oppo security (loop)");
             patch_count += 1;
         }
     }
@@ -242,18 +242,18 @@ pub fn patch_da2(data: &mut [u8]) {
     // DA2-specific: hash binding
     if let Some(idx) = find_binary(data, b"\x01\x23\x03\x60\x00\x20\x70\x47\x70\xB5", 0) {
         data[idx..idx + 1].copy_from_slice(b"\x00");
-        info!("已修补 DA2: hash binding");
+        info!("DA2 patched: hash binding");
         patch_count += 1;
     }
 
     // DA2-specific: hash check
     if let Some(idx) = find_binary(data, &0xC0070004u32.to_le_bytes(), 0) {
         data[idx..idx + 4].copy_from_slice(&0u32.to_le_bytes());
-        info!("已修补 DA2: hash check (0xC0070004)");
+        info!("DA2 patched: hash check (0xC0070004)");
         patch_count += 1;
     } else if let Some(idx) = find_binary(data, b"\x4F\xF0\x04\x09\xCC\xF2\x07\x09", 0) {
         data[idx..idx + 8].copy_from_slice(b"\x4F\xF0\x00\x09\x4F\xF0\x00\x09");
-        info!("已修补 DA2: hash check (arm pattern)");
+        info!("DA2 patched: hash check (arm pattern)");
         patch_count += 1;
     } else if let Some(idx) = find_binary(
         data,
@@ -262,37 +262,37 @@ pub fn patch_da2(data: &mut [u8]) {
     ) {
         data[idx..idx + 14]
             .copy_from_slice(b"\x4F\xF0\x00\x09\x32\x46\x01\x98\x03\x99\x4F\xF0\x00\x09");
-        info!("已修补 DA2: hash check (arm pattern 2)");
+        info!("DA2 patched: hash check (arm pattern 2)");
         patch_count += 1;
     } else {
-        warn!("DA2 hash check 未找到");
+        warn!("DA2 hash check not found");
     }
 
     // DA2-specific: security check
     if let Some(idx) = find_binary(data, b"\x01\x23\x03\x60\x00\x20\x70\x47\x70\xB5", 0) {
         data[idx..idx + 2].copy_from_slice(b"\x00\x23");
-        info!("已修补 DA2: security check");
+        info!("DA2 patched: security check");
         patch_count += 1;
     }
 
     // DA2-specific: anti-rollback
     if let Some(idx) = find_binary(data, &0xC0020053u32.to_le_bytes(), 0) {
         data[idx..idx + 4].copy_from_slice(&0u32.to_le_bytes());
-        info!("已修补 DA2: DA version anti-rollback");
+        info!("DA2 patched: DA version anti-rollback");
         patch_count += 1;
     }
 
     // DA2-specific: SBC
     if let Some(idx) = find_binary(data, b"\x02\x4B\x18\x68\xC0\xF3\x40\x00\x70\x47", 0) {
         data[idx + 4..idx + 8].copy_from_slice(b"\x4F\xF0\x00\x00");
-        info!("已修补 DA2: SBC");
+        info!("DA2 patched: SBC");
         patch_count += 1;
     }
 
     // DA2-specific: register read/write
     if let Some(idx) = find_binary(data, &0xC004000Du32.to_le_bytes(), 0) {
         data[idx..idx + 4].copy_from_slice(&0u32.to_le_bytes());
-        info!("已修补 DA2: register read/write");
+        info!("DA2 patched: register read/write");
         patch_count += 1;
     }
 
@@ -309,7 +309,7 @@ pub fn patch_da2(data: &mut [u8]) {
         idx = actual_idx + 1;
     }
     if write_patched {
-        info!("已修补 DA2: write not allowed (pattern 1)");
+        info!("DA2 patched: write not allowed (pattern 1)");
         patch_count += 1;
     }
 
@@ -319,14 +319,14 @@ pub fn patch_da2(data: &mut [u8]) {
         if let Some(idx2) = find_binary(data, b"\x2A\x23\xCC\xF2\x02\x03", 0) {
             data[idx2..idx2 + 6].copy_from_slice(b"\x00\x23\x00\x23\x00\x23");
         }
-        info!("已修补 DA2: write not allowed (pattern 2)");
+        info!("DA2 patched: write not allowed (pattern 2)");
         patch_count += 1;
     }
 
     if patch_count == 0 {
-        warn!("DA2 无修补应用");
+        warn!("No patch applied to DA2");
     } else {
-        info!("已修补 DA2: 共 {} 个补丁", patch_count);
+        info!("DA2 patched: {} patches total", patch_count);
     }
 }
 

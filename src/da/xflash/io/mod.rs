@@ -85,14 +85,22 @@ fn quiet_usb_reads_temporarily() -> UsbReadQuietGuard {
 fn ensure_output_file_path(path: &str) -> Result<(), String> {
     let path_ref = std::path::Path::new(path);
     if path_ref.is_dir() {
-        return Err(format!("输出路径是目录，不是文件: {}", path));
+        return Err(format!(
+            "The output path is a directory, not a file: {}",
+            path
+        ));
     }
     if let Some(parent) = path_ref.parent()
         && !parent.as_os_str().is_empty()
         && !parent.exists()
     {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("创建输出目录失败 '{}': {}", parent.display(), e))?;
+        std::fs::create_dir_all(parent).map_err(|e| {
+            format!(
+                "Failed to create the output directory '{}': {}",
+                parent.display(),
+                e
+            )
+        })?;
     }
     Ok(())
 }
@@ -132,7 +140,7 @@ fn write_resume_file(
         output_file, addr, size, parttype, written, active_read, packet
     );
     std::fs::write(resume_path_for(output_file), content)
-        .map_err(|e| format!("写入续传状态失败: {}", e))
+        .map_err(|e| format!("Failed to write resume state: {}", e))
 }
 
 fn remove_resume_file(output_file: &str) {
@@ -190,10 +198,10 @@ fn spawn_dump_writer(
                 std::fs::OpenOptions::new()
                     .append(true)
                     .open(&output_path)
-                    .map_err(|e| format!("打开文件失败 '{}': {}", output_path, e))?
+                    .map_err(|e| format!("Failed to open file '{}': {}", output_path, e))?
             } else {
                 std::fs::File::create(&output_path)
-                    .map_err(|e| format!("创建文件失败 '{}': {}", output_path, e))?
+                    .map_err(|e| format!("Failed to create file '{}': {}", output_path, e))?
             };
             let mut file = BufWriter::with_capacity(BUF_WRITER_CAP, raw_file);
             let mut written = start_offset;
@@ -205,14 +213,15 @@ fn spawn_dump_writer(
                     break;
                 };
                 file.write_all(&data)
-                    .map_err(|e| format!("写入文件失败: {}", e))?;
+                    .map_err(|e| format!("Failed to write file: {}", e))?;
                 written += data.len() as u64;
                 let mut data = data;
                 data.clear();
                 let _ = recycle_tx.try_send(data); // non-blocking: the fast-path main loop never drains the recycle pool, so blocking would deadlock
 
                 if written - last_flush_pos >= FLUSH_INTERVAL || written >= size {
-                    file.flush().map_err(|e| format!("flush 文件失败: {}", e))?;
+                    file.flush()
+                        .map_err(|e| format!("file flush failed: {}", e))?;
                     last_flush_pos = written;
                 }
                 if written - last_resume_pos >= RESUME_INTERVAL || written >= size {
@@ -229,7 +238,8 @@ fn spawn_dump_writer(
                 }
             }
 
-            file.flush().map_err(|e| format!("flush 文件失败: {}", e))?;
+            file.flush()
+                .map_err(|e| format!("file flush failed: {}", e))?;
             write_resume_file(
                 &output_path,
                 addr,
@@ -241,7 +251,7 @@ fn spawn_dump_writer(
             )?;
             Ok(written)
         })
-        .map_err(|e| format!("创建写入线程失败: {}", e))?;
+        .map_err(|e| format!("Failed to create the writer thread: {}", e))?;
 
     Ok((tx, recycle_rx, handle))
 }
@@ -251,7 +261,9 @@ fn finish_dump_writer(
     handle: std::thread::JoinHandle<Result<u64, String>>,
 ) -> Result<u64, String> {
     let _ = tx.send(None);
-    handle.join().map_err(|_| "写入线程 panic".to_string())?
+    handle
+        .join()
+        .map_err(|_| "Writer thread panicked".to_string())?
 }
 
 fn acquire_dump_buffer(recycle_rx: &Receiver<Vec<u8>>, len: usize) -> Vec<u8> {
@@ -304,7 +316,7 @@ mod tests {
         let dir = std::env::temp_dir();
         let err = ensure_output_file_path(dir.to_str().unwrap()).unwrap_err();
 
-        assert!(err.contains("输出路径是目录"));
+        assert!(err.contains("The output path is a directory"));
     }
 
     #[test]

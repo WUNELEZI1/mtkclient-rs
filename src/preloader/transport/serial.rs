@@ -28,7 +28,10 @@ pub struct SerialPortTransport {
 impl SerialPortTransport {
     pub fn new(port_name: &str, baud_rate: u32) -> Result<Self, String> {
         if !verify_port_exists(port_name) {
-            return Err(format!("端口 {} 不存在（注册表残留）", port_name));
+            return Err(format!(
+                "Port {} does not exist (stale registry entry)",
+                port_name
+            ));
         }
         Self::open_raw(port_name, baud_rate)
     }
@@ -47,12 +50,12 @@ impl SerialPortTransport {
             .parity(serialport::Parity::None)
             .flow_control(serialport::FlowControl::None)
             .open()
-            .map_err(|e| format!("无法打开串口 {}: {}", port_name, e))?;
+            .map_err(|e| format!("Cannot open serial port {}: {}", port_name, e))?;
         // Match Python: dsrdtr=False — disable the DTR signal
         // The DTR signal causes the device to enter BROM handshake mode
         let _ = port.write_data_terminal_ready(false);
         trace!(
-            "[SERIAL] {} 已打开(raw, DTR=off): baud={}, 8N1, no_flow_control",
+            "[SERIAL] {} opened (raw, DTR=off): baud={}, 8N1, no_flow_control",
             port_name, baud_rate
         );
         // Brief delay after opening to let the device firmware/driver settle, reducing the race where
@@ -85,14 +88,14 @@ impl SerialPortTransport {
         loop {
             retry += 1;
             if retry > max_retries {
-                trace!("find_brom_port 超时 ({}ms)", timeout_ms);
+                trace!("find_brom_port timed out ({}ms)", timeout_ms);
                 return None;
             }
 
             let ports = match serialport::available_ports() {
                 Ok(p) => p,
                 Err(e) => {
-                    trace!("available_ports 返回 (retry {}): {}", retry, e);
+                    trace!("available_ports returned (retry {}): {}", retry, e);
                     std::thread::sleep(std::time::Duration::from_millis(FIND_BROM_INTERVAL_MS));
                     continue;
                 }
@@ -100,7 +103,7 @@ impl SerialPortTransport {
 
             if retry == 1 || retry % 25 == 1 {
                 trace!(
-                    "available_ports 返回 {} 个端口 (retry {})",
+                    "available_ports returned {} ports (retry {})",
                     ports.len(),
                     retry
                 );
@@ -115,7 +118,10 @@ impl SerialPortTransport {
                     // Preloader mode: VID=0E8D PID=2000
                     if info.vid == 0x0E8D && (info.pid == 0x0003 || info.pid == 0x2000) {
                         if !verify_port_exists(&p.port_name) {
-                            trace!("端口 {} 注册表残留但设备已拔出，跳过", p.port_name);
+                            trace!(
+                                "Port {} has a stale registry entry but the device was unplugged; skipping",
+                                p.port_name
+                            );
                             continue;
                         }
 
@@ -123,7 +129,7 @@ impl SerialPortTransport {
                             crate::connection::driver::query_com_port_usb_info(&p.port_name)
                         {
                             trace!(
-                                "COM 口 {} 设备信息: desc='{}', mfg='{}'",
+                                "COM port {} device info: desc='{}', mfg='{}'",
                                 p.port_name, usb_info.device_desc, usb_info.driver_mfg
                             );
 
@@ -133,33 +139,33 @@ impl SerialPortTransport {
                             if desc_lower.contains("mediatek usb port") {
                                 if mfg_lower.contains("libwdi") {
                                     trace!(
-                                        "端口 {} 使用 WinUSB 驱动 (libwdi)，返回 WinUsbDevice",
+                                        "Port {} uses the WinUSB driver (libwdi); returning WinUsbDevice",
                                         p.port_name
                                     );
                                     return Some(BromPortResult::WinUsbDevice);
                                 } else if mfg_lower.contains("mediatek") {
                                     trace!(
-                                        "找到 MTK COM 口: {} (PID=0x{:04X}, 串口驱动, retry {})",
+                                        "Found MTK COM port: {} (PID=0x{:04X}, serial driver, retry {})",
                                         p.port_name, info.pid, retry
                                     );
                                     return Some(BromPortResult::SerialPort(p.port_name.clone()));
                                 } else {
                                     trace!(
-                                        "端口 {} 使用未知驱动: {}，继续使用",
+                                        "Port {} uses an unknown driver: {}; continuing",
                                         p.port_name, usb_info.driver_mfg
                                     );
                                     return Some(BromPortResult::SerialPort(p.port_name.clone()));
                                 }
                             } else {
                                 trace!(
-                                    "找到 MTK COM 口: {} (PID=0x{:04X}, retry {})",
+                                    "Found MTK COM port: {} (PID=0x{:04X}, retry {})",
                                     p.port_name, info.pid, retry
                                 );
                                 return Some(BromPortResult::SerialPort(p.port_name.clone()));
                             }
                         } else {
                             trace!(
-                                "找到 MTK COM 口: {} (PID=0x{:04X}, 无法获取设备信息, retry {})",
+                                "Found MTK COM port: {} (PID=0x{:04X}, no device info available, retry {})",
                                 p.port_name, info.pid, retry
                             );
                             return Some(BromPortResult::SerialPort(p.port_name.clone()));
@@ -193,7 +199,7 @@ fn serial_do_handshake(
 
     for attempt in 0..max_attempts {
         if crate::cancel::force_requested() || crate::cancel::requested() {
-            return Err("握手已取消".to_string());
+            return Err("Handshake cancelled".to_string());
         }
         if attempt > 0 {
             std::thread::sleep(Duration::from_millis(retry_delay_ms));
@@ -248,7 +254,7 @@ fn serial_do_handshake(
                         // repeat it here.
                         if matches!(b, b'R' | b'E' | b'A' | b'D' | b'Y') {
                             trace!(
-                                "[SERIAL] 读到 READY 同步文本字节 0x{:02X}('{}')，忽略",
+                                "[SERIAL] read READY sync text byte 0x{:02X}('{}'); ignoring",
                                 b, b as char
                             );
                             continue;
@@ -263,11 +269,14 @@ fn serial_do_handshake(
                             && residual.iter().all(|x| *x == 0xA1 || *x == 0x0B)
                         {
                             return Err(
-                                "Preloader 握手读到疑似残留/错位响应流 (A1/0B)。请重新插拔或长按电源 10 秒，确认设备重新进入干净 Preloader 后再试。".to_string(),
+                                "Preloader handshake read a suspected stale/misaligned response stream (A1/0B). Replug the device or hold power for 10 seconds, confirm it re-enters a clean Preloader, then retry.".to_string(),
                             );
                         }
                         if mismatch >= max_mismatch {
-                            trace!("[SERIAL] handshake 连续 {} 次错位，重新开始本轮", mismatch);
+                            trace!(
+                                "[SERIAL] handshake misaligned {} times in a row; restarting this round",
+                                mismatch
+                            );
                             ok = false;
                             break;
                         }
@@ -282,12 +291,15 @@ fn serial_do_handshake(
                     if i == 0 {
                         sync_probe += 1;
                         if sync_probe >= SYNC_PROBE_LIMIT {
-                            trace!("[SERIAL] 同步试探 {} 次无响应，放弃本轮", sync_probe);
+                            trace!(
+                                "[SERIAL] {} sync probes with no response; abandoning this round",
+                                sync_probe
+                            );
                             ok = false;
                             break;
                         }
                         trace!(
-                            "[SERIAL] handshake 写 A0 无响应 (attempt {}, probe {})，继续试探...",
+                            "[SERIAL] handshake wrote A0 with no response (attempt {}, probe {}); continuing to probe...",
                             attempt + 1,
                             sync_probe
                         );
@@ -300,7 +312,10 @@ fn serial_do_handshake(
             }
         }
         if ok {
-            trace!("SerialPort BROM 握手成功 (attempt {})", attempt + 1);
+            trace!(
+                "SerialPort BROM handshake succeeded (attempt {})",
+                attempt + 1
+            );
             return Ok(true);
         }
     }
@@ -311,12 +326,12 @@ fn serial_do_handshake(
         .map(|b| format!("0x{:02X}", b))
         .collect();
     let diagnostic = if hex.is_empty() {
-        "（未收到任何握手响应字节，可能是波特率不匹配或端口未就绪）".to_string()
+        "(no handshake response bytes received; possibly a baud-rate mismatch or the port is not ready)".to_string()
     } else {
-        format!("最近收到字节: {}", hex.join(" "))
+        format!("Most recently received bytes: {}", hex.join(" "))
     };
     Err(format!(
-        "Preloader 握手失败：连续 {} 次尝试均未收到正确的同步响应。{}",
+        "Preloader handshake failed: {} consecutive attempts received no correct sync response. {}",
         max_attempts, diagnostic
     ))
 }
@@ -324,14 +339,14 @@ fn serial_do_handshake(
 impl BromTransport for SerialPortTransport {
     fn write(&mut self, data: &[u8]) -> Result<usize, String> {
         super::trace_io("->", data);
-        let port = self.port.as_mut().ok_or("串口已关闭")?;
+        let port = self.port.as_mut().ok_or("Serial port closed")?;
         port.write_all(data)
             .map_err(|e| format!("serial write: {}", e))?;
         Ok(data.len())
     }
 
     fn read_exact(&mut self, buf: &mut [u8]) -> Result<usize, String> {
-        let port = self.port.as_mut().ok_or("串口已关闭")?;
+        let port = self.port.as_mut().ok_or("Serial port closed")?;
         port.read_exact(buf)
             .map_err(|e| format!("serial read_exact: {}", e))?;
         super::trace_io("<-", buf);
@@ -339,7 +354,7 @@ impl BromTransport for SerialPortTransport {
     }
 
     fn read(&mut self, buf: &mut [u8]) -> Result<usize, String> {
-        let port = self.port.as_mut().ok_or("串口已关闭")?;
+        let port = self.port.as_mut().ok_or("Serial port closed")?;
         port.read(buf).map_err(|e| format!("serial read: {}", e))
     }
 
@@ -402,7 +417,10 @@ impl BromTransport for SerialPortTransport {
                 }
             }
             if total > 0 {
-                trace!("[SERIAL] drain_pipes 排空 {} 字节残留数据", total);
+                trace!(
+                    "[SERIAL] drain_pipes drained {} bytes of residual data",
+                    total
+                );
             }
             // Restore the original timeout
             let _ = port.set_timeout(original_timeout);
@@ -412,7 +430,7 @@ impl BromTransport for SerialPortTransport {
     fn close_device(&mut self) -> Result<(), String> {
         // Close the serial port: dropping port releases the COM port resources
         self.port.take();
-        trace!("[SERIAL] 串口已关闭");
+        trace!("[SERIAL] serial port closed");
         Ok(())
     }
 }

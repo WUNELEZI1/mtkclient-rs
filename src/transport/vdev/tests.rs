@@ -39,14 +39,17 @@ fn hw_code_and_target_config() {
 fn gpt_image_parses_with_correct_crc() {
     let p = DeviceProfile::preset("v5-clean").unwrap();
     let img = build_image(&p);
-    let info = GptInfo::parse(&img).expect("GPT 可解析");
-    let report = info.crc_report().expect("CRC 可计算");
-    assert!(report.header_ok(), "头 CRC 必须正确");
-    assert!(report.partition_entries_ok(), "分区项 CRC 必须正确");
+    let info = GptInfo::parse(&img).expect("GPT parseable");
+    let report = info.crc_report().expect("CRC computable");
+    assert!(report.header_ok(), "Header CRC must be correct");
+    assert!(
+        report.partition_entries_ok(),
+        "Partition entry CRC must be correct"
+    );
     let names: Vec<String> = info.partitions().iter().map(|e| e.name.clone()).collect();
     assert!(
         names.iter().any(|name| name == "super"),
-        "实际: {:?}",
+        "actual: {:?}",
         names
     );
 }
@@ -95,8 +98,8 @@ fn write_with_bad_checksum_is_rejected() {
     let status = u32::from_le_bytes(st[n - 4..n].try_into().unwrap());
     assert_eq!(status, wire::XFLASH_STATUS_CHECKSUM);
     assert!(
-        dev.events.iter().any(|e| e.contains("checksum 不匹配")),
-        "设备应记录校验和错误: {:?}",
+        dev.events.iter().any(|e| e.contains("checksum mismatch")),
+        "The device should record a checksum error: {:?}",
         dev.events
     );
 }
@@ -106,7 +109,10 @@ fn erase_sets_erased_range_without_materializing_pages() {
     let mut dev = VirtualDevice::from_preset("v5-clean").unwrap();
     let before = dev.pages.len();
     dev.erase_range(0, 64 * 1024 * 1024);
-    assert!(dev.pages.len() <= before, "擦除不应物化页");
+    assert!(
+        dev.pages.len() <= before,
+        "Erase should not materialize pages"
+    );
     let head = dev.read_window(0, 512);
     assert!(head.iter().all(|b| *b == 0xFF));
     // Idempotent: erasing again yields the same result
@@ -165,7 +171,7 @@ fn unknown_brom_command_is_recorded_not_fatal() {
     let mut dev = VirtualDevice::from_preset("v5-clean").unwrap();
     handshake(&mut dev);
     dev.write(&[0x7E]).unwrap();
-    assert!(dev.events.iter().any(|e| e.contains("未支持命令")));
+    assert!(dev.events.iter().any(|e| e.contains("unsupported command")));
 }
 
 /// The state file read/write layout must be strictly symmetric — cross-process resume depends entirely on it.
@@ -207,15 +213,27 @@ fn state_load_rejects_bad_magic_and_version() {
 
     std::fs::write(&bad, b"nope\0\0\0\0\0\0\0\0").unwrap();
     let mut dev = VirtualDevice::from_preset("v5-clean").unwrap();
-    assert!(dev.load_state(&bad).unwrap_err().contains("格式不匹配"));
+    assert!(
+        dev.load_state(&bad)
+            .unwrap_err()
+            .contains("format mismatch")
+    );
 
     let mut v2 = Vec::from(*STATE_MAGIC);
     v2.extend_from_slice(&99u32.to_le_bytes());
     std::fs::write(&bad, &v2).unwrap();
-    assert!(dev.load_state(&bad).unwrap_err().contains("版本不支持"));
+    assert!(
+        dev.load_state(&bad)
+            .unwrap_err()
+            .contains("version unsupported")
+    );
 
     std::fs::write(&bad, &v2[..10]).unwrap();
-    assert!(dev.load_state(&bad).unwrap_err().contains("格式不匹配"));
+    assert!(
+        dev.load_state(&bad)
+            .unwrap_err()
+            .contains("format mismatch")
+    );
     let _ = std::fs::remove_file(&bad);
 }
 
@@ -237,10 +255,14 @@ fn chaos_rng_is_deterministic() {
     let mut a = ChaosRng::new(12345);
     let mut b = ChaosRng::new(12345);
     for _ in 0..16 {
-        assert_eq!(a.next_u64(), b.next_u64(), "同种子必须给出同一序列");
+        assert_eq!(
+            a.next_u64(),
+            b.next_u64(),
+            "the same seed must produce the same sequence"
+        );
     }
     let mut c = ChaosRng::new(54321);
-    assert_ne!(a.next_u64(), c.next_u64(), "不同种子应不同");
+    assert_ne!(a.next_u64(), c.next_u64(), "different seeds should differ");
 }
 
 #[test]
@@ -249,7 +271,7 @@ fn chaos_default_is_noop() {
     let dev = VirtualDevice::from_preset("v5-clean")
         .unwrap()
         .with_chaos(ChaosConfig::default());
-    assert!(dev.chaos.is_none(), "noop 配置不应启用混沌");
+    assert!(dev.chaos.is_none(), "noop config should not enable chaos");
 }
 
 #[test]
@@ -265,8 +287,13 @@ fn chaos_bitflip_primitive() {
         ..ChaosConfig::default()
     };
     let mut c = chaos_state(cfg);
-    let (idx, bit) = c.dirty(64).expect("1000‰ 必须命中");
-    assert!(idx < 64 && bit < 8, "翻转位置越界: ({}, {})", idx, bit);
+    let (idx, bit) = c.dirty(64).expect("1000 per-mille must hit");
+    assert!(
+        idx < 64 && bit < 8,
+        "flip position out of bounds: ({}, {})",
+        idx,
+        bit
+    );
     assert_eq!(c.bitflips, 1);
 }
 
@@ -284,14 +311,18 @@ fn chaos_silence_latches_read() {
     let mut b = [0u8; 1];
     // Latched silence = replug required, reported as Disconnected (not retryable, fail immediately)
     assert_eq!(dev.read(&mut b), Err(PortError::Disconnected));
-    assert!(dev.silent, "静默必须锁存（直到 replug）");
+    assert!(dev.silent, "silence must be latched (until replug)");
     assert_eq!(dev.read(&mut b), Err(PortError::Disconnected));
     // Recover after replug (and calm the environment to verify replug clears the latch flag, not the chaos config itself)
     dev.replug();
     dev.chaos.as_mut().unwrap().cfg.silence_permille = 0;
     dev.out.push_back(0x5A);
     let n = dev.read(&mut b).unwrap();
-    assert_eq!((n, b[0]), (1, 0x5A), "重连后应恢复出字节");
+    assert_eq!(
+        (n, b[0]),
+        (1, 0x5A),
+        "bytes should be recovered after replug"
+    );
 }
 
 #[test]
@@ -307,7 +338,7 @@ fn chaos_glitch_is_transient_not_latched() {
     dev.out.push_back(0x5A);
     let mut b = [0u8; 1];
     assert_eq!(dev.read(&mut b), Err(PortError::Timeout));
-    assert!(!dev.silent, "瞬时超时不得锁存");
+    assert!(!dev.silent, "a transient timeout must not be latched");
     assert_eq!(dev.chaos_counts().3, 1);
 }
 
@@ -328,12 +359,12 @@ fn chaos_silence_fails_fast_without_retry() {
     let err = e.connect(&mut dev).unwrap_err();
     assert!(
         matches!(err, EngineError::Port(PortError::Disconnected)),
-        "静默应上报断开，实际 {:?}",
+        "silence should report a disconnect, got {:?}",
         err
     );
     assert!(
         start.elapsed() < std::time::Duration::from_secs(1),
-        "静默必须立刻失败（不得退避重试）"
+        "silence must fail immediately (no backoff retry)"
     );
 }
 
@@ -355,9 +386,12 @@ fn chaos_drop_recovers_via_read_command_retry() {
     e.load_da(&mut dev, &[0xAB; 256]).unwrap();
     let data = e
         .read_flash(&mut dev, 0, 32768)
-        .expect("丢包后应通过整条 READ_DATA 重试恢复");
+        .expect("after a dropped packet, recovery should retry the whole READ_DATA");
     assert_eq!(data.len(), 32768);
-    assert!(dev.chaos_counts().1 > 0, "本用例必须真的注入过丢包");
+    assert!(
+        dev.chaos_counts().1 > 0,
+        "this case must have actually injected a dropped packet"
+    );
 }
 
 /// Phase 1.1b acceptance: chaos transient timeouts are absorbed by bounded retries; DA loading must not be interrupted by a single glitch.
@@ -373,12 +407,13 @@ fn chaos_glitch_is_absorbed_by_bounded_retry() {
         .unwrap()
         .with_chaos(cfg);
     let mut e = DaEngine::new();
-    e.connect(&mut dev).expect("握手应能扛住瞬时超时");
+    e.connect(&mut dev)
+        .expect("the handshake should survive a transient timeout");
     e.load_da(&mut dev, &[0xAB; 256])
-        .expect("DA 加载应能扛住瞬时超时");
+        .expect("DA load should survive a transient timeout");
     assert!(
         dev.chaos_counts().3 > 0,
-        "本用例必须真的注入过瞬时超时，否则测不到重试"
+        "this case must have actually injected a transient timeout, otherwise retries are not tested"
     );
 }
 
@@ -397,8 +432,16 @@ fn chaos_drop_truncates_read_and_loses_tail() {
     }
     let mut buf = [0u8; 16];
     let n = dev.read(&mut buf).unwrap();
-    assert!((1..16).contains(&n), "丢包应截断返回，实际 {}", n);
-    assert_eq!(dev.out.len(), 0, "尾部被丢的字节应真的丢弃（真丢包）");
+    assert!(
+        (1..16).contains(&n),
+        "a dropped packet should truncate the return, got {}",
+        n
+    );
+    assert_eq!(
+        dev.out.len(),
+        0,
+        "trailing dropped bytes should really be discarded (true packet loss)"
+    );
     assert!(buf[..n].iter().enumerate().all(|(i, b)| *b == i as u8));
 }
 
@@ -457,11 +500,18 @@ fn chaos_bitflip_corrupts_after_checksum_accepted() {
     let mut st = [0u8; 64];
     let n = dev.read(&mut st).unwrap();
     let status = u32::from_le_bytes(st[n - 4..n].try_into().unwrap());
-    assert_eq!(status, 0, "校验和应被接受（翻转在之后）");
+    assert_eq!(
+        status, 0,
+        "the checksum should be accepted (the flip is after it)"
+    );
 
     let back = dev.read_window(0x100000, 512);
-    assert_ne!(back, data.to_vec(), "位翻转必须让落盘数据与写入不一致");
-    assert_eq!(dev.chaos_counts().0, 1, "应恰好翻转一次");
+    assert_ne!(
+        back,
+        data.to_vec(),
+        "a bit flip must make the stored data differ from what was written"
+    );
+    assert_eq!(dev.chaos_counts().0, 1, "should flip exactly once");
 }
 
 #[test]

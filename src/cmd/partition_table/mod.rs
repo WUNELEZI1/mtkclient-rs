@@ -32,19 +32,20 @@ pub fn cmd_read_gpt(
     let output = if path.ends_with(".bin") || path.ends_with(".img") || path.ends_with(".dat") {
         path.to_string()
     } else {
-        std::fs::create_dir_all(path).map_err(|e| format!("创建目录失败: {}", e))?;
+        std::fs::create_dir_all(path).map_err(|e| format!("Failed to create directory: {}", e))?;
         format!("{}/gpt.bin", path)
     };
 
     if da.get_last_gpt_data().is_err() {
-        da.read_gpt().map_err(|e| format!("GPT 读取失败: {}", e))?;
+        da.read_gpt()
+            .map_err(|e| format!("GPT read failed: {}", e))?;
     }
 
     let gpt_data = da.get_last_gpt_data()?;
-    DAXFlash::save_gpt_cache_file(&output, gpt_data).map_err(|e| format!("写入失败: {}", e))?;
+    DAXFlash::save_gpt_cache_file(&output, gpt_data).map_err(|e| format!("Write failed: {}", e))?;
     info!(
         "{}",
-        format!("GPT 已保存: {} ({} 字节)", output, gpt_data.len()).green()
+        format!("GPT saved: {} ({} bytes)", output, gpt_data.len()).green()
     );
 
     if log_level >= 2 {
@@ -62,9 +63,9 @@ pub fn cmd_read_gpt(
 /// because the image lacks the tail-of-disk area. The primary GPT is what the Bootloader reads first at startup, satisfying GPT modification/recovery needs.
 pub fn cmd_write_gpt(da: &mut DAXFlash, file: &str) -> Result<(), Box<dyn std::error::Error>> {
     let mut data =
-        std::fs::read(file).map_err(|e| format!("读取 GPT 文件失败 '{}': {}", file, e))?;
+        std::fs::read(file).map_err(|e| format!("Failed to read GPT file '{}': {}", file, e))?;
     let gpt_info =
-        crate::partition::GptInfo::parse(&data).map_err(|e| format!("GPT 文件无效: {}", e))?;
+        crate::partition::GptInfo::parse(&data).map_err(|e| format!("GPT file invalid: {}", e))?;
     // Copy fields out to release the immutable borrow of data and avoid conflict with the later &mut data (E0502)
     let base_offset = gpt_info.base_offset;
     let part_entry_start_lba = gpt_info.part_entry_start_lba;
@@ -83,12 +84,15 @@ pub fn cmd_write_gpt(da: &mut DAXFlash, file: &str) -> Result<(), Box<dyn std::e
         header_size,
     );
 
-    info!("写入 GPT 到设备 ({} 字节, 主 GPT 区域)...", data.len());
+    info!(
+        "Writing GPT to device ({} bytes, primary GPT area)...",
+        data.len()
+    );
     let mut cursor = std::io::Cursor::new(data.clone());
     da.write_flash_data_stream(0, &mut cursor, data.len() as u64, 1, 8, 0, file)
-        .map_err(|e| format!("写入 GPT 失败: {}", e))?;
+        .map_err(|e| format!("Failed to write GPT: {}", e))?;
 
-    info!("{}", format!("GPT 已写入: {}", file).green());
+    info!("{}", format!("GPT written: {}", file).green());
     Ok(())
 }
 
@@ -129,10 +133,11 @@ pub fn cmd_read_all(
     dir: &str,
     app_config: &AppConfig,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("创建目录失败: {}", e))?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("Failed to create directory: {}", e))?;
 
     if da.get_last_gpt_data().is_err() {
-        da.read_gpt().map_err(|e| format!("GPT 读取失败: {}", e))?;
+        da.read_gpt()
+            .map_err(|e| format!("GPT read failed: {}", e))?;
     }
 
     // Parse the --skip partition list
@@ -166,7 +171,7 @@ pub fn cmd_read_all(
                 .filter(|s| !s.is_empty())
                 .collect();
             if !set.is_empty() {
-                info!("跳过分区: {}", skip_str);
+                info!("Skipped partition: {}", skip_str);
             }
             set
         }
@@ -204,7 +209,7 @@ pub fn cmd_read_all(
         let start_offset = crate::partition::io::compute_read_resume_offset(&output, entry.size);
         if start_offset >= entry.size {
             info!(
-                "  [DONE] {} 已存在且完整 ({} 字节)，跳过",
+                "  [DONE] {} already exists and is complete ({} bytes); skipping",
                 entry.name, entry.size
             );
             idx += 1;
@@ -214,14 +219,14 @@ pub fn cmd_read_all(
 
         idx += 1;
         info!(
-            "  [{}/{}] 读取 {} (0x{:X} @ 0x{:X}){}",
+            "  [{}/{}] read {} (0x{:X} @ 0x{:X}){}",
             idx,
             total,
             entry.name,
             entry.size,
             entry.start_addr,
             if start_offset > 0 {
-                format!(" 断点续传 @0x{:X}", start_offset)
+                format!(" resume @0x{:X}", start_offset)
             } else {
                 String::new()
             }
@@ -243,7 +248,7 @@ pub fn cmd_read_all(
             .unwrap()
             .progress_chars("█▓░"),
         );
-        bar.set_message(format!("读取: {}", entry.name));
+        bar.set_message(format!("Reading: {}", entry.name));
         if start_offset > 0 {
             bar.set_position(start_offset);
         }
@@ -256,7 +261,7 @@ pub fn cmd_read_all(
                 bar.set_position(bytes_read);
             }
         })
-        .map_err(|e| format!("读取 {} 失败: {}", entry.name, e))?;
+        .map_err(|e| format!("Failed to read {}: {}", entry.name, e))?;
         bar.finish_and_clear();
         info!("{}", format!("  {} -> {}", entry.name, output).green());
         read_count += 1;
@@ -265,7 +270,7 @@ pub fn cmd_read_all(
     info!(
         "{}",
         format!(
-            "分区读取完成: {} 实际读取/续传, {} 已存在跳过(未重读), {} 指定跳过, 目录={}",
+            "Partition read complete: {} actually read/resumed, {} already present skipped (not reread), {} explicitly skipped, dir={}",
             read_count, done_count, skip_count, dir
         )
         .green()
@@ -279,10 +284,11 @@ pub fn cmd_write_all(
     dir: &str,
     verify: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("创建目录失败: {}", e))?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("Failed to create directory: {}", e))?;
 
     if da.get_last_gpt_data().is_err() {
-        da.read_gpt().map_err(|e| format!("GPT 读取失败: {}", e))?;
+        da.read_gpt()
+            .map_err(|e| format!("GPT read failed: {}", e))?;
     }
 
     let gpt_data = da.get_last_gpt_data()?.clone();
@@ -300,13 +306,13 @@ pub fn cmd_write_all(
         } else if std::path::Path::new(&bin_path).exists() {
             bin_path
         } else {
-            trace!("  跳过 {} (文件不存在)", entry.name);
+            trace!("  Skipping {} (file not found)", entry.name);
             skip_count += 1;
             continue;
         };
 
         info!(
-            "  [{}/{}] 写入 {} <- {} (0x{:X} 字节)",
+            "  [{}/{}] writing {} <- {} (0x{:X} bytes)",
             write_count + 1,
             gpt_info.partitions().len(),
             entry.name,
@@ -314,17 +320,18 @@ pub fn cmd_write_all(
             entry.size
         );
         if let Err(e) = da.write_partition(&entry.name, &input) {
-            warn!("  写入 {} 失败: {}", entry.name, e);
+            warn!("  Failed to write {}: {}", entry.name, e);
             continue;
         }
 
         if verify {
-            let orig = std::fs::read(&input).map_err(|e| format!("读取 {} 失败: {}", input, e))?;
+            let orig =
+                std::fs::read(&input).map_err(|e| format!("Failed to read {}: {}", input, e))?;
             let verify = da.readflash_data(entry.start_addr, orig.len() as u64)?;
             if orig != verify {
-                warn!("  {} 校验失败", entry.name);
+                warn!("  {} verification failed", entry.name);
             } else {
-                info!("  {} 校验通过 ✓", entry.name);
+                info!("  {} verification passed ✓", entry.name);
             }
         }
         write_count += 1;
@@ -333,7 +340,7 @@ pub fn cmd_write_all(
     info!(
         "{}",
         format!(
-            "分区写入完成: {} 成功, {} 跳过, 目录={}",
+            "Partition write complete: {} succeeded, {} skipped, dir={}",
             write_count, skip_count, dir
         )
         .green()

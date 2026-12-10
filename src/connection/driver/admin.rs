@@ -68,10 +68,13 @@ pub fn is_admin() -> bool {
 /// does not trigger elevation again and loop forever.
 #[cfg(target_os = "windows")]
 pub fn restart_as_admin() -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| format!("获取 exe 路径失败: {}", e))?;
+    let exe = std::env::current_exe().map_err(|e| format!("Failed to get the exe path: {}", e))?;
     let args: Vec<String> = std::env::args().skip(1).collect();
 
-    info!("[DRIVER] 正在以管理员权限重启: {}", exe.display());
+    info!(
+        "[DRIVER] restarting with administrator privileges: {}",
+        exe.display()
+    );
 
     let ps_cmd = format!(
         "$env:MTKCLIENT_ELEVATED='1'; Start-Process '{}' -ArgumentList '{}' -Verb RunAs -Wait",
@@ -85,11 +88,11 @@ pub fn restart_as_admin() -> Result<(), String> {
     let result = std::process::Command::new("powershell")
         .args(["-NoProfile", "-Command", &ps_cmd])
         .status()
-        .map_err(|e| format!("启动管理员进程失败: {}", e))?;
+        .map_err(|e| format!("Failed to launch an elevated process: {}", e))?;
 
     if result.success() {
         std::process::exit(0);
     } else {
-        Err("管理员重启失败（用户可能取消了 UAC）".to_string())
+        Err("Elevated restart failed (the user may have cancelled UAC)".to_string())
     }
 }

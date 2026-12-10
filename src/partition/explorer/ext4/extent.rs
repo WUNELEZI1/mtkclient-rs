@@ -40,7 +40,7 @@ where
 {
     // Defensive: ext4 max real depth is small (<8); a cycle must not spin.
     if depth > 8 {
-        return Err("extent tree 深度超过 8（疑似环）".into());
+        return Err("extent tree depth exceeds 8 (suspected cycle)".into());
     }
     if i_block_data.len() < 12 {
         return Ok(vec![]);
@@ -127,12 +127,12 @@ where
     }
     let block_size = sb.block_size as u64;
     if block_size == 0 {
-        return Err("ext4 block_size 为 0".into());
+        return Err("ext4 block_size is 0".into());
     }
     let total_blocks = file_size.div_ceil(block_size);
     // Defensive cap: never allocate an unbounded buffer from a corrupt i_size.
     if total_blocks > (1u64 << 24) {
-        return Err(format!("inode 文件过大: {} blocks", total_blocks));
+        return Err(format!("inode file too large: {} blocks", total_blocks));
     }
 
     let i_block = &inode_data[40..100.min(inode_data.len())];
@@ -157,7 +157,7 @@ where
             for (abs_off, frag_len) in lp.translate_range(off, block_size) {
                 let chunk = read_fn(abs_off, frag_len)?;
                 if pos + chunk.len() > data.len() {
-                    return Err("extent 块读取越界".into());
+                    return Err("extent block read out of bounds".into());
                 }
                 data[pos..pos + chunk.len()].copy_from_slice(&chunk);
                 pos += chunk.len();

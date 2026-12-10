@@ -90,7 +90,7 @@ impl<'a> DAXFlash<'a> {
 
             if start_offset > size {
                 return Err(format!(
-                    "续传偏移 {} 超过分区大小 {}，resume 文件可能损坏",
+                    "Resume offset {} exceeds partition size {}; the resume file may be corrupt",
                     start_offset, size
                 ));
             }
@@ -103,7 +103,7 @@ impl<'a> DAXFlash<'a> {
 
             if active_resume {
                 info!(
-                    "检测到活跃读取流，发送 ACK 后从 {} 字节继续接收",
+                    "Active read stream detected; after ACK, continuing reception from byte {}",
                     start_offset
                 );
                 // Extra retries for the resume ACK: the device may have just recovered, so the first ACK can time out
@@ -116,10 +116,16 @@ impl<'a> DAXFlash<'a> {
                         }
                         Err(e) => {
                             if attempt < 2 {
-                                warn!("[RESUME] ACK 尝试 {} 失败，200ms 后重试...", attempt + 1);
+                                warn!(
+                                    "[RESUME] ACK attempt {} failed; retrying after 200ms...",
+                                    attempt + 1
+                                );
                                 std::thread::sleep(Duration::from_millis(200));
                             } else {
-                                return Err(format!("活跃读取流续接 ACK 失败: {}", e));
+                                return Err(format!(
+                                    "ACK for active read-stream continuation failed: {}",
+                                    e
+                                ));
                             }
                         }
                     }
@@ -127,7 +133,7 @@ impl<'a> DAXFlash<'a> {
                 if !ack_ok {
                     // All ACKs failed: the device may be disconnected; remove the resume file to avoid an endless loop
                     remove_resume_file(output_file);
-                    return Err("活跃读取流续接 ACK 全部失败".to_string());
+                    return Err("All ACKs for active read-stream continuation failed".to_string());
                 }
             } else {
                 // Matching Python readflash: query get_packet_length before cmd_read_data,
@@ -142,7 +148,7 @@ impl<'a> DAXFlash<'a> {
                 let reported = match da.send_devctrl(GET_PKT_LEN, None) {
                     Ok(data) => parse_packet_length(&data),
                     Err(e) => {
-                        trace!("获取 DA 读包长度失败: {}", e);
+                        trace!("Failed to get the DA read packet length: {}", e);
                         None
                     }
                 };
@@ -151,7 +157,7 @@ impl<'a> DAXFlash<'a> {
                     _ => 0x100000,
                 };
                 trace!(
-                    "DA 读包长度 {} 字节 ({:.2} MiB)，按 DA 自报值读取",
+                    "DA read packet length {} bytes ({:.2} MiB), using the DA-reported value",
                     target,
                     target as f64 / 1024.0 / 1024.0
                 );
@@ -232,13 +238,13 @@ impl<'a> DAXFlash<'a> {
                         .read_exact(&mut tiny)
                         .map_err(|e| format!("read data: {}", e))?;
                     if tiny.iter().all(|&b| b == 0) {
-                        trace!("[readflash] 心跳包，跳过");
+                        trace!("[readflash] heartbeat packet, skipping");
                         continue;
                     }
                     // Non-heartbeat real 4-byte packets are rare; use a small allocation from the pool here
                     writer_tx
                         .send(Some(tiny.to_vec()))
-                        .map_err(|_| "写入线程已退出".to_string())?;
+                        .map_err(|_| "Writer thread exited".to_string())?;
                     bytes_received += 4;
                     total_read += 4;
                 } else if slength == 0 {
@@ -268,7 +274,7 @@ impl<'a> DAXFlash<'a> {
                     data.truncate(take);
                     writer_tx
                         .send(Some(data))
-                        .map_err(|_| "写入线程已退出".to_string())?;
+                        .map_err(|_| "Writer thread exited".to_string())?;
                     bytes_received += take as u64;
                     total_read += take as u64;
                 } else {
@@ -284,7 +290,7 @@ impl<'a> DAXFlash<'a> {
                     data.truncate(take);
                     writer_tx
                         .send(Some(data))
-                        .map_err(|_| "写入线程已退出".to_string())?;
+                        .map_err(|_| "Writer thread exited".to_string())?;
                     bytes_received += take as u64;
                     total_read += take as u64;
                 }
@@ -300,7 +306,7 @@ impl<'a> DAXFlash<'a> {
                     da.preloader.device.cancel_pending_transfers();
                     let written = finish_dump_writer(writer_tx, writer_handle)?;
                     return Err(format!(
-                        "读取已强制停止，已保存 {} 字节；如设备仍在线可续传，否则重新进 BROM 后普通续传",
+                        "Read was force-stopped; {} bytes saved. If the device is still online you can resume; otherwise re-enter BROM and resume normally",
                         written
                     ));
                 }
@@ -308,7 +314,7 @@ impl<'a> DAXFlash<'a> {
                 if crate::cancel::requested() {
                     let written = finish_dump_writer(writer_tx, writer_handle)?;
                     return Err(format!(
-                        "读取已在包边界安全停止，已保存 {} 字节；重新运行同一命令可续传",
+                        "Read stopped safely at a packet boundary; {} bytes saved. Re-run the same command to resume",
                         written
                     ));
                 }
@@ -329,7 +335,7 @@ impl<'a> DAXFlash<'a> {
                     return Err(format!("send_ack: {}", e));
                 }
                 if bytes_received >= target_remaining {
-                    trace!("[readflash] 最后一包 ACK 已发送，等待最终状态");
+                    trace!("[readflash] final-packet ACK sent, waiting for the final status");
                     break;
                 }
 

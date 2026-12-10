@@ -175,7 +175,10 @@ mod tests {
         a.add_step(&PlanStep::Exploit("x"));
         let mut b = Cost::default();
         b.add_step(&PlanStep::ModeSwitch(Mode::Brom));
-        assert!(a.total() < b.total(), "步骤优先于模式切换");
+        assert!(
+            a.total() < b.total(),
+            "Steps take precedence over mode switching"
+        );
 
         let mut c = Cost::default();
         c.add_step(&PlanStep::DaLoad(ProtocolVersion::V5));

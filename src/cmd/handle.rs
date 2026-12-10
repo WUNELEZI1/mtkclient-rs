@@ -71,7 +71,9 @@ pub fn handle_command(
     // Keep the DA session (do not reset), but re-sync later in handle_command via drain + xflash_sync.
     // Do not reset_session() + reload the DA: the device is already in DA mode, so the BROM handshake would fail.
     if has_active_write_resume {
-        debug!("[DA_SESSION] 检测到写入续传，保持 DA 会话，将重新同步 USB 通信");
+        debug!(
+            "[DA_SESSION] write resume detected; keeping DA session and re-synchronizing USB communication"
+        );
     }
 
     // Skip preloader dump / bypass / EMI load when reusing a DA session (the DA is still running)
@@ -86,13 +88,13 @@ pub fn handle_command(
             Ok(cfg) => {
                 info!("{}", cfg.format_info());
                 if cfg.requires_auth() {
-                    info!("设备启用了 SLA/DAA 认证");
+                    info!("Device has SLA/DAA authentication enabled");
                 }
                 cfg.needs_bypass()
             }
             Err(e) => {
-                warn!("获取 target config 失败: {}", e);
-                warn!("假设 bypass 已处理，直接继续...");
+                warn!("Failed to get target config: {}", e);
+                warn!("Assuming bypass was already handled; continuing...");
                 false
             }
         };
@@ -109,17 +111,17 @@ pub fn handle_command(
         if needs_bypass {
             if auto_extract && !has_security {
                 info!(
-                    "未指定 --preloader，需自动提取；设备虽为 0x0 无保护，但 read32 仍受 BROM 限制，先执行 Kamakiri2 解锁内存读取"
+                    "No --preloader specified; automatic extraction required. Although the device is unprotected (0x0), read32 is still restricted by BROM; running Kamakiri2 first to unlock memory reads"
                 );
             } else if has_security {
-                info!("设备有安全保护，执行 Kamakiri2 bypass...");
+                info!("Device has security protection; executing Kamakiri2 bypass...");
             }
             da.preloader
                 .bypass_security(_context)
-                .map_err(|e| format!("bypass_security 失败: {}", e))?;
+                .map_err(|e| format!("bypass_security failed: {}", e))?;
         } else {
             info!(
-                "设备无安全保护（SBC/SLA/DAA/MemRead 全关）且已指定 --preloader，跳过 Kamakiri2，直接进入 DA 模式"
+                "Device has no security protection (SBC/SLA/DAA/MemRead all off) and --preloader was given; skipping Kamakiri2 and entering DA mode directly"
             );
         }
 
@@ -128,19 +130,23 @@ pub fn handle_command(
         //    read the preloader normally; if device memory is still unreadable (very rare, e.g. incompatible patcher), give clear guidance
         //    telling the user to use dumppreloader or --preloader.
         if preloader_file.is_empty() {
-            info!("未指定 --preloader，自动从 RAM 提取 preloader...");
+            info!("No --preloader specified; extracting preloader from RAM automatically...");
             match da.preloader.dump_preloader_via_brom_read() {
                 Ok((data, filename)) => {
                     auto_dumped_file = Some(filename.clone());
-                    info!("Preloader 已自动提取: {} ({} 字节)", filename, data.len());
+                    info!(
+                        "Preloader auto-extracted: {} ({} bytes)",
+                        filename,
+                        data.len()
+                    );
                 }
                 Err(e) => {
                     return Err(format!(
-                        "自动提取 preloader 失败: {}。\n\
-                         请手动运行 'dumppreloader' 命令获取文件，\n\
-                         或使用 --preloader <文件> 参数指定 preloader 文件。\n\
-                         提示: preloader 文件通常位于固件包的 'images' 目录中，\n\
-                         文件名类似 preloader_*.bin。",
+                        "Failed to auto-extract preloader: {}.\n\
+                         Run 'dumppreloader' manually to obtain the file,\n\
+                         or specify it with --preloader <file>.\n\
+                         Tip: preloader files are usually in the firmware package's 'images' directory,\n\
+                         with names like preloader_*.bin.",
                         e
                     )
                     .into());
@@ -157,15 +163,15 @@ pub fn handle_command(
     };
 
     if let Some(ref f) = effective_preloader {
-        info!("加载 EMI 数据: {}", f);
+        info!("Loading EMI data: {}", f);
         if let Err(e) = da.load_preloader_emi(f) {
-            return Err(format!("EMI 加载失败: {}", e).into());
+            return Err(format!("EMI load failed: {}", e).into());
         }
         da.preloader_path = Some(f.clone());
     } else if da.preloader.is_preloader_mode {
-        debug!("Preloader 模式：跳过 EMI 加载（DRAM 已由 preloader 初始化）");
+        debug!("Preloader mode: skipping EMI load (DRAM is already initialized by the preloader)");
     } else {
-        return Err("未找到 preloader 文件，且自动提取失败".into());
+        return Err("No preloader file found and auto-extraction failed".into());
     }
 
     // DA session reuse: use it directly without heartbeat verification.
@@ -173,24 +179,30 @@ pub fn handle_command(
     // Heartbeat verification may time out right after USB reopen and be misjudged, triggering a destructive reconnect/fallback.
     if da.daext {
         if has_active_read_resume {
-            debug!("[DA_SESSION] 检测到活跃读取续传，直接续接数据流");
+            debug!("[DA_SESSION] active read resume detected; continuing the data stream directly");
         } else if has_active_write_resume {
             // Write resume: the USB connection has just reopened; drain residue + re-sync the DA state machine
-            debug!("[DA_SESSION] 检测到写入续传状态，重新同步 DA 通信...");
+            debug!(
+                "[DA_SESSION] write-resume state detected; re-synchronizing DA communication..."
+            );
             da.preloader.device.drain_pipes();
             // Send xflash_sync to re-sync (a write cancel may leave the DA waiting for an unfinished write-packet response)
             match da.xflash_sync() {
-                Ok(_) => debug!("[DA_SESSION] DA 同步成功，可以续写"),
+                Ok(_) => debug!("[DA_SESSION] DA synchronized; write may continue"),
                 Err(e) => {
-                    warn!("[DA_SESSION] DA 同步失败: {}，尝试 drain 后继续", e);
+                    warn!(
+                        "[DA_SESSION] DA sync failed: {}; draining and continuing",
+                        e
+                    );
                     da.preloader.device.drain_pipes();
                 }
             }
         } else {
-            debug!("DA 会话复用，直接执行命令");
+            debug!("Reusing DA session; executing command directly");
         }
     } else {
-        da.upload_da().map_err(|e| format!("DA 加载失败: {}", e))?;
+        da.upload_da()
+            .map_err(|e| format!("DA load failed: {}", e))?;
     }
 
     if log_level >= 2 {
@@ -211,7 +223,10 @@ pub fn handle_command(
     // multi and adb both run after the DA session is established and do not go through execute_single_command
     if cmd == "adb" {
         da.enable_adb_and_reboot()?;
-        info!("{}", "ADB 已启用，设备正在重启进入系统".green());
+        info!(
+            "{}",
+            "ADB enabled; device is rebooting into the system".green()
+        );
         return Ok(());
     }
 
@@ -240,7 +255,10 @@ pub fn handle_command(
         let is_user_cancel = crate::cancel::requested() || crate::cancel::force_requested();
         let is_transport_error = super::is_transport_error(&*e);
         if is_transport_error && !is_user_cancel {
-            warn!("[DA_SESSION] DA 通信错误，重置会话状态: {}", err_str);
+            warn!(
+                "[DA_SESSION] DA communication error; resetting session state: {}",
+                err_str
+            );
             crate::connection::reset_session();
             // Clean up any leftover read resume file to avoid an infinite loop on the next startup
             // Note: the write resume file is not cleaned here; keep it for checkpoint resume
@@ -253,7 +271,7 @@ pub fn handle_command(
         } else if !is_user_cancel {
             // Non-transport error: the DA session itself is healthy; only log, do not reset
             debug!(
-                "[DA_SESSION] 非传输错误，保留 DA 会话（不重置）: {}",
+                "[DA_SESSION] non-transport error; keeping DA session (no reset): {}",
                 err_str
             );
         }

@@ -72,17 +72,22 @@ fn persist_snapshot_on_crash() -> bool {
     };
     match cp.save(&file) {
         Err(e) => {
-            eprintln!("[自愈] 崩溃时补存断点失败（不影响原错误）: {}", e);
+            eprintln!(
+                "[self-heal] failed to save checkpoint on crash (does not affect the original error): {}",
+                e
+            );
             false
         }
         Ok(()) => {
             eprintln!(
-                "[自愈] 进程异常退出前已保存断点：{}（{} 已确认写入 / {} 字节）",
+                "[self-heal] checkpoint saved before abnormal exit: {} ({} confirmed written / {} bytes)",
                 super::checkpoint::WriteCheckpoint::path_for(&file).display(),
                 cp.written,
                 cp.total
             );
-            eprintln!("[自愈] 重新运行同一条命令即可从断点续传（会自动做 GPT/CRC 校验）。");
+            eprintln!(
+                "[self-heal] re-run the same command to resume from the checkpoint (GPT/CRC checks run automatically)."
+            );
             true
         }
     }
@@ -103,10 +108,13 @@ pub struct ResumeHint {
 pub fn format_resume_hint(h: &ResumeHint) -> String {
     match h.written {
         Some(w) => format!(
-            "  - {} ({}): 已确认 {} 字节，重跑同一条命令即可续传",
+            "  - {} ({}): {} bytes confirmed; re-run the same command to resume",
             h.file, h.kind, w
         ),
-        None => format!("  - {} ({}): 重跑同一条命令即可续传", h.file, h.kind),
+        None => format!(
+            "  - {} ({}): re-run the same command to resume",
+            h.file, h.kind
+        ),
     }
 }
 
@@ -139,7 +147,7 @@ pub fn scan_write_resume_in_dir(dir: &str) -> Vec<ResumeHint> {
         let written = crate::resume::parse_u64_field(&content, "written=");
         out.push(ResumeHint {
             file,
-            kind: "写入断点",
+            kind: "Write checkpoint",
             written,
         });
     }
@@ -175,7 +183,7 @@ pub fn scan_read_resume_in_dir(dir: &str) -> Vec<ResumeHint> {
         let written = crate::resume::parse_u64_field(&content, "written=");
         out.push(ResumeHint {
             file: output,
-            kind: "读取断点",
+            kind: "Read checkpoint",
             written,
         });
     }
@@ -212,7 +220,7 @@ mod tests {
     fn register_then_take_and_clear() {
         clear_checkpoint();
         register_checkpoint(&sample_cp(123), "boot.img");
-        let (cp, file) = snapshot().expect("应能取到快照");
+        let (cp, file) = snapshot().expect("Should be able to get a snapshot");
         assert_eq!(cp.written, 123);
         assert_eq!(file, "boot.img");
         clear_checkpoint();
@@ -223,16 +231,16 @@ mod tests {
     fn format_hint_with_and_without_progress() {
         let with = format_resume_hint(&ResumeHint {
             file: "a.img".into(),
-            kind: "写入断点",
+            kind: "Write checkpoint",
             written: Some(42),
         });
         assert!(with.contains("42"));
         let without = format_resume_hint(&ResumeHint {
             file: "b.img".into(),
-            kind: "读取断点",
+            kind: "Read checkpoint",
             written: None,
         });
-        assert!(!without.contains("字节"));
+        assert!(!without.contains("bytes"));
     }
 
     #[test]
@@ -258,12 +266,18 @@ mod tests {
         assert!(!resume.exists());
 
         // Crash hook action must re-create the checkpoint from the registered snapshot.
-        assert!(persist_snapshot_on_crash(), "补存应成功");
-        assert!(resume.exists(), "崩溃后断点文件应被重建");
+        assert!(
+            persist_snapshot_on_crash(),
+            "Checkpoint save should succeed"
+        );
+        assert!(
+            resume.exists(),
+            "Checkpoint file should be recreated after a crash"
+        );
         let text = std::fs::read_to_string(&resume).unwrap();
         assert!(
             crate::resume::parse_u64_field(&text, "written=") == Some(77),
-            "续传点应为最后已确认的 77 字节，实际: {}",
+            "Resume point should be the last confirmed 77 bytes, got: {}",
             text
         );
 
@@ -290,7 +304,12 @@ mod tests {
         std::fs::write(dir.join("junk.img.resume"), "garbage\n").unwrap();
 
         let hints = scan_write_resume_in_dir(dir.to_str().unwrap());
-        assert_eq!(hints.len(), 1, "应只识别出一个写入断点: {:?}", hints);
+        assert_eq!(
+            hints.len(),
+            1,
+            "Should recognize exactly one write checkpoint: {:?}",
+            hints
+        );
         assert_eq!(hints[0].file, "good.img");
         assert_eq!(hints[0].written, Some(64));
 

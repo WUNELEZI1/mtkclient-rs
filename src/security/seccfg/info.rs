@@ -19,21 +19,21 @@ const V3_HEADER: &[u8; 16] = b"AND_SECCFG_v\x00\x00\x00\x00";
 
 fn decode_v4_lock(state: u32) -> (&'static str, &'static str) {
     match state {
-        1 => ("已锁定", "locked"),
-        3 => ("已解锁", "unlocked"),
-        0 => ("未初始化", "uninitialized"),
-        _ => ("未知", "unknown"),
+        1 => ("Locked", "locked"),
+        3 => ("Unlocked", "unlocked"),
+        0 => ("Uninitialized", "uninitialized"),
+        _ => ("Unknown", "unknown"),
     }
 }
 
 /// Build the seccfg analysis report text (unit-test friendly). `data` is the whole seccfg partition.
 pub fn seccfg_report(data: &[u8]) -> Result<String, String> {
     if data.is_empty() {
-        return Err("seccfg 数据为空".to_string());
+        return Err("seccfg data is empty".to_string());
     }
     let mut out = String::new();
     let _ = writeln!(out);
-    let _ = writeln!(out, "{}", "═══ seccfg 安全配置分析 ═══".bold());
+    let _ = writeln!(out, "{}", "═══ seccfg security-config analysis ═══".bold());
 
     if data.len() >= 16 && &data[0..16] == V3_HEADER {
         report_v3(data, &mut out)?;
@@ -42,9 +42,17 @@ pub fn seccfg_report(data: &[u8]) -> Result<String, String> {
     {
         report_v4(data, &mut out)?;
     } else {
-        let _ = writeln!(out, "  格式: {}", "无法识别（既不是 V3 也不是 V4）".red());
-        let _ = writeln!(out, "  首 16 字节: {}", hex(&data[..16.min(data.len())]));
-        return Err("无法识别 seccfg 格式".to_string());
+        let _ = writeln!(
+            out,
+            "  format: {}",
+            "Unrecognized (neither V3 nor V4)".red()
+        );
+        let _ = writeln!(
+            out,
+            "  first 16 bytes: {}",
+            hex(&data[..16.min(data.len())])
+        );
+        return Err("Cannot identify the seccfg format".to_string());
     }
     Ok(out)
 }
@@ -59,44 +67,44 @@ fn report_v3(data: &[u8], out: &mut String) -> Result<(), String> {
     let v3 = SecCfgV3::parse(data)?;
     let lock = LockState::from_attr(v3.seccfg_attr);
 
-    let _ = writeln!(out, "  格式      : V3 (AND_SECCFG_v)");
+    let _ = writeln!(out, "  format      : V3 (AND_SECCFG_v)");
     let _ = writeln!(
         out,
-        "  加密类型   : {} (明文可信度 {}/100)",
+        "  encryption type: {} (plaintext confidence {}/100)",
         v3.hwtype.green().bold(),
         v3.plain.as_ref().map(|p| p.score).unwrap_or(0)
     );
     if let Some(p) = &v3.plain {
         let _ = writeln!(
             out,
-            "  明文标记   : {}    明文长度: {} 字节",
+            "  plaintext marker: {}    plaintext length: {} bytes",
             p.marker.label(),
             p.len
         );
         let _ = writeln!(
             out,
-            "  SIU 状态   : 0x{:08X}    seccfg_status: 0x{:08X}",
+            "  SIU state   : 0x{:08X}    seccfg_status: 0x{:08X}",
             p.siu_status, p.status
         );
     }
     let lock_text = match lock {
-        LockState::Locked => "已锁定".red(),
-        LockState::Unlocked => "已解锁".green(),
-        LockState::Unknown(_) => "未知".yellow(),
+        LockState::Locked => "Locked".red(),
+        LockState::Unlocked => "Unlocked".green(),
+        LockState::Unknown(_) => "Unknown".yellow(),
     };
     let _ = writeln!(
         out,
-        "  锁状态     : {}    attr=0x{:08X}",
+        "  lock state  : {}    attr=0x{:08X}",
         lock_text, v3.seccfg_attr
     );
     let _ = writeln!(
         out,
-        "  头字段     : ver={} size={} enc_offset=0x{:X} enc_len=0x{:X}",
+        "  header fields: ver={} size={} enc_offset=0x{:X} enc_len=0x{:X}",
         v3.seccfg_ver, v3.seccfg_size, v3.seccfg_enc_offset, v3.seccfg_enc_len
     );
     let _ = writeln!(
         out,
-        "  软件锁计数 : try={} done={}    page_size={} page_count={}",
+        "  software lock counters: try={} done={}    page_size={} page_count={}",
         v3.sw_sec_lock_try, v3.sw_sec_lock_done, v3.page_size, v3.page_count
     );
 
@@ -110,7 +118,7 @@ fn report_v3(data: &[u8], out: &mut String) -> Result<(), String> {
         let _ = writeln!(out);
         let _ = writeln!(
             out,
-            "  镜像条目   : 共 {} 项，其中 {} 项有名称",
+            "  image entries: {} total, {} with names",
             p.imgs.len(),
             named.len()
         );
@@ -148,24 +156,27 @@ fn report_v4(data: &[u8], out: &mut String) -> Result<(), String> {
         zh.yellow()
     };
 
-    let _ = writeln!(out, "  格式      : V4 (28 字节头 + SHA256/AES 尾)");
-    let _ = writeln!(out, "  加密类型   : {}", v4.hwtype.green().bold());
     let _ = writeln!(
         out,
-        "  锁状态     : {}    lock_state={}",
+        "  format      : V4 (28-byte header + SHA256/AES trailer)"
+    );
+    let _ = writeln!(out, "  encryption type: {}", v4.hwtype.green().bold());
+    let _ = writeln!(
+        out,
+        "  lock state  : {}    lock_state={}",
         lock_text, v4.lock_state
     );
     let _ = writeln!(
         out,
         "  dm-verity  : {}    sboot_runtime=0x{:08X}",
         if v4.dm_verity_state == 0 {
-            "正常(0)".green()
+            "Normal(0)".green()
         } else {
-            "异常/已关闭".yellow()
+            "Abnormal / closed".yellow()
         },
         v4.sboot_runtime
     );
-    let _ = writeln!(out, "  分区大小   : {} 字节", v4.seccfg_size);
+    let _ = writeln!(out, "  partition size: {} bytes", v4.seccfg_size);
     let _ = writeln!(out);
     Ok(())
 }

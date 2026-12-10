@@ -106,9 +106,9 @@ impl LockState {
     #[cfg(test)]
     pub(crate) fn label_zh(self) -> &'static str {
         match self {
-            LockState::Locked => "已锁定",
-            LockState::Unlocked => "已解锁",
-            LockState::Unknown(_) => "未知",
+            LockState::Locked => "Locked",
+            LockState::Unlocked => "Unlocked",
+            LockState::Unknown(_) => "Unknown",
         }
     }
 }
@@ -376,7 +376,7 @@ mod tests {
         assert!(LockState::from_attr(0x3333_3333).is_locked());
         assert!(LockState::from_attr(0x6003).is_locked());
         assert!(LockState::from_attr(0x6000).is_locked());
-        assert_eq!(LockState::from_attr(0x1234).label_zh(), "未知");
+        assert_eq!(LockState::from_attr(0x1234).label_zh(), "Unknown");
     }
 
     #[test]
@@ -386,7 +386,7 @@ mod tests {
             &["preloader", "boot", "recovery", "system"],
             0x4444_4444,
         );
-        let p = Plain::parse(&data).expect("应能解析");
+        let p = Plain::parse(&data).expect("Should be parseable");
         assert_eq!(p.marker, PlainMarker::Img);
         assert!(p.lock_state().is_unlocked());
         assert!(p.score >= 70, "score={}", p.score);
@@ -396,11 +396,18 @@ mod tests {
 
     #[test]
     fn garbage_is_rejected_or_low_score() {
-        assert!(Plain::parse(&[0xAB; 32]).is_none(), "长度不足应拒绝");
+        assert!(
+            Plain::parse(&[0xAB; 32]).is_none(),
+            "Insufficient length should be refused"
+        );
         let mut junk = vec![0xABu8; PLAIN_MIN_LEN];
         junk[..4].copy_from_slice(b"IIII");
         let p = Plain::parse(&junk).unwrap();
-        assert!(p.score < 50, "垃圾数据分数应偏低: {}", p.score);
+        assert!(
+            p.score < 50,
+            "Garbage-data score should be low: {}",
+            p.score
+        );
     }
 
     #[test]
@@ -413,7 +420,8 @@ mod tests {
         let mut bad = vec![0u8; PLAIN_MIN_LEN];
         bad[..4].copy_from_slice(&[0, 0, 0, 0]);
         // No valid status/attr set, so the score cannot beat good
-        let picked = best_plain(vec![("SW", bad), ("V3", good)], 50).expect("应选中高分组");
+        let picked = best_plain(vec![("SW", bad), ("V3", good)], 50)
+            .expect("Should select the high-scoring group");
         assert_eq!(picked.0, "V3");
         assert!(picked.1.lock_state().is_locked());
     }
@@ -422,7 +430,11 @@ mod tests {
     fn empty_names_do_not_boost_score() {
         let data = synth(b"0000", &[], 0x0);
         let p = Plain::parse(&data).unwrap();
-        assert!(p.score < 40, "无有效名称时分数应低: {}", p.score);
+        assert!(
+            p.score < 40,
+            "Score should be low with no valid name: {}",
+            p.score
+        );
         assert!(p.non_empty_names().is_empty());
     }
 }
