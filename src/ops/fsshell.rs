@@ -78,15 +78,15 @@ impl FsShellOp {
                 // Read only the superblock sample from a potentially huge image.
                 use std::io::Read as _;
                 let mut file =
-                    std::fs::File::open(f).map_err(|e| format!("打开 {} 失败: {}", f, e))?;
+                    std::fs::File::open(f).map_err(|e| format!("Failed to open {}: {}", f, e))?;
                 let mut buf = vec![0u8; USERDATA_SAMPLE_LEN as usize];
                 let n = file
                     .read(&mut buf)
-                    .map_err(|e| format!("读取 {} 失败: {}", f, e))?;
+                    .map_err(|e| format!("Failed to read {}: {}", f, e))?;
                 buf.truncate(n);
                 return Ok(buf);
             }
-            return std::fs::read(f).map_err(|e| format!("读取 {} 失败: {}", f, e));
+            return std::fs::read(f).map_err(|e| format!("Failed to read {}: {}", f, e));
         }
         let part = match self.target {
             FsTarget::Boot => "boot",
@@ -101,7 +101,7 @@ impl FsShellOp {
             span.size
         };
         info!(
-            "读取 {} 分区: 0x{:X}（取 {} / {} 字节）",
+            "Reading partition {}: 0x{:X} (got {} / {} bytes)",
             part, span.addr, want, span.size
         );
         // Block reads start at partition offset 0
@@ -131,23 +131,24 @@ impl Op for FsShellOp {
         let data = self.load(ctx)?;
         match self.target {
             FsTarget::Boot => {
-                let bi = parse_boot(&data).map_err(|e| format!("boot 头解析失败: {}", e))?;
+                let bi =
+                    parse_boot(&data).map_err(|e| format!("boot header parse failed: {}", e))?;
                 let start = bi.ramdisk_off as usize;
                 let end = start + bi.ramdisk_size as usize;
                 let ramdisk = data
                     .get(start..end)
-                    .ok_or_else(|| "ramdisk 区间超出镜像长度".to_string())?;
+                    .ok_or_else(|| "ramdisk range exceeds image length".to_string())?;
                 let raw = if bi.ramdisk_size == 0 {
                     Vec::new()
                 } else {
                     decompress(ramdisk).unwrap_or_else(|_| ramdisk.to_vec())
                 };
-                let entries = parse_cpio(&raw).map_err(|e| format!("cpio 解析失败: {}", e))?;
+                let entries = parse_cpio(&raw).map_err(|e| format!("cpio parse failed: {}", e))?;
 
                 match &self.action {
                     FsAction::Info => {
-                        println!("  boot 版本: {:?}", bi.version);
-                        println!("  页大小  : {}", bi.page_size);
+                        println!("  boot version: {:?}", bi.version);
+                        println!("  page size  : {}", bi.page_size);
                         println!(
                             "  kernel  : off=0x{:X} size={}",
                             bi.kernel_off, bi.kernel_size
@@ -159,7 +160,7 @@ impl Op for FsShellOp {
                         println!("  cmdline : {}", bi.cmdline);
                         Ok(OpOutcome {
                             summary: format!(
-                                "boot 头解析成功（{} 个 ramdisk 条目）",
+                                "boot header parsed ({} ramdisk entries)",
                                 entries.len()
                             ),
                             artifacts: Vec::new(),
@@ -177,7 +178,7 @@ impl Op for FsShellOp {
                             }
                         }
                         Ok(OpOutcome {
-                            summary: format!("列出 {} 个条目（过滤: '{}'）", n, prefix),
+                            summary: format!("Listed {} entries (filter: '{}')", n, prefix),
                             artifacts: Vec::new(),
                             facts: vec![("listed".into(), n.to_string())],
                         })
@@ -187,20 +188,20 @@ impl Op for FsShellOp {
                         let e = entries
                             .iter()
                             .find(|e| e.name.trim_start_matches('/') == want)
-                            .ok_or_else(|| format!("ramdisk 内不存在: {}", path))?;
+                            .ok_or_else(|| format!("not present in ramdisk: {}", path))?;
                         print!("{}", String::from_utf8_lossy(&e.data));
                         Ok(OpOutcome {
-                            summary: format!("输出 {}（{} 字节）", e.name, e.data.len()),
+                            summary: format!("Output {} ({} bytes)", e.name, e.data.len()),
                             artifacts: Vec::new(),
                             facts: vec![("bytes".into(), e.data.len().to_string())],
                         })
                     }
-                    FsAction::Show => Err("boot 目标不支持 show".to_string()),
+                    FsAction::Show => Err("boot target does not support show".to_string()),
                 }
             }
             FsTarget::Proinfo => {
                 if !matches!(self.action, FsAction::Show | FsAction::Info) {
-                    return Err("proinfo 目标仅支持 show".to_string());
+                    return Err("proinfo target only supports show".to_string());
                 }
                 let pi = crate::format::proinfo::parse(&data);
                 if let Some(m) = &pi.magic {
@@ -217,23 +218,27 @@ impl Op for FsShellOp {
                 }
                 let n = pi.blocks.len() + pi.scan.len();
                 Ok(OpOutcome {
-                    summary: format!("proinfo 解析成功（{} 项）", n),
+                    summary: format!("proinfo parsed ({} entries)", n),
                     artifacts: Vec::new(),
                     facts: vec![("entries".into(), n.to_string())],
                 })
             }
             FsTarget::Userdata => {
                 let info = crate::crypto::layout::inspect_userdata(&data)
-                    .map_err(|e| format!("userdata 布局解析失败: {e:?}"))?;
+                    .map_err(|e| format!("userdata layout parse failed: {e:?}"))?;
                 println!("  superblock : {:?}", info.kind);
                 println!("  magic      : 0x{:08X}", info.magic);
                 println!("  fscrypt    : {}", info.fscrypt_feature);
-                println!("  说明       : {}", info.note);
-                println!("  ── 注意 ── 若 fscrypt=true 或 magic 未识别，此镜像是密文；");
-                println!("            本命令只做分诊，不做解密（需 KeyProvider 提供密钥）。");
+                println!("  description : {}", info.note);
+                println!(
+                    "  -- Note -- if fscrypt=true or magic is unrecognized, this image is ciphertext;"
+                );
+                println!(
+                    "            This command only triages; it does not decrypt (a KeyProvider must supply keys)."
+                );
                 Ok(OpOutcome {
                     summary: format!(
-                        "userdata 布局: {:?}, fscrypt={}",
+                        "userdata layout: {:?}, fscrypt={}",
                         info.kind, info.fscrypt_feature
                     ),
                     artifacts: Vec::new(),

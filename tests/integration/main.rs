@@ -30,8 +30,8 @@ fn version_matches_manifest() {
 
 #[test]
 fn plan_emits_structured_decision_log() {
-    // 自包含合成 DA：避免依赖仓库里未提交的真实固件二进制。
-    // 只需带 MTK_DA_v5 标记 + 足够长度供 header 解析。
+    // Self-contained synthetic DA: avoids relying on real firmware binaries that are not committed.
+    // Only needs the MTK_DA_v5 marker and enough length for header parsing.
     let da = std::env::temp_dir().join("mtkclient-rs-test-da-v5.bin");
     let mut buf = vec![0xAAu8; 64 * 1024];
     buf[0..8].copy_from_slice(b"MTK_DA_v");
@@ -54,7 +54,7 @@ fn simulated_printgpt_uses_fixture_profile() {
     let out = run(&["--no_elevate", "--sim", profile, "printgpt"]);
     assert!(out.status.success(), "sim printgpt failed: {}", text(&out));
     let s = text(&out);
-    assert!(s.contains("GPT 已解析"), "missing GPT summary: {s}");
+    assert!(s.contains("GPT parsed"), "missing GPT summary: {s}");
     assert!(s.contains("boot"), "fixture partition missing: {s}");
 }
 
@@ -70,11 +70,11 @@ fn long_alias_resolves_to_canonical_command() {
     assert!(out.status.success(), "alias run failed: {}", text(&out));
     let s = text(&out);
     assert!(
-        s.contains("GPT 已解析"),
+        s.contains("GPT parsed"),
         "alias did not reach printgpt: {s}"
     );
     assert!(
-        !s.contains("未知命令"),
+        !s.contains("Unknown command"),
         "alias was rejected as unknown: {s}"
     );
 }

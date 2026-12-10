@@ -59,7 +59,8 @@ impl XmlPacketHeader {
 pub fn get_tag(xml: &str, path: &str) -> Result<String, String> {
     let mut current = xml.to_string();
     for seg in path.split('/') {
-        current = extract_tag(&current, seg).ok_or_else(|| format!("XML 标签 `{}` 未找到", seg))?;
+        current =
+            extract_tag(&current, seg).ok_or_else(|| format!("XML tag `{}` not found", seg))?;
     }
     Ok(current.trim().to_string())
 }
@@ -69,7 +70,7 @@ pub fn get_tag_usize(xml: &str, path: &str) -> Result<usize, String> {
     let raw = get_tag(xml, path)?;
     let trimmed = raw.trim_start_matches("0x");
     usize::from_str_radix(trimmed, 16)
-        .map_err(|_| format!("XML 标签 `{}` 不是合法十六进制: {}", path, raw))
+        .map_err(|_| format!("XML tag `{}` is not valid hex: {}", path, raw))
 }
 
 /// Extract the inner text of the first `<tag>...</tag>`

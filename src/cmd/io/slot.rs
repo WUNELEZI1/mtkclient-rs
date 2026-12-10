@@ -8,7 +8,7 @@ use log::{info, warn};
 /// slot b    — switch to slot B
 pub fn cmd_slot(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     if args.is_empty() {
-        return Err("用法: mtkclient slot show/a/b".into());
+        return Err("Usage: mtkclient slot show/a/b".into());
     }
 
     let action = args[0].as_str();
@@ -17,9 +17,11 @@ pub fn cmd_slot(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn std::e
         "a" => set_slot(da, 'a')?,
         "b" => set_slot(da, 'b')?,
         _ => {
-            return Err(
-                format!("用法: mtkclient slot show|a|b（未知槽位操作: {}）", action).into(),
-            );
+            return Err(format!(
+                "Usage: mtkclient slot show|a|b (unknown slot operation: {})",
+                action
+            )
+            .into());
         }
     }
 
@@ -32,10 +34,10 @@ fn show_slot(da: &mut DAXFlash) -> Result<(), String> {
     let slot = read_slot_from_misc(da)?;
     match slot {
         Some(s) => {
-            info!("{}", format!("当前 A/B 槽位: {}", s).green().bold());
+            info!("{}", format!("Current A/B slot: {}", s).green().bold());
         }
         None => {
-            info!("未检测到 A/B 槽位信息（设备可能不支持 A/B 分区）");
+            info!("No A/B slot information detected (device may not support A/B partitions)");
         }
     }
     Ok(())
@@ -43,16 +45,16 @@ fn show_slot(da: &mut DAXFlash) -> Result<(), String> {
 
 /// Set the A/B slot
 fn set_slot(da: &mut DAXFlash, slot: char) -> Result<(), String> {
-    info!("设置 A/B 槽位为 {}...", slot);
+    info!("Setting A/B slot to {}...", slot);
 
     // Read the misc partition into memory
     let (misc_addr, misc_size) = da
         .find_partition_addr("misc")
-        .map_err(|e| format!("查找 misc 分区失败: {}", e))?;
+        .map_err(|e| format!("Failed to find misc partition: {}", e))?;
 
     let mut new_misc = da
         .readflash_data(misc_addr, misc_size)
-        .map_err(|e| format!("读取 misc 分区失败: {}", e))?;
+        .map_err(|e| format!("Failed to read misc partition: {}", e))?;
 
     // Check the bootctrl struct first (offset 0x2000)
     let bootctrl_offset = 0x2000;
@@ -68,10 +70,10 @@ fn set_slot(da: &mut DAXFlash, slot: char) -> Result<(), String> {
             let new_slot_val = if slot == 'a' { 0u32 } else { 1u32 };
             new_misc[bootctrl_offset + 8..bootctrl_offset + 12]
                 .copy_from_slice(&new_slot_val.to_le_bytes());
-            info!("bootctrl 结构已更新 (active_slot={})", new_slot_val);
+            info!("bootctrl structure updated (active_slot={})", new_slot_val);
         } else {
             // No bootctrl struct; initialize one
-            warn!("misc 分区中无 bootctrl 结构，创建新的...");
+            warn!("No bootctrl structure in misc partition; creating a new one...");
             new_misc[bootctrl_offset..bootctrl_offset + 4]
                 .copy_from_slice(&0x424F4F54u32.to_le_bytes()); // "BOOT"
             new_misc[bootctrl_offset + 4..bootctrl_offset + 8].copy_from_slice(&1u32.to_le_bytes()); // version
@@ -88,9 +90,9 @@ fn set_slot(da: &mut DAXFlash, slot: char) -> Result<(), String> {
     // vbmeta / r boot / partition-name resolution still uses the old slot
     // (classic symptom: zyb vbmeta right after switching edits the previous slot).
     da.active_slot = Some(slot);
-    log::debug!("active_slot 缓存已更新为 {:?}", da.active_slot);
+    log::debug!("active_slot cache updated to {:?}", da.active_slot);
 
-    info!("{}", format!("A/B 槽位已设置为 {}", slot).green().bold());
+    info!("{}", format!("A/B slot set to {}", slot).green().bold());
     Ok(())
 }
 
@@ -156,9 +158,9 @@ pub(crate) fn write_partition_from_memory(
 ) -> Result<(), String> {
     let (addr, _size) = da
         .find_partition_addr(part_name)
-        .map_err(|e| format!("查找分区 {} 失败: {}", part_name, e))?;
+        .map_err(|e| format!("Failed to find partition {}: {}", part_name, e))?;
 
     da.write_flash_data(addr, data, 1, 8)
-        .map_err(|e| format!("写入分区 {} 失败: {}", part_name, e))?;
+        .map_err(|e| format!("Failed to write partition {}: {}", part_name, e))?;
     Ok(())
 }

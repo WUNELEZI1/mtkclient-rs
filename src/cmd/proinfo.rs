@@ -23,13 +23,13 @@ pub use crate::format::proinfo::{ProInfo, ProInfoBlock, parse};
 pub fn cmd_proinfo(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let file = args
         .first()
-        .ok_or("缺少 proinfo.bin 路径（用法: proinfo <proinfo.bin>）")?;
-    let buf = std::fs::read(file).map_err(|e| format!("读取 {} 失败: {}", file, e))?;
+        .ok_or("Missing proinfo.bin path (Usage: proinfo <proinfo.bin>)")?;
+    let buf = std::fs::read(file).map_err(|e| format!("Failed to read {}: {}", file, e))?;
     let info = parse(&buf);
 
     println!(
         "{}",
-        format!("==== proinfo 解析 ({} 字节) ====", buf.len()).bold()
+        format!("==== proinfo parse ({} bytes) ====", buf.len()).bold()
     );
     if let Some(m) = &info.magic {
         println!("  magic  : {}", m);
@@ -38,7 +38,7 @@ pub fn cmd_proinfo(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         println!("  version: {}", v);
     }
     if !info.blocks.is_empty() {
-        println!("  块表(有 magic):");
+        println!("  block table (with magic):");
         for b in &info.blocks {
             println!(
                 "    {:<20} offset={:#x} length={}",
@@ -46,7 +46,7 @@ pub fn cmd_proinfo(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             );
         }
     } else {
-        println!("  未识别到 PROINFO magic；启发式扫描候选:");
+        println!("  PROINFO magic not recognized; heuristic scan candidates:");
         for b in &info.scan {
             println!(
                 "    {:<20} offset={:#x} length={}",
@@ -54,7 +54,7 @@ pub fn cmd_proinfo(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             );
         }
         if info.scan.is_empty() {
-            println!("    (无候选，可能布局与假定格式不同)");
+            println!("    (no candidates; the layout may differ from the assumed format)");
         }
     }
     Ok(())

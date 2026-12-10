@@ -31,19 +31,19 @@ pub fn g1_whitelist(primitives: &[Primitive]) -> Check {
     for p in primitives {
         if p.status != ExploitStatus::Adapted {
             if p.base_rate != 0.0 {
-                bad.push(format!("{}: 非Adapted但base_rate≠0", p.key));
+                bad.push(format!("{}: non-Adapted but base_rate != 0", p.key));
             }
             continue;
         }
         if !p.base_rate.is_finite() || p.base_rate <= 0.0 || p.base_rate > 1.0 {
-            bad.push(format!("{}: base_rate声明非法", p.key));
+            bad.push(format!("{}: invalid base_rate declaration", p.key));
         }
     }
     Check {
         id: "G1/A1",
         ok: bad.is_empty(),
         detail: if bad.is_empty() {
-            "可行域白名单成立：仅读类能力获取，写类为空集".into()
+            "Feasible-set whitelist holds: read-class capability acquisition only; write-class set is empty".into()
         } else {
             bad.join("; ")
         },
@@ -61,9 +61,9 @@ pub fn g2_no_irreversible(primitives: &[Primitive]) -> Check {
         id: "G2/A1",
         ok: bad.is_empty(),
         detail: if bad.is_empty() {
-            "绝对不可逆零进入：所有原语c_fail有限".into()
+            "No irreversible entry: all primitives have finite c_fail".into()
         } else {
-            format!("不可逆原语进入可行域: {:?}", bad)
+            format!("Irreversible primitives entered feasible set: {:?}", bad)
         },
     }
 }
@@ -101,7 +101,10 @@ pub fn g3_beta_gate(
         id: "G3/β",
         ok: bad.is_empty(),
         detail: if bad.is_empty() {
-            format!("β门槛成立：{} 条可行边全部压缩", checked)
+            format!(
+                "beta gate holds: all {} feasible edges are contractive",
+                checked
+            )
         } else {
             bad.join("; ")
         },
@@ -144,7 +147,7 @@ pub fn g4_unidentifiable_sources() -> Check {
     Check {
         id: "G4/A4",
         ok: true,
-        detail: "M0静态模型：Λ/A4盲区不进feasible；M1+须有外部注入源，禁止默认填充".into(),
+        detail: "M0 static model: Lambda/A4 blind spot stays out of feasible; M1+ requires an external source, never default-filled".into(),
     }
 }
 
@@ -159,7 +162,7 @@ pub fn g5_as1_goal_empty(
     Check {
         id: "G5/AS1",
         ok: reach.c.contains(&State::EMPTY),
-        detail: "goal=∅ ⇒ coreachable=全集 ⇒ 断言恒过".into(),
+        detail: "goal=empty implies coreachable=universe; assertion holds trivially".into(),
     }
 }
 
@@ -231,7 +234,7 @@ pub fn as5_feasible_clean(
         id: "AS5",
         ok: bad.is_empty(),
         detail: if bad.is_empty() {
-            format!("可行域干净：P_MIN={} eps={}", P_MIN, EPS)
+            format!("Feasible set clean: P_MIN={} eps={}", P_MIN, EPS)
         } else {
             bad.join("; ")
         },
@@ -252,9 +255,9 @@ pub fn audit(goal: CapabilitySet, mode: Mode, state: &DeviceState) -> Vec<Check>
         id: "AS5-pre",
         ok: prereg.is_empty(),
         detail: if prereg.is_empty() {
-            "registry base_rate 声明全部合法".into()
+            "All registry base_rate declarations are valid".into()
         } else {
-            format!("违规项: {:?}", prereg)
+            format!("Violations: {:?}", prereg)
         },
     };
     let mut out = vec![

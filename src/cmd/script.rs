@@ -41,8 +41,8 @@ struct ScriptFile {
 
 /// Parse a JSON script file (hand-rolled parser, no serde_json dependency)
 fn parse_script(path: &str) -> Result<ScriptFile, Box<dyn std::error::Error>> {
-    let content =
-        std::fs::read_to_string(path).map_err(|e| format!("无法读取脚本文件 '{}': {}", path, e))?;
+    let content = std::fs::read_to_string(path)
+        .map_err(|e| format!("Cannot read script file '{}': {}", path, e))?;
 
     // Strip comment lines (starting with //) and trailing commas to make hand editing easier
     let cleaned: String = content
@@ -166,11 +166,15 @@ fn parse_script(path: &str) -> Result<ScriptFile, Box<dyn std::error::Error>> {
     let continue_on_error = extract_string_value(&cleaned, "continue_on_error")
         .map(|v| v == "true")
         .unwrap_or(true);
-    let commands = extract_string_array(&cleaned, "commands")
-        .ok_or_else(|| format!("脚本文件 '{}' 缺少 'commands' 字段或格式错误", path))?;
+    let commands = extract_string_array(&cleaned, "commands").ok_or_else(|| {
+        format!(
+            "Script file '{}' is missing the 'commands' field or is malformed",
+            path
+        )
+    })?;
 
     if commands.is_empty() {
-        return Err(format!("脚本文件 '{}' 的 'commands' 为空", path).into());
+        return Err(format!("Script file '{}' has an empty 'commands' list", path).into());
     }
 
     Ok(ScriptFile {
@@ -189,7 +193,7 @@ pub fn cmd_run(
     log_level: u8,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if args.is_empty() {
-        return Err("用法: mtkclient run <script.json>".into());
+        return Err("Usage: mtkclient run <script.json>".into());
     }
 
     let script_path = &args[0];
@@ -197,7 +201,10 @@ pub fn cmd_run(
 
     // Show script information
     if !script.name.is_empty() {
-        info!("{}", format!("═══ 脚本: {} ═══", script.name).cyan().bold());
+        info!(
+            "{}",
+            format!("═══ script: {} ═══", script.name).cyan().bold()
+        );
     }
     if !script.description.is_empty() {
         info!("  {}", script.description);
@@ -205,7 +212,7 @@ pub fn cmd_run(
     info!(
         "{}",
         format!(
-            "共 {} 条命令, continue_on_error={}",
+            "{} command(s), continue_on_error={}",
             script.commands.len(),
             script.continue_on_error
         )
@@ -219,7 +226,7 @@ pub fn cmd_run(
 
     for (i, cmd_str) in script.commands.iter().enumerate() {
         if crate::cancel::requested() || crate::cancel::force_requested() {
-            error!("{}", "用户取消，脚本中断".red().bold());
+            error!("{}", "User cancelled; script aborted".red().bold());
             break;
         }
 
@@ -249,7 +256,7 @@ pub fn cmd_run(
                 success_count += 1;
                 info!(
                     "{}",
-                    format!("[{}/{}] ✓ 完成", i + 1, script.commands.len()).green()
+                    format!("[{}/{}] ✓ done", i + 1, script.commands.len()).green()
                 );
             }
             Err(e) => {
@@ -257,10 +264,13 @@ pub fn cmd_run(
                 failed_commands.push((cmd_str.clone(), e.to_string()));
                 error!(
                     "{}",
-                    format!("[{}/{}] ✗ 失败: {}", i + 1, script.commands.len(), e).red()
+                    format!("[{}/{}] ✗ failed: {}", i + 1, script.commands.len(), e).red()
                 );
                 if !script.continue_on_error {
-                    error!("{}", "脚本中止（continue_on_error=false）".red().bold());
+                    error!(
+                        "{}",
+                        "Script aborted (continue_on_error=false)".red().bold()
+                    );
                     break;
                 }
             }
@@ -272,7 +282,7 @@ pub fn cmd_run(
     info!(
         "{}",
         format!(
-            "═══ 执行完毕: {} 成功, {} 失败, 共 {} 条命令 ═══",
+            "═══ finished: {} succeeded, {} failed, {} command(s) total ═══",
             success_count,
             fail_count,
             script.commands.len()
@@ -282,14 +292,14 @@ pub fn cmd_run(
     );
 
     if !failed_commands.is_empty() {
-        error!("{}", "失败的命令:".red().bold());
+        error!("{}", "Failed commands:".red().bold());
         for (cmd, reason) in &failed_commands {
             error!("  {} → {}", cmd.red(), reason.dimmed());
         }
     }
 
     if fail_count > 0 {
-        Err(format!("{} 条命令执行失败", fail_count).into())
+        Err(format!("{} command(s) failed", fail_count).into())
     } else {
         Ok(())
     }

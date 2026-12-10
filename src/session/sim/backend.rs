@@ -73,7 +73,7 @@ impl Session for SimSession {
         let da = self
             .da
             .clone()
-            .ok_or_else(|| "未提供 DA 文件（--da / --loader）".to_string())?;
+            .ok_or_else(|| "No DA file provided (--da / --loader)".to_string())?;
         if self.engine.phase() == crate::da::engine::Phase::Idle {
             self.engine
                 .connect(&mut self.dev)
@@ -103,16 +103,16 @@ impl Session for SimSession {
                     self.daext = true;
                 } else {
                     log::warn!(
-                        "[sim] DA extensions CUSTOM_ACK magic 不匹配: 0x{:08X}",
+                        "[sim] DA extensions CUSTOM_ACK magic mismatch: 0x{:08X}",
                         magic
                     );
                 }
             } else {
-                log::warn!("[sim] DA extensions CUSTOM_ACK 失败");
+                log::warn!("[sim] DA extensions CUSTOM_ACK failed");
             }
         } else {
             log::warn!(
-                "[sim] boot_to(extensions) status1=0x{:08X} 非零 → DA extensions 未启用",
+                "[sim] boot_to(extensions) status1=0x{:08X} nonzero -> DA extensions not enabled",
                 boot.status1
             );
         }
@@ -188,7 +188,7 @@ impl Session for SimSession {
                 .map_err(SimSession::map_err)?;
         }
         if &data[512..520] != b"EFI PART" {
-            return Err("GPT 签名缺失".into());
+            return Err("GPT signature missing".into());
         }
         self.gpt = Some(data);
         Ok(())
@@ -205,7 +205,7 @@ impl Session for SimSession {
         self.open_storage()?;
         self.info
             .clone()
-            .ok_or_else(|| "无法获取设备信息".to_string())
+            .ok_or_else(|| "Cannot get device info".to_string())
     }
 
     fn find_partition(&mut self, name: &str) -> Result<PartitionSpan, String> {
@@ -221,11 +221,14 @@ impl Session for SimSession {
         if self.gpt.is_none() {
             self.parse_gpt()?;
         }
-        let gpt = self.gpt.clone().ok_or_else(|| "GPT 不可用".to_string())?;
+        let gpt = self
+            .gpt
+            .clone()
+            .ok_or_else(|| "GPT unavailable".to_string())?;
         let info = crate::partition::GptInfo::parse(&gpt)?;
         let entry = info
             .find_partition(name)
-            .ok_or_else(|| format!("未找到分区: {}", name))?;
+            .ok_or_else(|| format!("Partition not found: {}", name))?;
         let size = if special_size > 0 {
             special_size
         } else {
@@ -296,14 +299,17 @@ impl Session for SimSession {
             while n < want {
                 let r = src
                     .read(&mut buf[n..want])
-                    .map_err(|e| format!("读取源数据失败: {}", e))?;
+                    .map_err(|e| format!("Failed to read source data: {}", e))?;
                 if r == 0 {
                     break;
                 }
                 n += r;
             }
             if n == 0 {
-                return Err(format!("源数据提前结束: 期望 {} 字节", total - pos));
+                return Err(format!(
+                    "Source data ended early: expected {} bytes",
+                    total - pos
+                ));
             }
             let mut chunk = buf[..n].to_vec();
             while !chunk.len().is_multiple_of(512) {
@@ -323,7 +329,7 @@ impl Session for SimSession {
     fn erase_partition(&mut self, name: &str) -> Result<u64, String> {
         let span = self.find_partition(name)?;
         if span.size == 0 {
-            return Err(format!("分区 {} 大小为 0", name));
+            return Err(format!("Partition {} has size 0", name));
         }
         self.engine
             .format(&mut self.dev, span.parttype, span.addr, span.size)
@@ -348,7 +354,7 @@ impl Session for SimSession {
         }
         match (has_a, has_b) {
             (true, true) => Err(
-                "无法确定活动 A/B 槽位（bootctrl 读取失败，且 GPT 中 _a/_b 同时存在）".to_string(),
+                "Cannot determine the active A/B slot (bootctrl read failed and both _a/_b exist in GPT)".to_string(),
             ),
             (true, false) => Ok(Some('a')),
             _ => Ok(Some('b')),

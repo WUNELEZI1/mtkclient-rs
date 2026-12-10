@@ -76,7 +76,7 @@ pub fn create_minimal_ext4(partition_size: u64) -> Vec<u8> {
     // The partition must at least hold the structure area (with a small margin).
     assert!(
         partition_size >= 21 * BLOCK_SIZE,
-        "分区太小，无法容纳 ext4 结构区（至少需 {} 字节）",
+        "Partition too small for an ext4 structure area (need at least {} bytes)",
         21 * BLOCK_SIZE
     );
 

@@ -42,12 +42,12 @@ impl DaEngine {
             Self::rd(port, &mut echo)?;
             if echo[0] != !b {
                 return Err(EngineError::Protocol(format!(
-                    "握手失败: 发 0x{:02X} 期望 0x{:02X} 收 0x{:02X}",
+                    "Handshake failed: sent 0x{:02X}, expected 0x{:02X}, received 0x{:02X}",
                     b, !b, echo[0]
                 )));
             }
         }
-        trace!("[engine] 握手完成");
+        trace!("[engine] handshake complete");
 
         // BROM sync (FE): the device returns 1 byte; the value is not checked
         Self::wr(port, &[0xFE])?;
@@ -76,7 +76,7 @@ impl DaEngine {
         self.info = Some(info);
         self.phase = Phase::Brom;
         debug!(
-            "[engine] 连接成功: hw=0x{:04X} sub=0x{:04X} safety=0x{:08X}",
+            "[engine] connected: hw=0x{:04X} sub=0x{:04X} safety=0x{:08X}",
             hw_code, hw_sub, target_config
         );
         Ok(info)
@@ -91,17 +91,17 @@ impl DaEngine {
         if self.phase == Phase::Idle {
             return Err(EngineError::OutOfOrder {
                 phase: self.phase,
-                want: "已连接（connect）",
+                want: "Connected",
             });
         }
         if da.is_empty() {
-            return Err(EngineError::Protocol("DA 文件为空".into()));
+            return Err(EngineError::Protocol("DA file is empty".into()));
         }
         self.send_da(port, DA1_SRAM_ADDR, da, 0)?;
         self.jump_da(port, DA1_SRAM_ADDR)?;
         self.wait_sync(port)?;
         self.phase = Phase::Da1;
-        debug!("[engine] DA1 已运行（{} 字节）", da.len());
+        debug!("[engine] DA1 running ({} bytes)", da.len());
         Ok(())
     }
 
@@ -123,7 +123,7 @@ impl DaEngine {
         }
         if status > 0xFF {
             return Err(EngineError::Protocol(format!(
-                "SEND_DA 状态错误 0x{:04X}",
+                "SEND_DA status error 0x{:04X}",
                 status
             )));
         }
@@ -136,14 +136,14 @@ impl DaEngine {
         let checksum = Self::rword_be(port)?;
         let status2 = Self::rword_be(port)?;
         trace!(
-            "[engine] SEND_DA 完成: {} 字节 checksum=0x{:04X} status=0x{:04X}",
+            "[engine] SEND_DA complete: {} bytes checksum=0x{:04X} status=0x{:04X}",
             data.len(),
             checksum,
             status2
         );
         if status2 > 0xFF {
             return Err(EngineError::Protocol(format!(
-                "SEND_DA 收尾状态错误 0x{:04X}",
+                "SEND_DA trailing status error 0x{:04X}",
                 status2
             )));
         }
@@ -159,12 +159,12 @@ impl DaEngine {
         for _ in 0..8 {
             let b = Self::rd_vec(port, 1)?;
             if b[0] == wire::BROM_JUMP_ACK {
-                trace!("[engine] JUMP_DA 收到 0xC0");
+                trace!("[engine] JUMP_DA received 0xC0");
                 return Ok(());
             }
-            trace!("[engine] JUMP_DA 跳过 0x{:02X}", b[0]);
+            trace!("[engine] JUMP_DA skipped 0x{:02X}", b[0]);
         }
-        Err(EngineError::Protocol("JUMP_DA 未收到 0xC0".into()))
+        Err(EngineError::Protocol("JUMP_DA did not receive 0xC0".into()))
     }
 
     /// Waits for and consumes the DA SYNC signal.
@@ -173,7 +173,7 @@ impl DaEngine {
         let val = u32::from_le_bytes([word[0], word[1], word[2], word[3]]);
         if val != wire::XFLASH_SYNC_SIGNAL {
             return Err(EngineError::Protocol(format!(
-                "DA SYNC 期望 0x{:08X}，实际 0x{:08X}",
+                "DA SYNC expected 0x{:08X}, got 0x{:08X}",
                 wire::XFLASH_SYNC_SIGNAL,
                 val
             )));
@@ -273,7 +273,7 @@ mod boot_to_tests {
         let r = e
             .boot_to_extension(&mut dev, 0x4FFF0000, b"SIM-EXT")
             .unwrap();
-        assert!(r.accepted(), "干净设备 status1 应为 0");
+        assert!(r.accepted(), "A clean device should have status1 = 0");
         assert_eq!(r.status2, wire::XFLASH_SYNC_SIGNAL);
         assert!(dev.events.iter().any(|s| s.contains("BOOT_TO param")));
     }

@@ -49,11 +49,11 @@ impl EolInfo {
     /// Human-readable label for logs / display.
     pub const fn label(self) -> &'static str {
         match self {
-            EolInfo::Undefined => "未定义",
-            EolInfo::Normal => "正常",
-            EolInfo::Warning => "警告(80%)",
-            EolInfo::Urgent => "紧急(90%)",
-            EolInfo::Unknown => "保留值(未知)",
+            EolInfo::Undefined => "Undefined",
+            EolInfo::Normal => "Normal",
+            EolInfo::Warning => "Warning (80%)",
+            EolInfo::Urgent => "Urgent (90%)",
+            EolInfo::Unknown => "Reserved (unknown)",
         }
     }
 }
@@ -74,10 +74,10 @@ pub enum HealthGrade {
 impl HealthGrade {
     pub const fn label(self) -> &'static str {
         match self {
-            HealthGrade::Healthy => "正常",
-            HealthGrade::Warning => "老化警告",
-            HealthGrade::Critical => "严重老化",
-            HealthGrade::Unknown => "未知",
+            HealthGrade::Healthy => "Normal",
+            HealthGrade::Warning => "Wear warning",
+            HealthGrade::Critical => "Severe wear",
+            HealthGrade::Unknown => "Unknown",
         }
     }
 }

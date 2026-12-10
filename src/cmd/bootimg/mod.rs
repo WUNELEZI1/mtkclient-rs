@@ -37,20 +37,20 @@ pub fn cmd_boot(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             }
             _ => {
                 return Err(format!(
-                    "未知参数: {}（用法: boot <boot.img> [--extract <dir>]）",
+                    "Unknown argument: {} (Usage: boot <boot.img> [--extract <dir>])",
                     args[i]
                 )
                 .into());
             }
         }
     }
-    let file = file.ok_or("缺少 boot.img 路径（用法: boot <boot.img> [--extract <dir>]）")?;
+    let file = file.ok_or("Missing boot.img path (Usage: boot <boot.img> [--extract <dir>])")?;
 
-    let buf = std::fs::read(&file).map_err(|e| format!("读取 {} 失败: {}", file, e))?;
+    let buf = std::fs::read(&file).map_err(|e| format!("Failed to read {}: {}", file, e))?;
     let bi = parse(&buf)?;
 
-    println!("{}", "==== boot 头部 ====".bold());
-    println!("  版本        : {}", bi.version);
+    println!("{}", "==== boot header ====".bold());
+    println!("  version       : {}", bi.version);
     println!("  page_size   : {}", bi.page_size);
     println!(
         "  kernel      : off={} size={} load=0x{:08X}",
@@ -83,7 +83,8 @@ pub fn cmd_boot(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
 
     // Extract
     let outdir = if let Some(ref d) = extract {
-        std::fs::create_dir_all(d).map_err(|e| format!("创建目录 {} 失败: {}", d, e))?;
+        std::fs::create_dir_all(d)
+            .map_err(|e| format!("Failed to create directory {}: {}", d, e))?;
         Some(std::path::PathBuf::from(d))
     } else {
         None
@@ -92,8 +93,9 @@ pub fn cmd_boot(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let write_extract = |name: &str, data: &[u8]| -> Result<(), Box<dyn std::error::Error>> {
         if let Some(ref dir) = outdir {
             let p = dir.join(name);
-            std::fs::write(&p, data).map_err(|e| format!("写出 {} 失败: {}", p.display(), e))?;
-            println!("  {}", format!("已抽取 -> {}", p.display()).dimmed());
+            std::fs::write(&p, data)
+                .map_err(|e| format!("Failed to write out {}: {}", p.display(), e))?;
+            println!("  {}", format!("Extracted -> {}", p.display()).dimmed());
         }
         Ok(())
     };
@@ -114,15 +116,16 @@ pub fn cmd_boot(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     if bi.ramdisk_size == 0 {
-        println!("{}", "无 ramdisk（跳过解包）".yellow());
+        println!("{}", "No ramdisk (skipping unpack)".yellow());
         return Ok(());
     }
 
-    println!("{}", "==== ramdisk 解压 ====".bold());
-    let ramdisk = decompress(ramdisk_raw).map_err(|e| format!("ramdisk 解压失败: {}", e))?;
+    println!("{}", "==== ramdisk decompression ====".bold());
+    let ramdisk =
+        decompress(ramdisk_raw).map_err(|e| format!("ramdisk decompression failed: {}", e))?;
     write_extract("ramdisk.cpio", &ramdisk)?;
-    let entries = parse_cpio(&ramdisk).map_err(|e| format!("cpio 解析失败: {}", e))?;
-    println!("  cpio 条目数: {}", entries.len());
+    let entries = parse_cpio(&ramdisk).map_err(|e| format!("cpio parse failed: {}", e))?;
+    println!("  cpio entries: {}", entries.len());
     for e in &entries {
         println!(
             "    {:>5o} {:>5}:{:<5} {:<24} {} bytes",
@@ -136,7 +139,9 @@ pub fn cmd_boot(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let kind = classify(&entries);
     println!(
         "{}",
-        format!("判定: 这是一个 **{}** 镜像", kind).green().bold()
+        format!("Verdict: this is a **{}** image", kind)
+            .green()
+            .bold()
     );
     Ok(())
 }

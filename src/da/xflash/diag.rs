@@ -30,10 +30,13 @@ impl<'a> DAXFlash<'a> {
         match self.send_devctrl(GET_DA_VER_CMD, None) {
             Ok(data) if data.len() >= 10 => {
                 let hw_code = u16::from_le_bytes([data[0], data[1]]);
-                info!("  芯片 HW Code: 0x{:04X}", hw_code);
+                info!("  chip HW code: 0x{:04X}", hw_code);
             }
-            Ok(_) => trace!("[reinit] GET_DA_VER_CMD 返回空数据"),
-            Err(e) => trace!("[reinit] GET_DA_VER_CMD 失败 (可能不支持): {}", e),
+            Ok(_) => trace!("[reinit] GET_DA_VER_CMD returned no data"),
+            Err(e) => trace!(
+                "[reinit] GET_DA_VER_CMD failed (possibly unsupported): {}",
+                e
+            ),
         }
 
         Ok(())
@@ -61,7 +64,7 @@ impl<'a> DAXFlash<'a> {
 
     pub(crate) fn try_usb_high_speed_reconnect(&mut self) {
         if !self.preloader.device.is_libusb() {
-            trace!("[RECONNECT] 串口模式，跳过 USB 高速重连");
+            trace!("[RECONNECT] serial mode, skipping USB high-speed reconnect");
             return;
         }
 
@@ -69,7 +72,7 @@ impl<'a> DAXFlash<'a> {
         let hw_code = self.preloader.chip.map(|c| c.hw_code).unwrap_or(0);
         if Self::chip_skips_usb_speed_switch(hw_code) {
             trace!(
-                "[RECONNECT] HW Code 0x{:04X} 在 WinUSB 上切高速会 stall，跳过 USB 速度切换（避免 os error 31）",
+                "[RECONNECT] HW code 0x{:04X} stalls when switching to high speed on WinUSB; skipping USB speed switch (avoids os error 31)",
                 hw_code
             );
             return;
@@ -78,36 +81,48 @@ impl<'a> DAXFlash<'a> {
         let speed = match self.get_usb_speed() {
             Ok(s) => s,
             Err(e) => {
-                trace!("[RECONNECT] get_usb_speed 失败: {}，跳过重连", e);
+                trace!(
+                    "[RECONNECT] get_usb_speed failed: {}; skipping reconnect",
+                    e
+                );
                 return;
             }
         };
 
         if speed != "full-speed" {
-            info!("[RECONNECT] 当前 USB 速度: {}，无需重连", speed);
+            info!(
+                "[RECONNECT] current USB speed: {}; no reconnect needed",
+                speed
+            );
             return;
         }
 
-        info!("[RECONNECT] 检测到 full-speed，执行高速重连...");
+        info!("[RECONNECT] full-speed detected; performing high-speed reconnect...");
 
         // 1. Command the device to switch to high speed
         if let Err(e) = self.set_usb_speed() {
-            warn!("[RECONNECT] set_usb_speed 失败: {}，跳过重连", e);
+            warn!(
+                "[RECONNECT] set_usb_speed failed: {}; skipping reconnect",
+                e
+            );
             return;
         }
 
         // 2. USB bus reset (triggers the device to re-enumerate at the new speed)
         if let Err(e) = self.preloader.device.reset_device() {
-            warn!("[RECONNECT] USB reset 失败: {}，跳过重连", e);
+            warn!("[RECONNECT] USB reset failed: {}; skipping reconnect", e);
             return;
         }
 
         // 3. Release the old USB handle
         if let Err(e) = self.preloader.device.close_device() {
-            warn!("[RECONNECT] 关闭旧 USB 句柄失败: {}，跳过重连", e);
+            warn!(
+                "[RECONNECT] failed to close the old USB handle: {}; skipping reconnect",
+                e
+            );
             return;
         }
-        info!("[RECONNECT] 已关闭旧 USB 句柄，等待设备重新枚举...");
+        info!("[RECONNECT] old USB handle closed; waiting for the device to re-enumerate...");
 
         // 4. Wait for the device to re-enumerate: a short pause to let the bus settle is enough; the actual
         //    re-enumeration is captured by the reopen retry loop below (HS 5×500ms / FS 5×1000ms) in an
@@ -123,7 +138,7 @@ impl<'a> DAXFlash<'a> {
             Ok(ctx) => ctx,
             Err(e) => {
                 warn!(
-                    "[RECONNECT] 创建 USB 上下文失败: {}，放弃高速重连（保留 DA 会话）",
+                    "[RECONNECT] failed to create a USB context: {}; abandoning high-speed reconnect (DA session preserved)",
                     e
                 );
                 return;
@@ -140,14 +155,14 @@ impl<'a> DAXFlash<'a> {
                 Ok(_) => {
                     connected_speed = Some("high-speed");
                     info!(
-                        "[RECONNECT] USB 高速重连成功 (第 {} 次)，读取速度将显著提升",
+                        "[RECONNECT] USB high-speed reconnect succeeded (attempt {}); read speed will improve significantly",
                         attempt
                     );
                     break;
                 }
                 Err(e) => {
                     trace!(
-                        "[RECONNECT] 高速重连第 {}/{} 次失败: {}",
+                        "[RECONNECT] high-speed reconnect attempt {}/{} failed: {}",
                         attempt, HS_RETRIES, e
                     );
                     if attempt < HS_RETRIES {
@@ -160,21 +175,21 @@ impl<'a> DAXFlash<'a> {
         // 5b. Fallback full-speed reconnect: DA is still resident, the device may have re-enumerated back at full-speed
         if connected_speed.is_none() {
             warn!(
-                "[RECONNECT] 高速重连失败，降级尝试 full-speed 重连（保留 DA 成果，放弃高速提速）"
+                "[RECONNECT] high-speed reconnect failed; falling back to full-speed (DA results preserved, high-speed boost abandoned)"
             );
             for attempt in 1..=FS_RETRIES {
                 match self.preloader.device.reopen_device(&usb_context) {
                     Ok(_) => {
                         connected_speed = Some("full-speed");
                         info!(
-                            "[RECONNECT] 已降级 full-speed 重连成功 (第 {} 次)，继续以 full-speed 工作",
+                            "[RECONNECT] fell back to full-speed reconnect successfully (attempt {}); continuing at full-speed",
                             attempt
                         );
                         break;
                     }
                     Err(e) => {
                         trace!(
-                            "[RECONNECT] full-speed 重连第 {}/{} 次失败: {}",
+                            "[RECONNECT] full-speed reconnect attempt {}/{} failed: {}",
                             attempt, FS_RETRIES, e
                         );
                         if attempt < FS_RETRIES {
@@ -188,10 +203,12 @@ impl<'a> DAXFlash<'a> {
         if connected_speed == Some("high-speed") {
             // High-speed reconnect succeeded; no extra message needed
         } else if connected_speed == Some("full-speed") {
-            warn!("[RECONNECT] 最终以 full-speed 工作（高速重连未成功，DA 成果已保留）");
+            warn!(
+                "[RECONNECT] ultimately working at full-speed (high-speed reconnect unsuccessful, DA results preserved)"
+            );
         } else {
             warn!(
-                "[RECONNECT] 高速与 full-speed 重连均失败，设备可能已物理断开（DA 成果无法保留）"
+                "[RECONNECT] both high-speed and full-speed reconnects failed; the device may be physically disconnected (DA results cannot be preserved)"
             );
         }
     }
@@ -218,7 +235,7 @@ impl<'a> DAXFlash<'a> {
     pub fn get_emmc_info_simple(&mut self) -> Result<EmmcInfo, String> {
         let data = self.with_short_timeout(50, |da| da.send_emmc_query(0x00040001))?;
         if data.len() < 8 {
-            return Err("EMMC info 数据太短".to_string());
+            return Err("EMMC info data too short".to_string());
         }
         Self::parse_emmc_info(&data)
     }
@@ -260,7 +277,7 @@ impl<'a> DAXFlash<'a> {
     fn parse_emmc_info(data: &[u8]) -> Result<EmmcInfo, String> {
         if data.len() < 8 {
             return Err(format!(
-                "EMMC info 数据太短（需要至少 8 字节，实际 {} 字节）",
+                "EMMC info data too short (need at least 8 bytes, got {} bytes)",
                 data.len()
             ));
         }
@@ -332,7 +349,7 @@ impl<'a> DAXFlash<'a> {
             (Some(v), Some(p)) => (v, p),
             _ => {
                 // Serial mode: get_vid/pid return None, use the MTK default VID/PID
-                trace!("save_session_state: 串口模式，使用默认 VID/PID");
+                trace!("save_session_state: serial mode, using default VID/PID");
                 (0x0E8D, 0x2000)
             }
         };
@@ -367,7 +384,7 @@ impl<'a> DAXFlash<'a> {
                 crate::connection::session::mark_optional_query_failed(name);
             }
         } else {
-            warn!("save_session_state: chip 未初始化，跳过 .state 保存");
+            warn!("save_session_state: chip not initialized; skipping .state save");
         }
     }
 }
@@ -401,6 +418,6 @@ impl<'a> DAXFlash<'a> {
     pub fn get_last_gpt_data(&self) -> Result<&Vec<u8>, String> {
         self.last_gpt_data
             .as_ref()
-            .ok_or_else(|| "无 GPT 数据".to_string())
+            .ok_or_else(|| "No GPT data".to_string())
     }
 }

@@ -59,7 +59,7 @@ impl<'a> HaccBackend for DAXFlash<'a> {
 
     fn reg_write32(&mut self, addr: u32, value: u32) -> Result<(), String> {
         if !self.daext {
-            return Err("DA Extensions 未启用，无法访问 HACC 寄存器".to_string());
+            return Err("DA extensions not enabled; HACC registers unavailable".to_string());
         }
         self.custom_writeregister(addr, value)?;
         trace!("[HACC] write 0x{:08X} -> {:08X}", addr, value);
@@ -68,7 +68,7 @@ impl<'a> HaccBackend for DAXFlash<'a> {
 
     fn reg_read32(&mut self, addr: u32) -> Result<u32, String> {
         if !self.daext {
-            return Err("DA Extensions 未启用，无法访问 HACC 寄存器".to_string());
+            return Err("DA extensions not enabled; HACC registers unavailable".to_string());
         }
         let val = self.custom_readregister(addr)?;
         trace!("[HACC] read 0x{:08X} -> {:08X}", addr, val);
@@ -127,9 +127,9 @@ fn with_backend_mut<R>(
 ) -> Result<R, String> {
     HACC_BACKEND.with(|slot| {
         let vtable = slot.borrow();
-        let ctx = vtable
-            .as_ref()
-            .ok_or_else(|| "HACC backend unavailable: 请先绑定 DA Extensions 后端".to_string())?;
+        let ctx = vtable.as_ref().ok_or_else(|| {
+            "HACC backend unavailable: bind the DA extensions backend first".to_string()
+        })?;
         f(ctx)
     })
 }
@@ -143,7 +143,7 @@ fn wait_hacc_ready(ctx: &HaccBackendVtable) -> Result<(), String> {
         }
         sleep(Duration::from_millis(10));
     }
-    Err("HACC 超时等待 AES_RDY".to_string())
+    Err("HACC timed out waiting for AES_RDY".to_string())
 }
 
 fn hacc_write(ctx: &HaccBackendVtable, offset: u32, val: u32) -> Result<(), String> {
@@ -228,7 +228,10 @@ fn sej_v3_init(
         hacc_write(ctx, HACC_ACONK, 0)?;
     }
 
-    trace!("[SEJ_V3_Init] 完成, encrypt={}, legacy={}", encrypt, legacy);
+    trace!(
+        "[SEJ_V3_Init] complete, encrypt={}, legacy={}",
+        encrypt, legacy
+    );
     Ok(())
 }
 
@@ -277,7 +280,7 @@ fn extract_hacc_output(
 ) -> Result<Vec<u8>, String> {
     // Confirm the HACC backend is ready (DA Extensions enabled); register access always fails otherwise
     if !unsafe { (ctx.is_hacc_ready)(ctx.ptr) } {
-        return Err("HACC backend 未就绪（DA Extensions 未启用）".to_string());
+        return Err("HACC backend not ready (DA extensions not enabled)".to_string());
     }
 
     info!("HACC init");
@@ -325,7 +328,7 @@ fn sw_key_default() -> [u8; 32] {
 
 fn sej_sec_cfg_sw_encrypt_with_key(data: &[u8], key: &[u8; 32]) -> Result<Vec<u8>, String> {
     let cipher = Aes256CbcEnc::new_from_slices(key, SEJ_IV)
-        .map_err(|e| format!("AES-256-CBC 加密初始化失败: {:?}", e))?;
+        .map_err(|e| format!("AES-256-CBC encryption init failed: {:?}", e))?;
     let mut buf = data.to_vec();
     while !buf.len().is_multiple_of(16) {
         buf.push(0);
@@ -333,23 +336,23 @@ fn sej_sec_cfg_sw_encrypt_with_key(data: &[u8], key: &[u8; 32]) -> Result<Vec<u8
     let len = buf.len();
     cipher
         .encrypt_padded::<aes::cipher::block_padding::NoPadding>(&mut buf, len)
-        .map_err(|e| format!("AES-256-CBC 加密失败: {:?}", e))?;
+        .map_err(|e| format!("AES-256-CBC encryption failed: {:?}", e))?;
     Ok(buf)
 }
 
 fn sej_sec_cfg_sw_decrypt_with_key(data: &[u8], key: &[u8; 32]) -> Result<Vec<u8>, String> {
     let cipher = Aes256CbcDec::new_from_slices(key, SEJ_IV)
-        .map_err(|e| format!("AES-256-CBC 解密初始化失败: {:?}", e))?;
+        .map_err(|e| format!("AES-256-CBC decryption init failed: {:?}", e))?;
     let mut buf = data.to_vec();
     if !buf.len().is_multiple_of(16) {
         return Err(format!(
-            "sej_sec_cfg_sw 数据长度不是 16 的倍数: {}",
+            "sej_sec_cfg_sw data length is not a multiple of 16: {}",
             buf.len()
         ));
     }
     cipher
         .decrypt_padded::<aes::cipher::block_padding::NoPadding>(&mut buf)
-        .map_err(|e| format!("AES-256-CBC 解密失败: {:?}", e))?;
+        .map_err(|e| format!("AES-256-CBC decryption failed: {:?}", e))?;
     Ok(buf)
 }
 
@@ -387,7 +390,7 @@ pub(crate) fn sej_sec_cfg_hw_v3_encrypt(data: &[u8], legacy: bool) -> Result<Vec
     let buf_len = buf.len();
     cipher
         .encrypt_padded::<aes::cipher::block_padding::NoPadding>(&mut buf, buf_len)
-        .map_err(|e| format!("AES-128-CBC 加密失败: {:?}", e))?;
+        .map_err(|e| format!("AES-128-CBC encryption failed: {:?}", e))?;
     Ok(buf)
 }
 
@@ -410,7 +413,7 @@ pub(crate) fn sej_sec_cfg_hw_encrypt(data: &[u8]) -> Result<Vec<u8>, String> {
     let buf_len = buf.len();
     cipher
         .encrypt_padded::<aes::cipher::block_padding::NoPadding>(&mut buf, buf_len)
-        .map_err(|e| format!("AES-128-CBC 加密 (V2) 失败: {:?}", e))?;
+        .map_err(|e| format!("AES-128-CBC encryption (V2) failed: {:?}", e))?;
     Ok(buf)
 }
 
@@ -428,11 +431,11 @@ pub(crate) fn sej_sec_cfg_hw_v3_decrypt(data: &[u8], legacy: bool) -> Result<Vec
     let cipher = Aes128CbcDec::new(&SEJ_HW_KEY.into(), &iv.into());
     let mut buf = data.to_vec();
     if !buf.len().is_multiple_of(16) {
-        return Err("V3 解密数据长度不是 16 的倍数".to_string());
+        return Err("V3 decrypted data length is not a multiple of 16".to_string());
     }
     cipher
         .decrypt_padded::<aes::cipher::block_padding::NoPadding>(&mut buf)
-        .map_err(|e| format!("AES-128-CBC 解密失败: {:?}", e))?;
+        .map_err(|e| format!("AES-128-CBC decryption failed: {:?}", e))?;
     Ok(buf)
 }
 
@@ -448,11 +451,11 @@ pub(crate) fn sej_sec_cfg_hw_decrypt(data: &[u8]) -> Result<Vec<u8>, String> {
     let cipher = Aes128CbcDec::new(&SEJ_HW_KEY.into(), &iv.into());
     let mut buf = data.to_vec();
     if !buf.len().is_multiple_of(16) {
-        return Err("V2 解密数据长度不是 16 的倍数".to_string());
+        return Err("V2 decrypted data length is not a multiple of 16".to_string());
     }
     cipher
         .decrypt_padded::<aes::cipher::block_padding::NoPadding>(&mut buf)
-        .map_err(|e| format!("AES-128-CBC 解密 (V2) 失败: {:?}", e))?;
+        .map_err(|e| format!("AES-128-CBC decryption (V2) failed: {:?}", e))?;
     xor_g_hacc_cfg_1(&mut buf);
     Ok(buf)
 }

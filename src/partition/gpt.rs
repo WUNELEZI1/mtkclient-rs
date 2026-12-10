@@ -47,10 +47,10 @@ impl<'a> GptInfo<'a> {
         let base_offset = data
             .windows(8)
             .position(|w| w == b"EFI PART")
-            .ok_or_else(|| "GPT 数据无效".to_string())?;
+            .ok_or_else(|| "GPT data invalid".to_string())?;
         // The header fields read below extend to base_offset + 92.
         if base_offset + 92 > data.len() {
-            return Err("GPT 数据无效".to_string());
+            return Err("GPT data invalid".to_string());
         }
 
         let header_size =
@@ -81,7 +81,7 @@ impl<'a> GptInfo<'a> {
     pub fn crc_report(&self) -> Result<GptCrcReport, String> {
         let header_size = self.header_size as usize;
         if self.base_offset + header_size > self.data.len() || header_size < 20 {
-            return Err("GPT header size 超出数据范围".to_string());
+            return Err("GPT header size exceeds data bounds".to_string());
         }
 
         let mut header = self.data[self.base_offset..self.base_offset + header_size].to_vec();
@@ -92,9 +92,9 @@ impl<'a> GptInfo<'a> {
         let entries_len = self
             .num_part_entries
             .checked_mul(self.part_entry_size)
-            .ok_or("GPT 分区条目长度溢出")? as usize;
+            .ok_or("GPT partition entry length overflow")? as usize;
         if entries_offset + entries_len > self.data.len() {
-            return Err("GPT 分区条目区域超出数据范围".to_string());
+            return Err("GPT partition entry area exceeds data bounds".to_string());
         }
         let calculated_partition_entries_crc32 =
             crate::util::crc32(&self.data[entries_offset..entries_offset + entries_len]);
@@ -110,10 +110,10 @@ impl<'a> GptInfo<'a> {
     fn parse_entry(&self, entry_offset: usize) -> Result<PartitionEntry, String> {
         // Fixed layout reads through byte 128; undersized entries must be rejected.
         if self.part_entry_size < 128 {
-            return Err("分区条目数据超出范围".to_string());
+            return Err("Partition entry data out of bounds".to_string());
         }
         if entry_offset + self.part_entry_size as usize > self.data.len() {
-            return Err("分区条目数据超出范围".to_string());
+            return Err("Partition entry data out of bounds".to_string());
         }
         let entry = &self.data[entry_offset..entry_offset + self.part_entry_size as usize];
 

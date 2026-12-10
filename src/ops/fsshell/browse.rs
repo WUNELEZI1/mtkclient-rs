@@ -21,25 +21,28 @@ pub(crate) fn read_image_at(
     use std::io::{Read as _, Seek as _};
     let end = offset
         .checked_add(len)
-        .ok_or_else(|| "userdata 读取偏移溢出".to_string())?;
+        .ok_or_else(|| "userdata read offset overflow".to_string())?;
     if end > image_size {
         return Err(format!(
-            "userdata 读取越界: offset=0x{:X} len={} > size={}",
+            "userdata read out of bounds: offset=0x{:X} len={} > size={}",
             offset, len, image_size
         ));
     }
-    let mut file =
-        std::fs::File::open(path).map_err(|e| format!("打开 {} 失败: {}", path.display(), e))?;
+    let mut file = std::fs::File::open(path)
+        .map_err(|e| format!("Failed to open {}: {}", path.display(), e))?;
     file.seek(std::io::SeekFrom::Start(offset))
-        .map_err(|e| format!("定位 userdata 失败: {}", e))?;
+        .map_err(|e| format!("Failed to locate userdata: {}", e))?;
     let mut buf = vec![0u8; len as usize];
     let mut filled = 0usize;
     while filled < buf.len() {
         let n = file
             .read(&mut buf[filled..])
-            .map_err(|e| format!("读取 userdata 失败: {}", e))?;
+            .map_err(|e| format!("Failed to read userdata: {}", e))?;
         if n == 0 {
-            return Err(format!("userdata 短读: 期望 {} 字节，实际 {}", len, filled));
+            return Err(format!(
+                "userdata short read: expected {} bytes, got {}",
+                len, filled
+            ));
         }
         filled += n;
     }
@@ -94,10 +97,14 @@ pub(crate) fn browse_decrypted_userdata_ex(
     use crate::partition::explorer::lp::LpTranslator;
 
     let p = std::path::Path::new(path);
-    let meta = std::fs::metadata(p).map_err(|e| format!("读取 {} 元数据失败: {}", path, e))?;
+    let meta =
+        std::fs::metadata(p).map_err(|e| format!("Failed to read {} metadata: {}", path, e))?;
     let size = meta.len();
     if size > MAX_USERDATA_IMAGE {
-        return Err(format!("userdata 镜像超过 {} 字节上限", MAX_USERDATA_IMAGE));
+        return Err(format!(
+            "userdata image exceeds the {} byte limit",
+            MAX_USERDATA_IMAGE
+        ));
     }
 
     // Positioned raw read over the encrypted image; the XTS adapter decrypts
@@ -110,7 +117,7 @@ pub(crate) fn browse_decrypted_userdata_ex(
     let lp = LpTranslator::identity(size);
     let sb = read_ext4_superblock(&mut dec, &lp)?;
     info!(
-        "解密后 ext4: block_size={} inode_size={} bgd={}",
+        "Decrypted ext4: block_size={} inode_size={} bgd={}",
         sb.block_size, sb.inode_size, sb.bgd_entry_size
     );
 
@@ -121,22 +128,29 @@ pub(crate) fn browse_decrypted_userdata_ex(
     };
     match action {
         FsAction::Info => {
-            println!("  ── 门1（块层 XTS）已解开 ──");
+            println!("  -- Gate 1 (block-layer XTS) unlocked --");
             println!("  ext4 block_size : {}", sb.block_size);
             println!("  inode_size      : {}", sb.inode_size);
             println!("  bgd_entry_size  : {}", sb.bgd_entry_size);
             println!("  dm data unit    : {} bytes", sector_size);
-            println!("  ── 门2（fscrypt FBE）──");
+            println!("  -- Gate 2 (fscrypt FBE) --");
             if fbe_key.is_some() {
                 println!(
-                    "  已提供 FBE master key；ls/cat 遇到匹配 policy 的 inode 时解密文件名/内容。"
+                    "  FBE master key supplied; ls/cat will decrypt filenames/content of inodes with a matching policy."
                 );
             } else {
-                println!("  未提供 --fbe-key：文件名/内容仍为 fscrypt 密文（不伪造解密）。");
-                println!("  提供 --fbe-key <hex64>（CE/DE master key）以启用门2 明文浏览。");
+                println!(
+                    "  No --fbe-key supplied: filenames/content remain fscrypt ciphertext (no fabricated decryption)."
+                );
+                println!(
+                    "  Supply --fbe-key <hex64> (CE/DE master key) to enable Gate 2 plaintext browsing."
+                );
             }
             Ok(crate::ops::OpOutcome {
-                summary: format!("块层解密成功，ext4 结构可见（gate2={}）", gate2),
+                summary: format!(
+                    "Block-layer decryption succeeded, ext4 structures visible (gate2={})",
+                    gate2
+                ),
                 artifacts: Vec::new(),
                 facts: vec![
                     ("block_size".into(), sb.block_size.to_string()),
@@ -155,11 +169,11 @@ pub(crate) fn browse_decrypted_userdata_ex(
             };
             let inode = read_inode(&mut dec, &lp, &sb, dir_inode)?;
             if (get_inode_mode(&inode) & 0xF000) != 0x4000 {
-                return Err(format!("{} 不是目录", dir));
+                return Err(format!("{} is not a directory", dir));
             }
             // Gate-2: a directory's own policy/nonce decrypts all child names.
             let policy = read_inode_fscrypt_policy(&mut dec, &lp, &sb, &inode)
-                .map_err(|e| format!("读取目录 fscrypt policy 失败: {}", e))?;
+                .map_err(|e| format!("Failed to read directory fscrypt policy: {}", e))?;
             let fbe = match (policy.as_ref(), fbe_key) {
                 (Some(p), Some(k)) => {
                     let cands = [fio::MasterKeyCandidate {
@@ -167,7 +181,7 @@ pub(crate) fn browse_decrypted_userdata_ex(
                         key: k,
                     }];
                     let sel = fio::select_master_key(p, &cands)
-                        .map_err(|e| format!("FBE 密钥与 policy 不匹配: {}", e))?;
+                        .map_err(|e| format!("FBE key does not match policy: {}", e))?;
                     Some((p.clone(), sel))
                 }
                 _ => None,
@@ -188,7 +202,7 @@ pub(crate) fn browse_decrypted_userdata_ex(
                             decrypted += 1;
                             String::from_utf8_lossy(&plain).into_owned()
                         }
-                        Err(_) => format!("<密文:{}>", e.name),
+                        Err(_) => format!("<ciphertext:{}>", e.name),
                     }
                 } else {
                     e.name.clone()
@@ -204,16 +218,16 @@ pub(crate) fn browse_decrypted_userdata_ex(
                 n += 1;
             }
             let note = if fbe.is_some() {
-                format!("共 {} 项，其中 {} 项文件名已解密", n, decrypted)
+                format!("{} entries total, {} filenames decrypted", n, decrypted)
             } else {
                 format!(
-                    "共 {} 项（文件名可能为 fscrypt 密文，提供 --fbe-key 解密）",
+                    "{} entries total (filenames may be fscrypt ciphertext; supply --fbe-key to decrypt)",
                     n
                 )
             };
             println!("  （{}）", note);
             Ok(crate::ops::OpOutcome {
-                summary: format!("解密列出 {} 项（gate2={}）", n, gate2),
+                summary: format!("Decrypted listing of {} entries (gate2={})", n, gate2),
                 artifacts: Vec::new(),
                 facts: vec![
                     ("listed".into(), n.to_string()),
@@ -226,14 +240,14 @@ pub(crate) fn browse_decrypted_userdata_ex(
             let inode_num = resolve_path(&mut dec, &lp, &sb, ROOT_INODE, target)?;
             let inode = read_inode(&mut dec, &lp, &sb, inode_num)?;
             if (get_inode_mode(&inode) & 0xF000) == 0x4000 {
-                return Err(format!("{} 是目录", file));
+                return Err(format!("{} is a directory", file));
             }
             // Gate-2: read content as lblk-faithful data units so a fragmented
             // file decrypts correctly. Without a key, fall back to the plain
             // concatenated read (ciphertext is left untouched — no forgery).
             let (data, decrypted) = if let Some(k) = fbe_key
                 && let Some(p) = read_inode_fscrypt_policy(&mut dec, &lp, &sb, &inode)
-                    .map_err(|e| format!("读取文件 fscrypt policy 失败: {}", e))?
+                    .map_err(|e| format!("Failed to read file fscrypt policy: {}", e))?
             {
                 use crate::crypto::fscrypt_io as fio;
                 let cands = [fio::MasterKeyCandidate {
@@ -241,8 +255,8 @@ pub(crate) fn browse_decrypted_userdata_ex(
                     key: k,
                 }];
                 let sel = fio::select_master_key(&p, &cands)
-                    .map_err(|e| format!("FBE 密钥与 policy 不匹配: {}", e))?;
-                info!("门2 文件解密: 使用密钥 {}", sel.label);
+                    .map_err(|e| format!("FBE key does not match policy: {}", e))?;
+                info!("Gate 2 file decryption: using key {}", sel.label);
                 let unit = p.data_unit_size().map_err(|e| e.to_string())? as usize;
                 // Each unit carries the REAL lblk from the extent tree. Holes
                 // and unwritten extents are already plaintext zeros: skip them.
@@ -252,7 +266,7 @@ pub(crate) fn browse_decrypted_userdata_ex(
                     if !is_zero && !bytes.is_empty() {
                         if bytes.len() != unit {
                             return Err(format!(
-                                "数据单元 {} 长度 {} != fscrypt data unit {}",
+                                "Data unit {} length {} != fscrypt data unit {}",
                                 lblk,
                                 bytes.len(),
                                 unit
@@ -266,7 +280,9 @@ pub(crate) fn browse_decrypted_userdata_ex(
                             lblk,
                             &mut bytes,
                         )
-                        .map_err(|e| format!("文件内容解密失败(lblk {}): {}", lblk, e))?;
+                        .map_err(|e| {
+                            format!("File content decryption failed (lblk {}): {}", lblk, e)
+                        })?;
                     }
                     data.extend_from_slice(&bytes);
                 }
@@ -277,10 +293,10 @@ pub(crate) fn browse_decrypted_userdata_ex(
             use std::io::Write as _;
             std::io::stdout()
                 .write_all(&data)
-                .map_err(|e| format!("输出失败: {}", e))?;
+                .map_err(|e| format!("Output failed: {}", e))?;
             Ok(crate::ops::OpOutcome {
                 summary: format!(
-                    "解密读取 {}（{} 字节，gate2={}）",
+                    "Decrypted read of {} ({} bytes, gate2={})",
                     file,
                     data.len(),
                     if decrypted { "decrypted" } else { gate2 }
@@ -292,6 +308,6 @@ pub(crate) fn browse_decrypted_userdata_ex(
                 ],
             })
         }
-        FsAction::Show => Err("userdata 目标不支持 show".to_string()),
+        FsAction::Show => Err("userdata target does not support show".to_string()),
     }
 }

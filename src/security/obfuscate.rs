@@ -142,7 +142,7 @@ mod tests {
     fn obf_macro_roundtrips_utf8_and_empty() {
         assert_eq!(obf!(""), "");
         assert_eq!(obf!("CMD:DOWNLOAD-FILE"), "CMD:DOWNLOAD-FILE");
-        assert_eq!(obf!("中文协议\u{0}"), "中文协议\u{0}");
+        assert_eq!(obf!("Chinese protocol\u{0}"), "Chinese protocol\u{0}");
     }
 
     #[test]

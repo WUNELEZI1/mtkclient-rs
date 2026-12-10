@@ -24,12 +24,12 @@ where
     let abs_off = lp.logical_to_abs(1024)?;
     let data = read_fn(abs_off, 1024)?;
     if data.len() < 1024 {
-        return Err("superblock 数据不足 1024 字节".into());
+        return Err("superblock data shorter than 1024 bytes".into());
     }
     let magic = u16::from_le_bytes(data[56..58].try_into().unwrap());
     if magic != EXT4_MAGIC {
         return Err(format!(
-            "ext4 magic 不匹配: 0x{:04X} (期望 0x{:04X})",
+            "ext4 magic mismatch: 0x{:04X} (expected 0x{:04X})",
             magic, EXT4_MAGIC
         ));
     }

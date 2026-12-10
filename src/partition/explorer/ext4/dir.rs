@@ -70,7 +70,7 @@ where
         let found = entries
             .iter()
             .find(|e| e.name == segment)
-            .ok_or_else(|| format!("未找到: '{}'", segment))?;
+            .ok_or_else(|| format!("Not found: '{}'", segment))?;
         current_inode = found.inode;
     }
     Ok(current_inode)

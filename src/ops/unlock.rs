@@ -33,13 +33,13 @@ impl Op for UnlockOp {
     }
 
     fn run(&self, ctx: &mut OpCtx<'_>) -> Result<OpOutcome, String> {
-        info!("=== 步骤 1/2: seccfg 解锁 ===");
+        info!("=== step 1/2: seccfg unlock ===");
         let seccfg_out = SeccfgOp {
             action: SeccfgAction::Unlock,
         }
         .run(ctx)?;
 
-        info!("=== 步骤 2/2: 禁用 vbmeta 校验（防 dm-verity 起不来）===");
+        info!("=== step 2/2: disable vbmeta verification (so dm-verity can boot) ===");
         let vbmeta = match (VbmetaOp {
             mode: UNLOCK_VBMETA_FLAGS,
         })
@@ -49,11 +49,11 @@ impl Op for UnlockOp {
             Err(e) => {
                 // Unlock already took effect; a vbmeta failure needs user follow-up, not overall failure
                 warn!(
-                    "vbmeta 自动处理失败: {}（可用 `zyb vbmeta {}` 重试）",
+                    "Automatic vbmeta handling failed: {} (retry with `zyb vbmeta {}`)",
                     e, UNLOCK_VBMETA_FLAGS
                 );
                 return Ok(OpOutcome {
-                    summary: format!("Bootloader 已解锁；vbmeta 未处理（{}）", e),
+                    summary: format!("Bootloader unlocked; vbmeta not handled ({})", e),
                     artifacts: Vec::new(),
                     facts: vec![
                         ("lock_state".into(), "3".into()),
@@ -68,7 +68,10 @@ impl Op for UnlockOp {
         let lock_state = SeccfgOp::current_lock_state(ctx)
             .map(|v| v.to_string())
             .unwrap_or_else(|e| {
-                warn!("回读锁状态失败（不影响解锁结果）: {}", e);
+                warn!(
+                    "Lock-state readback failed (does not affect unlock result): {}",
+                    e
+                );
                 "3".into()
             });
         Ok(OpOutcome {

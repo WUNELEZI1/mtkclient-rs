@@ -40,7 +40,7 @@ fn test_create_minimal_ext4_128mb() {
     assert_eq!(
         u16::from_le_bytes([inode_bitmap_lo, inode_bitmap_hi]),
         0x3FF,
-        "inode 位图低 16 位应标记 inode 1..10 已用（0x3FF），与空闲计数一致"
+        "the low 16 bits of the inode bitmap should mark inodes 1..10 as used (0x3FF), consistent with the free count"
     );
     // Free inode count (superblock 0x10) = inodes_per_group - 10 = 246
     let s_free_inodes = u32::from_le_bytes([

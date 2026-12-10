@@ -47,7 +47,7 @@ fn decrypted_info_reports_gate1_and_gate2_boundary() {
     std::fs::write(&img, &ct).unwrap();
 
     let out = browse_decrypted_userdata(img.to_str().unwrap(), &key, &FsAction::Info).unwrap();
-    assert!(out.summary.contains("块层解密成功"));
+    assert!(out.summary.contains("Block-layer decryption succeeded"));
     assert!(
         out.facts
             .iter()
@@ -81,7 +81,7 @@ fn decrypted_list_lists_root_entries() {
     let out =
         browse_decrypted_userdata(img.to_str().unwrap(), &key, &FsAction::List(String::new()))
             .unwrap();
-    assert!(out.summary.contains("解密列出"));
+    assert!(out.summary.contains("Decrypted listing"));
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -170,10 +170,10 @@ fn verify_key_detects_wrong_block_key() {
     let img = write_fixture("mtk_verifykey_wrong", &ct);
     let bad = [0x11u8; 64];
     let report = verify_key_layers(img.to_str().unwrap(), &bad, None, 512).unwrap();
-    assert_eq!(report.layers[0].name, "块层 key");
+    assert_eq!(report.layers[0].name, "Block-layer key");
     assert!(!report.layers[0].ok);
     assert!(
-        report.verdict.contains("块层 key 错"),
+        report.verdict.contains("Wrong block-layer key"),
         "verdict={}",
         report.verdict
     );
@@ -187,7 +187,7 @@ fn verify_key_accepts_correct_block_key() {
     let img = write_fixture("mtk_verifykey_ok", &ct);
     let report = verify_key_layers(img.to_str().unwrap(), &key, None, 512).unwrap();
     assert!(report.layers[0].ok, "block layer should pass");
-    assert!(report.verdict.contains("OK") || report.verdict.contains("未检出 FBE"));
+    assert!(report.verdict.contains("OK") || report.verdict.contains("No FBE detected"));
     let _ = std::fs::remove_dir_all(img.parent().unwrap());
 }
 
@@ -198,8 +198,8 @@ fn verify_structure_passes_on_valid_fixture() {
     let img = write_fixture("mtk_verify_structure", &ct);
     let layers = verify_structure(img.to_str().unwrap(), &key, 512).unwrap();
     assert!(layers.iter().any(|l| l.name == "superblock" && l.ok));
-    assert!(layers.iter().any(|l| l.name == "根目录" && l.ok));
-    assert!(layers.iter().any(|l| l.name == "dirent 链"));
+    assert!(layers.iter().any(|l| l.name == "Root directory" && l.ok));
+    assert!(layers.iter().any(|l| l.name == "dirent chain"));
     let _ = std::fs::remove_dir_all(img.parent().unwrap());
 }
 

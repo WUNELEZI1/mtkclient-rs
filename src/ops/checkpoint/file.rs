@@ -56,10 +56,10 @@ impl WriteCheckpoint {
             return Ok(None);
         }
         let text = std::fs::read_to_string(&path)
-            .map_err(|e| format!("读取续传状态失败 {}: {}", path.display(), e))?;
+            .map_err(|e| format!("Failed to read resume state {}: {}", path.display(), e))?;
         let cp = Self::parse(&text).ok_or_else(|| {
             format!(
-                "续传状态已损坏（{}），无法确认上次写到哪；请删除该文件后从头写入",
+                "Resume state is corrupt ({}); cannot determine where the last write ended. Delete the file and write from the start",
                 path.display()
             )
         })?;
@@ -80,8 +80,8 @@ impl WriteCheckpoint {
             && cp.gpt_crc != want
         {
             return Err(format!(
-                "分区表已变化（断点 GPT CRC 0x{:08X} ≠ 当前 0x{:08X}），地址可能已失效；\
-                 请删除 {} 后从头写入",
+                "Partition table changed (checkpoint GPT CRC 0x{:08X} != current 0x{:08X}); addresses may be stale; \
+                 delete {} and write from the start",
                 cp.gpt_crc,
                 want,
                 path.display()
@@ -90,8 +90,8 @@ impl WriteCheckpoint {
         // Structural self-check: the CRC list must cover [0, written) without gaps.
         if !cp.chunks_cover_written() {
             return Err(format!(
-                "续传状态的 CRC 清单不完整（written={}，块数={}），无法确认已写数据；\
-                 请删除 {} 后从头写入",
+                "Resume-state CRC list is incomplete (written={}, chunks={}); cannot confirm written data; \
+                 delete {} and write from the start",
                 cp.written,
                 cp.chunks.len(),
                 path.display()
@@ -185,12 +185,12 @@ impl WriteCheckpoint {
         }
         {
             let mut f = std::fs::File::create(&tmp)
-                .map_err(|e| format!("写入续传状态失败 {}: {}", tmp.display(), e))?;
+                .map_err(|e| format!("Failed to write resume state {}: {}", tmp.display(), e))?;
             f.write_all(text.as_bytes())
-                .map_err(|e| format!("写入续传状态失败: {}", e))?;
+                .map_err(|e| format!("Failed to write resume state: {}", e))?;
             f.sync_all().ok();
         }
-        std::fs::rename(&tmp, &path).map_err(|e| format!("提交续传状态失败: {}", e))
+        std::fs::rename(&tmp, &path).map_err(|e| format!("Failed to commit resume state: {}", e))
     }
 
     /// Delete the resume file (call on success).

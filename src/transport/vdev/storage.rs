@@ -110,7 +110,7 @@ impl VirtualDevice {
             _ => {
                 if payload.len() % 512 != 0 {
                     self.ev(format!(
-                        "WRITE_DATA: 分块未对齐 512（{} 字节）",
+                        "WRITE_DATA: chunk not 512-aligned ({} bytes)",
                         payload.len()
                     ));
                     self.push_status(wire::XFLASH_STATUS_CHECKSUM);
@@ -120,7 +120,7 @@ impl VirtualDevice {
                 let sum = (payload.iter().map(|b| *b as u32).sum::<u32>()) & 0xFFFF;
                 if sum != ws.checksum {
                     self.ev(format!(
-                        "WRITE_DATA: checksum 不匹配 期望 0x{:04X} 实际 0x{:04X}",
+                        "WRITE_DATA: checksum mismatch expected 0x{:04X} got 0x{:04X}",
                         ws.checksum, sum
                     ));
                     self.push_status(wire::XFLASH_STATUS_CHECKSUM);
@@ -159,7 +159,10 @@ impl VirtualDevice {
                     Some((idx, bit)) => {
                         let mut dirty = payload.to_vec();
                         dirty[idx] ^= 1 << bit;
-                        self.ev(format!("chaos: bitflip @写块偏移 {} 位 {}", idx, bit));
+                        self.ev(format!(
+                            "chaos: bitflip @write-block offset {} bit {}",
+                            idx, bit
+                        ));
                         self.write_range(ws.addr + ws.written, &dirty);
                     }
                     None => self.write_range(ws.addr + ws.written, payload),
@@ -171,7 +174,7 @@ impl VirtualDevice {
                     // Transaction-final status (read by the host end_write)
                     self.push_status(0);
                     self.ev(format!(
-                        "WRITE_DATA 完成: 0x{:X} + {} 字节",
+                        "WRITE_DATA complete: 0x{:X} + {} bytes",
                         ws.addr, ws.written
                     ));
                     self.write = None;
@@ -183,7 +186,7 @@ impl VirtualDevice {
         }
         // Unexpected: reject the payload and terminate the write transaction
         self.ev(format!(
-            "WRITE_DATA: 非预期参数 len={} stage={}",
+            "WRITE_DATA: unexpected parameters len={} stage={}",
             payload.len(),
             ws.stage
         ));
@@ -204,7 +207,7 @@ impl VirtualDevice {
             _ => {
                 self.push_status(0);
                 self.format_stage = 0;
-                self.ev("FORMAT 完成");
+                self.ev("FORMAT complete");
             }
         }
         Ok(())

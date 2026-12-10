@@ -102,7 +102,10 @@ pub fn drive<P: StrategyPlanner>(
             .filter(|c| !prior_keys.contains(&c.key))
             .collect();
         let Some(choice) = frame.choose(&fresh) else {
-            stopped_reason = Some("无可行延续步骤（证据不足或前置未满足）".to_string());
+            stopped_reason = Some(
+                "No viable continuation step (insufficient evidence or unmet preconditions)"
+                    .to_string(),
+            );
             break;
         };
         let gain = planner.gain_of(&choice.selected);
@@ -116,7 +119,10 @@ pub fn drive<P: StrategyPlanner>(
     }
 
     if stopped_reason.is_none() && !frame.acquired.satisfies(goal) {
-        stopped_reason = Some(format!("达到步数上限 {}，目标未满足", max_steps));
+        stopped_reason = Some(format!(
+            "Reached the step limit {}; goal not met",
+            max_steps
+        ));
     }
 
     DrivenPlan {
@@ -131,14 +137,14 @@ pub fn drive<P: StrategyPlanner>(
 pub fn render(plan: &DrivenPlan) -> String {
     let mut out = String::new();
     out.push_str(&format!(
-        "目标达成: {} | 累计耗时: {}ms | 步数: {}\n",
-        if plan.goal_met { "是" } else { "否" },
+        "Goal reached: {} | elapsed: {}ms | steps: {}\n",
+        if plan.goal_met { "Yes" } else { "No" },
         plan.elapsed_ms,
         plan.steps.len()
     ));
     for (i, s) in plan.steps.iter().enumerate() {
         out.push_str(&format!(
-            "  {}. [{}] {} / {}  触发{} 过程{} 结果{}  评分{}\n",
+            "  {}. [{}] {} / {}  trigger{} process{} result{}  score{}\n",
             i + 1,
             s.candidate.domain.label(),
             s.candidate.key,
@@ -148,10 +154,10 @@ pub fn render(plan: &DrivenPlan) -> String {
             s.candidate.weights.result,
             s.score,
         ));
-        out.push_str(&format!("     理由: {}\n", s.reason));
+        out.push_str(&format!("     reason: {}\n", s.reason));
     }
     if let Some(r) = &plan.stopped_reason {
-        out.push_str(&format!("  停止: {}\n", r));
+        out.push_str(&format!("  stop: {}\n", r));
     }
     out
 }
@@ -208,7 +214,7 @@ mod tests {
         assert!(plan.goal_met);
         assert_eq!(plan.steps.len(), 1);
         assert_eq!(plan.elapsed_ms, 100);
-        assert!(render(&plan).contains("目标达成: 是"));
+        assert!(render(&plan).contains("Goal reached: Yes"));
     }
 
     #[test]

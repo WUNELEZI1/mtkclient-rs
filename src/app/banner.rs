@@ -12,7 +12,7 @@ pub(crate) fn print_banner() {
     );
     println!(
         "{}",
-        "Copyright (c) 无能乐子(wunelezi) | Licensed under GPL-3.0-or-later".dimmed()
+        "Copyright (c) wunelezi | Licensed under GPL-3.0-or-later".dimmed()
     );
     println!(
         "{} {}",

@@ -43,7 +43,7 @@ impl DaEngine {
         if !matches!(self.phase, Phase::Da1 | Phase::Ready) {
             return Err(EngineError::OutOfOrder {
                 phase: self.phase,
-                want: "DA 已加载",
+                want: "DA loaded",
             });
         }
         let policy = self.retry;
@@ -66,7 +66,7 @@ impl DaEngine {
                     }
                     attempt += 1;
                     warn!(
-                        "[engine] READ_DATA 失败（{}），清空输入缓冲后重试 {}/{}",
+                        "[engine] READ_DATA failed ({}); clearing input buffer and retrying {}/{}",
                         e, attempt, policy.max_retries
                     );
                     let _ = port.drain();
@@ -100,7 +100,7 @@ impl DaEngine {
         Self::expect_status(port, "READ_DATA data")?;
         if data.len() as u64 != size {
             return Err(EngineError::Protocol(format!(
-                "READ_DATA 返回长度不符: 期望 {} 实际 {}",
+                "READ_DATA returned length mismatch: expected {} got {}",
                 size,
                 data.len()
             )));
@@ -128,7 +128,7 @@ impl DaEngine {
         if !matches!(self.phase, Phase::Da1 | Phase::Ready) {
             return Err(EngineError::OutOfOrder {
                 phase: self.phase,
-                want: "DA 已加载",
+                want: "DA loaded",
             });
         }
         Self::send_cmd(port, wire::XFLASH_CMD_WRITE_DATA)?;
@@ -142,7 +142,7 @@ impl DaEngine {
         // 24..56 is the NandExtension (all zero for eMMC)
         Self::send_params(port, &[&param])?;
         trace!(
-            "[engine] WRITE_DATA 开始: addr=0x{:X} size={} parttype={}",
+            "[engine] WRITE_DATA started: addr=0x{:X} size={} parttype={}",
             addr, size, parttype
         );
         Ok(())
@@ -161,7 +161,7 @@ impl DaEngine {
         }
         if !data.len().is_multiple_of(512) {
             return Err(EngineError::Protocol(format!(
-                "写入分块必须 512 字节对齐，实际 {}",
+                "Write chunks must be 512-byte aligned, got {}",
                 data.len()
             )));
         }
@@ -181,7 +181,7 @@ impl DaEngine {
         Self::expect_status(port, "DEVICE_CTRL")?;
         Self::send_cmd(port, wire::XFLASH_DEVCTRL_CC_OPTIONAL_DOWNLOAD_ACT)?;
         Self::expect_status(port, "CC_OPTIONAL_DOWNLOAD_ACT")?;
-        trace!("[engine] WRITE_DATA 事务完成");
+        trace!("[engine] WRITE_DATA transaction complete");
         Ok(())
     }
 
@@ -201,7 +201,7 @@ impl DaEngine {
         if !matches!(self.phase, Phase::Da1 | Phase::Ready) {
             return Err(EngineError::OutOfOrder {
                 phase: self.phase,
-                want: "DA 已加载",
+                want: "DA loaded",
             });
         }
         Self::send_cmd(port, wire::XFLASH_CMD_FORMAT)?;
@@ -221,7 +221,7 @@ impl DaEngine {
             let wait_ms = Self::status(port)?.min(5_000) as u64;
             waits += 1;
             if waits > 600 {
-                return Err(EngineError::Protocol("FORMAT 等待超时".into()));
+                return Err(EngineError::Protocol("FORMAT wait timeout".into()));
             }
             std::thread::sleep(std::time::Duration::from_millis(wait_ms));
             Self::send_payload(port, &0u32.to_le_bytes())?; // ack
@@ -229,7 +229,7 @@ impl DaEngine {
         }
         if st != wire::XFLASH_STATUS_COMPLETE && st != 0 {
             return Err(EngineError::Protocol(format!(
-                "FORMAT 失败: status=0x{:08X}",
+                "FORMAT failed: status=0x{:08X}",
                 st
             )));
         }
@@ -238,7 +238,7 @@ impl DaEngine {
             Self::send_payload(port, &0u32.to_le_bytes())?;
             let _ = Self::status(port);
         }
-        trace!("[engine] FORMAT 完成: addr=0x{:X} size={}", addr, size);
+        trace!("[engine] FORMAT complete: addr=0x{:X} size={}", addr, size);
         Ok(())
     }
 
@@ -251,7 +251,7 @@ impl DaEngine {
         if !matches!(self.phase, Phase::Da1 | Phase::Ready) {
             return Err(EngineError::OutOfOrder {
                 phase: self.phase,
-                want: "DA 已加载",
+                want: "DA loaded",
             });
         }
         Self::send_cmd(port, wire::XFLASH_CMD_DEVICE_CTRL)?;
@@ -262,7 +262,7 @@ impl DaEngine {
         let _ = Self::status(port);
         if payload.len() < 40 {
             return Err(EngineError::Protocol(format!(
-                "eMMC 信息长度不足: {}",
+                "eMMC info too short: {}",
                 payload.len()
             )));
         }
@@ -287,7 +287,7 @@ impl DaEngine {
         };
         self.storage = Some(info);
         debug!(
-            "[engine] 存储: {} block={} boot1=0x{:X} user=0x{:X}",
+            "[engine] storage: {} block={} boot1=0x{:X} user=0x{:X}",
             info.type_name(),
             info.block,
             info.boot1,
@@ -305,7 +305,10 @@ impl DaEngine {
             None => match self.query_storage(port) {
                 Ok(s) => Some(s),
                 Err(e) => {
-                    warn!("[engine] 存储信息查询失败（继续，容量字段显示为 0）: {}", e);
+                    warn!(
+                        "[engine] storage-info query failed (continuing; capacity shown as 0): {}",
+                        e
+                    );
                     None
                 }
             },
@@ -318,7 +321,7 @@ impl DaEngine {
             )
         {
             // On devices without DA extensions this is expected: storage stays readable, only extensions are limited
-            warn!("[engine] CUSTOM_SET_STORAGE 失败（可忽略）: {}", e);
+            warn!("[engine] CUSTOM_SET_STORAGE failed (ignorable): {}", e);
         }
         self.phase = Phase::Ready;
         Ok(())

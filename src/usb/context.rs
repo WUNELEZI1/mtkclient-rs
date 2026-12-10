@@ -63,7 +63,7 @@ pub fn get_first_mtk_vid_pid() -> Option<(u16, u16, DeviceType)> {
         .map(|(vid, pid)| {
             let device_type = DeviceType::from_vid_pid(vid, pid);
             log::trace!(
-                "[USB] 获取第一个联发科VIDPID: 找到 BROM 设备 VID=0x{:04X} PID=0x{:04X} type={:?}",
+                "[USB] get first MediaTek VIDPID: found BROM device VID=0x{:04X} PID=0x{:04X} type={:?}",
                 vid,
                 pid,
                 device_type

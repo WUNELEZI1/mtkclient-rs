@@ -37,17 +37,17 @@ impl Preloader {
 
     /// Core implementation of read32_brom without the flush/delay preamble
     fn read32_brom_inner(&mut self, addr: u32, dwords: usize) -> Result<Vec<u8>, String> {
-        trace!("[read32_brom] 发送命令 0xD1");
+        trace!("[read32_brom] sending command 0xD1");
         if !self.echo_1byte(0xD1)? {
-            trace!("read32_brom: echo 0xD1 不匹配（继续尝试）");
+            trace!("read32_brom: echo 0xD1 mismatch (continuing to try)");
         }
-        trace!("[read32_brom] 发送地址 0x{:08X}", addr);
+        trace!("[read32_brom] sending address 0x{:08X}", addr);
         if !self.echo_4byte(addr)? {
-            trace!("read32_brom: echo addr 不匹配（继续尝试）");
+            trace!("read32_brom: echo addr mismatch (continuing to try)");
         }
-        trace!("[read32_brom] 发送长度 {} dwords", dwords);
+        trace!("[read32_brom] sending length {} dwords", dwords);
         if !self.echo_4byte(dwords as u32)? {
-            trace!("read32_brom: echo len 不匹配（继续尝试）");
+            trace!("read32_brom: echo len mismatch (continuing to try)");
         }
 
         let mut st = [0u8; 2];

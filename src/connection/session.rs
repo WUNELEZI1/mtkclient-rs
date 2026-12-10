@@ -140,8 +140,9 @@ impl SessionState {
     pub fn save(&self) -> Result<(), String> {
         let state_path = state_file_path();
         let tmp = format!("{}.tmp", state_path.display());
-        fs::write(&tmp, self.to_string()).map_err(|e| format!("写入 .state.tmp 失败: {}", e))?;
-        fs::rename(&tmp, &state_path).map_err(|e| format!("rename .state.tmp 失败: {}", e))?;
+        fs::write(&tmp, self.to_string())
+            .map_err(|e| format!("Failed to write .state.tmp: {}", e))?;
+        fs::rename(&tmp, &state_path).map_err(|e| format!("rename .state.tmp failed: {}", e))?;
         Ok(())
     }
 
@@ -156,12 +157,14 @@ impl SessionState {
                 let Some(state) = Self::from_string(&content) else {
                     warn!(
                         "[session] {}",
-                        SessionError::StateFileCorrupted(".state 内容无法解析".to_string())
+                        SessionError::StateFileCorrupted(
+                            "Cannot parse .state contents".to_string()
+                        )
                     );
                     return None;
                 };
                 trace!(
-                    "[session] .state 已加载: hw_code=0x{:04X}, da_loaded={}",
+                    "[session] .state loaded: hw_code=0x{:04X}, da_loaded={}",
                     state.hw_code, state.da_loaded
                 );
                 Some(state)
@@ -181,7 +184,7 @@ impl SessionState {
         let state_path = state_file_path();
         if state_path.exists() {
             let _ = fs::remove_file(&state_path);
-            trace!("[session] .state 已删除");
+            trace!("[session] .state deleted");
         }
     }
 }
@@ -222,7 +225,7 @@ where
     if let Some(mut state) = SessionState::load() {
         update(&mut state);
         if let Err(e) = state.save() {
-            warn!("[session] 更新 .state 失败: {}", e);
+            warn!("[session] failed to update .state: {}", e);
         }
     }
 }
@@ -247,7 +250,7 @@ pub fn save_da_session(
     // Old session exists but the fingerprint changed → different device; old caches (GPT cache etc.) must be dropped
     if previous.is_some() && !same_device {
         warn!(
-            "[session] {}（旧设备缓存将失效）",
+            "[session] {} (old device cache will be invalidated)",
             SessionError::DeviceMismatch(device_fingerprint.clone())
         );
     }
@@ -280,9 +283,9 @@ pub fn save_da_session(
         init_mode,
     };
     if let Err(e) = state.save() {
-        warn!("[session] 保存 .state 失败: {}", e);
+        warn!("[session] failed to save .state: {}", e);
     } else {
-        trace!("[session] DA 会话已保存");
+        trace!("[session] DA session saved");
     }
 }
 
@@ -324,7 +327,7 @@ pub fn mark_optional_query_failed(name: &str) {
 /// Reset the device and clear .state
 pub fn reset_session() {
     SessionState::remove();
-    info!("[session] 会话已重置");
+    info!("[session] session reset");
 }
 
 #[cfg(test)]

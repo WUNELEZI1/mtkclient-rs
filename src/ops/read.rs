@@ -37,16 +37,19 @@ impl Op for ReadOp {
     fn run(&self, ctx: &mut OpCtx<'_>) -> Result<OpOutcome, String> {
         let span = ctx.session.find_partition(&self.part)?;
         if span.size == 0 {
-            return Err(format!("分区 {} 大小为 0，拒绝读取", self.part));
+            return Err(format!(
+                "Partition {} has size 0; refusing to read",
+                self.part
+            ));
         }
         info!(
-            "读取 {} @ 0x{:X}（{} 字节）→ {}",
+            "Reading {} @ 0x{:X} ({} bytes) -> {}",
             self.part, span.addr, span.size, self.out
         );
 
         let tmp = format!("{}.part", self.out);
-        let mut file =
-            std::fs::File::create(&tmp).map_err(|e| format!("创建临时文件 {} 失败: {}", tmp, e))?;
+        let mut file = std::fs::File::create(&tmp)
+            .map_err(|e| format!("Failed to create temp file {}: {}", tmp, e))?;
 
         let mut done = 0u64;
         let mut next_report = 64 * 1024 * 1024;
@@ -56,18 +59,18 @@ impl Op for ReadOp {
             if chunk.len() as u64 != take {
                 let _ = std::fs::remove_file(&tmp);
                 return Err(format!(
-                    "读取长度不符: 期望 {} 实际 {}（@0x{:X}）",
+                    "Read length mismatch: expected {} got {} (@0x{:X})",
                     take,
                     chunk.len(),
                     span.addr + done
                 ));
             }
             file.write_all(&chunk)
-                .map_err(|e| format!("写入 {} 失败: {}", tmp, e))?;
+                .map_err(|e| format!("Failed to write {}: {}", tmp, e))?;
             done += take;
             if done >= next_report && done < span.size {
                 info!(
-                    "  已读取 {:.1} MiB / {:.1} MiB",
+                    "  Read {:.1} MiB / {:.1} MiB",
                     done as f64 / 1048576.0,
                     span.size as f64 / 1048576.0
                 );
@@ -77,11 +80,11 @@ impl Op for ReadOp {
         file.flush().ok();
         drop(file);
         std::fs::rename(&tmp, &self.out)
-            .map_err(|e| format!("提交目标文件 {} 失败: {}", self.out, e))?;
-        info!("完成: {} ({} 字节)", self.out, done);
+            .map_err(|e| format!("Failed to commit target file {}: {}", self.out, e))?;
+        info!("Done: {} ({} bytes)", self.out, done);
 
         Ok(OpOutcome {
-            summary: format!("{} -> {}（{} 字节）", self.part, self.out, done),
+            summary: format!("{} -> {} ({} bytes)", self.part, self.out, done),
             artifacts: vec![self.out.clone()],
             facts: vec![
                 ("bytes".into(), done.to_string()),

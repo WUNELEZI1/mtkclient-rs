@@ -8,7 +8,7 @@
 ///
 /// This build lacks the `winusb-driver` feature (or is not on Windows), so driver install is unsupported.
 pub fn switch_to_winusb() -> Result<(), String> {
-    Err("未启用 winusb-driver 特性（或非 Windows 平台），不支持 WinUSB 驱动切换".to_string())
+    Err("The winusb-driver feature is not enabled (or non-Windows platform); WinUSB driver switching unsupported".to_string())
 }
 
 #[cfg(test)]

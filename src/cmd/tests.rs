@@ -8,42 +8,44 @@ fn transport_error_detection() {
     // A real transport-layer failure → session reset required
     assert!(
         is_transport_error(&AppError::Usb("device disconnected".into())),
-        "AppError::Usb 应判为传输错误"
+        "AppError::Usb must be classified as a transport error"
     );
     assert!(
         is_transport_error(&AppError::Protocol("read data: read err: timeout".into())),
-        "USB 读取超时(含 read err/timeout)应判为传输错误"
+        "A USB read timeout (including read err/timeout) must be classified as a transport error"
     );
     assert!(
-        is_transport_error(&AppError::Protocol("写入超时".into())),
-        "写入超时(含 超时)应判为传输错误"
+        is_transport_error(&AppError::Protocol("Write timeout".into())),
+        "A write timeout (including timeout) must be classified as a transport error"
     );
 
     // Business/command/argument/file/parse/security errors → no session reset
     assert!(
         !is_transport_error(&AppError::Protocol(
-            "用法: mtkclient slot show|a|b（未知槽位操作: shwo）".into()
+            "Usage: mtkclient slot show|a|b (unknown slot operation: shwo)".into()
         )),
-        "命令拼写错误不应重置会话"
+        "A misspelled command must not reset the session"
     );
     assert!(
-        !is_transport_error(&AppError::Parse("解析 GPT 失败: ...".into())),
-        "解析错误不应重置会话"
+        !is_transport_error(&AppError::Parse("GPT parse failed: ...".into())),
+        "A parse error must not reset the session"
     );
     assert!(
-        !is_transport_error(&AppError::Security("安全错误: ...".into())),
-        "安全错误不应重置会话"
+        !is_transport_error(&AppError::Security("Security error: ...".into())),
+        "A security error must not reset the session"
     );
     assert!(
         !is_transport_error(&AppError::Io(std::io::Error::new(
             std::io::ErrorKind::NotFound,
             "os error 2"
         ))),
-        "文件不存在(os error 2)不应重置会话"
+        "File-not-found (os error 2) must not reset the session"
     );
     assert!(
-        !is_transport_error(&AppError::Protocol("GPT 中未找到 super 分区".into())),
-        "分区找不到不应重置会话"
+        !is_transport_error(&AppError::Protocol(
+            "super partition not found in GPT".into()
+        )),
+        "A missing partition must not reset the session"
     );
 }
 
@@ -116,7 +118,11 @@ fn pending_read_resume_in_dir_detects_active_only() {
     std::fs::write(dir.join("note.txt"), "hello").unwrap();
 
     let pending = pending_read_resume_in_dir(dir.to_str().unwrap());
-    assert_eq!(pending.len(), 1, "只应检测到 active_read=true 的任务");
+    assert_eq!(
+        pending.len(),
+        1,
+        "Should only detect tasks with active_read=true"
+    );
     assert_eq!(pending[0].output, "super.img");
     assert_eq!(pending[0].size, 10737418240);
     assert_eq!(pending[0].written, 11403264);
@@ -135,23 +141,27 @@ fn is_transport_error_precise_by_variant() {
     use std::io;
 
     // 1) Usb variant: exact match, must reset the session
-    assert!(is_transport_error(&AppError::Usb("设备断连".into())));
+    assert!(is_transport_error(&AppError::Usb(
+        "Device disconnected".into()
+    )));
 
     // 2) Parse/Security: must not reset even if the message contains transport keywords (regression: older versions misjudged by keyword)
     assert!(!is_transport_error(&AppError::Parse(
-        "读取超时：分区表校验失败".into()
+        "Read timeout: partition table verification failed".into()
     )));
-    assert!(!is_transport_error(&AppError::Security("解锁超时".into())));
+    assert!(!is_transport_error(&AppError::Security(
+        "Unlock timeout".into()
+    )));
 
     // 3) Protocol/Io: still fall back to keyword matching (timeout/endpoint etc., case-insensitive)
     assert!(is_transport_error(&AppError::Protocol(
-        "DA 端点错误 timeout".into()
+        "DA endpoint error: timeout".into()
     )));
     let io_err = AppError::Io(io::Error::new(io::ErrorKind::NotFound, "device not found"));
     assert!(is_transport_error(&io_err));
 
     // 4) Ordinary Protocol business error (no transport keywords) → no reset
     assert!(!is_transport_error(&AppError::Protocol(
-        "未知命令: foo".into()
+        "Unknown command: foo".into()
     )));
 }

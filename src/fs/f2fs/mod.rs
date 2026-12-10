@@ -151,7 +151,7 @@ pub fn create_minimal_f2fs(partition_size: u64) -> Vec<u8> {
     // A viable minimal f2fs structure occupies 9 segments (≈18MB); the partition must at least hold the structure area.
     assert!(
         partition_size >= 9 * BLOCKS_PER_SEG as u64 * BLOCK_SIZE as u64,
-        "分区太小，无法容纳 f2fs 结构区（至少需 {} 字节）",
+        "Partition too small for an f2fs structure area (need at least {} bytes)",
         9 * BLOCKS_PER_SEG as u64 * BLOCK_SIZE as u64
     );
 

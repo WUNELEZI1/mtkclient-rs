@@ -28,16 +28,16 @@ impl Preloader {
         // Command byte 0xDA: use the echo protocol (matches Python Cmd.brom_register_access.value)
         // Note: Python does not check the echo return value, so here we only log a warning instead of returning an error
         if !self.echo_1byte(0xDA)? {
-            trace!("brom_reg: echo 0xDA 不匹配（继续执行）");
+            trace!("brom_reg: echo 0xDA mismatch (continuing)");
         }
         if !self.echo_4byte(mode)? {
-            trace!("brom_reg: echo mode 不匹配（继续执行）");
+            trace!("brom_reg: echo mode mismatch (continuing)");
         }
         if !self.echo_4byte(address)? {
-            trace!("brom_reg: echo addr 不匹配（继续执行）");
+            trace!("brom_reg: echo addr mismatch (continuing)");
         }
         if !self.echo_4byte(length_bytes)? {
-            trace!("brom_reg: echo len 不匹配（继续执行）");
+            trace!("brom_reg: echo len mismatch (continuing)");
         }
 
         // Read 2 status bytes (tolerant mode, matching Python's lenient style)
@@ -67,7 +67,7 @@ impl Preloader {
             let byte_count = length_bytes as usize;
             let mut buf = vec![0u8; byte_count];
 
-            trace!("brom_reg 准备读 {} 字节数据", byte_count);
+            trace!("brom_reg about to read {} bytes of data", byte_count);
 
             // Do not clear_halt before a normal read under WinUSB/nusb.
             // clear_halt issues a standard CLEAR_FEATURE control transfer that may interrupt BROM's
@@ -79,7 +79,7 @@ impl Preloader {
             for attempt in 0..BROM_REG_RETRY_ATTEMPTS {
                 match self.device.read_exact(&mut buf) {
                     Ok(n) if n == byte_count => {
-                        trace!("brom_reg read data 成功: {} 字节", n);
+                        trace!("brom_reg read data succeeded: {} bytes", n);
                         success = true;
                         break;
                     }

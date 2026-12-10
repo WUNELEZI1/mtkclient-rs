@@ -36,7 +36,10 @@ pub fn cmd_dumppreloader(
     if da.daext {
         match read_preloader_via_da(da) {
             Ok((data, filename)) => return save_preloader(data, filename),
-            Err(e) => warn!("DA 模式读取 Preloader 失败 ({}), 回退 BROM exploit 路径", e),
+            Err(e) => warn!(
+                "Failed to read Preloader in DA mode ({}); falling back to the BROM exploit path",
+                e
+            ),
         }
     }
 
@@ -44,12 +47,12 @@ pub fn cmd_dumppreloader(
     // Call dump_preloader_payload directly without bypass_security first, because
     // dump_preloader_payload injects the payload internally and bypass would change the BROM state
     let ctx = context.ok_or(
-        "DUMPPRELOADER 在 DA 模式下读取失败，且无法回退到 BROM exploit（设备已在 DA 模式）",
+        "DUMPPRELOADER read failed in DA mode; cannot fall back to a BROM exploit (device is already in DA mode)",
     )?;
     let (data, filename) = da
         .preloader
         .dump_preloader_payload(ctx)
-        .map_err(|e| format!("Exploit 提取失败: {}", e))?;
+        .map_err(|e| format!("Exploit extraction failed: {}", e))?;
     save_preloader(data, filename)
 }
 
@@ -61,7 +64,7 @@ fn read_preloader_via_da(da: &mut DAXFlash) -> Result<(Vec<u8>, String), String>
         PRELOADER_DUMP_PARTTYPE,
     )?;
     if data.len() < PRELOADER_MAGIC.len() || &data[0..PRELOADER_MAGIC.len()] != PRELOADER_MAGIC {
-        return Err("读出数据缺少 EMMC_BOOT 头，可能非 Preloader".to_string());
+        return Err("Read data lacks the EMMC_BOOT header; possibly not a Preloader".to_string());
     }
     let filename = extract_preloader_name(&data);
     Ok((data, filename))
@@ -82,7 +85,7 @@ fn extract_preloader_name(data: &[u8]) -> String {
 /// Save the extracted result
 fn save_preloader(data: Vec<u8>, filename: String) -> Result<(), Box<dyn std::error::Error>> {
     if data.is_empty() {
-        warn!("提取完成但未收到有效数据");
+        warn!("Extraction finished but no valid data was received");
         return Ok(());
     }
     let output = if filename.is_empty() {
@@ -93,7 +96,7 @@ fn save_preloader(data: Vec<u8>, filename: String) -> Result<(), Box<dyn std::er
     std::fs::write(&output, &data)?;
     info!(
         "{}",
-        format!("Preloader 已提取并保存到: {}", output).green()
+        format!("Preloader extracted and saved to: {}", output).green()
     );
     Ok(())
 }

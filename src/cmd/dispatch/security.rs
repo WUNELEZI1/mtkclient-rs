@@ -39,15 +39,15 @@ pub(super) fn dispatch_security(
             // std::fs::read loops forever until OOM because the char device never returns EOF)
             let key = crate::da::xflash::protocol::rpmb::generate_key();
             let hex: String = key.iter().map(|b| format!("{b:02X}")).collect();
-            println!("{}", "═══ RPMB 密钥（32 字节）═══".cyan().bold());
+            println!("{}", "═══ RPMB key (32 bytes) ═══".cyan().bold());
             println!("  hex : {hex}");
             println!(
                 "{}",
-                "  ⚠ 密钥仅在本次生成，请立即保存（写入设备后无法再读出）".yellow()
+                "  Warning: key is generated only once; save it now (it cannot be read back after being written to the device)".yellow()
             );
             println!(
                 "{}",
-                "  烧写流程: 参考 mtkclient rpmb key 写入（DA payload 编程）".dimmed()
+                "  Flashing flow: see mtkclient rpmb key write (DA payload programming)".dimmed()
             );
         }
         _ => unreachable!("dispatch_cmd routes only security commands here"),

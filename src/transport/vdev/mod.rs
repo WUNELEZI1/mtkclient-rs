@@ -238,19 +238,20 @@ impl VirtualDevice {
             buf.extend_from_slice(&e.to_le_bytes());
         }
         buf.extend_from_slice(&self.total_written.to_le_bytes());
-        std::fs::write(path, buf).map_err(|e| format!("保存仿真状态失败: {}", e))
+        std::fs::write(path, buf).map_err(|e| format!("Failed to save simulation state: {}", e))
     }
 
     /// Load flash state (inverse of `save_state`).
     pub fn load_state(&mut self, path: &str) -> Result<(), String> {
-        let buf = std::fs::read(path).map_err(|e| format!("读取仿真状态失败: {}", e))?;
+        let buf = std::fs::read(path)
+            .map_err(|e| format!("Failed to read the simulation state: {}", e))?;
         if buf.len() < 12 || &buf[0..8] != STATE_MAGIC {
-            return Err("仿真状态文件格式不匹配".to_string());
+            return Err("Simulation state file format mismatch".to_string());
         }
         let ver = u32::from_le_bytes(buf[8..12].try_into().unwrap());
         if ver != STATE_VERSION {
             return Err(format!(
-                "仿真状态文件版本不支持: {}（当前 {}）",
+                "Simulation state file version unsupported: {} (current {})",
                 ver, STATE_VERSION
             ));
         }
@@ -262,12 +263,12 @@ impl VirtualDevice {
         p += 4;
         // Page count cap: prevent a corrupt file from forcing a huge preallocation (4 GiB / 4 KiB = 1M pages, 8x margin)
         if pages > 8 * 1024 * 1024 || 12 + 4 + pages * (8 + PAGE as usize) > buf.len() {
-            return Err("仿真状态文件被截断（页区）".to_string());
+            return Err("Simulation state file truncated (page area)".to_string());
         }
         self.pages.clear();
         for _ in 0..pages {
             if p + 8 + PAGE as usize > buf.len() {
-                return Err("仿真状态文件被截断（页区）".to_string());
+                return Err("Simulation state file truncated (page area)".to_string());
             }
             let key = u64::from_le_bytes(buf[p..p + 8].try_into().unwrap());
             p += 8;
@@ -277,16 +278,16 @@ impl VirtualDevice {
         let ranges = if p + 4 <= buf.len() {
             rd_u32(&buf, p) as usize
         } else {
-            return Err("仿真状态文件被截断（擦除区）".to_string());
+            return Err("Simulation state file truncated (erase area)".to_string());
         };
         p += 4;
         self.erased.clear();
         if ranges > 1024 * 1024 || p + ranges * 16 > buf.len() {
-            return Err("仿真状态文件被截断（擦除区）".to_string());
+            return Err("Simulation state file truncated (erase area)".to_string());
         }
         for _ in 0..ranges {
             if p + 16 > buf.len() {
-                return Err("仿真状态文件被截断（擦除区）".to_string());
+                return Err("Simulation state file truncated (erase area)".to_string());
             }
             let s = u64::from_le_bytes(buf[p..p + 8].try_into().unwrap());
             let e = u64::from_le_bytes(buf[p + 8..p + 16].try_into().unwrap());
@@ -296,7 +297,7 @@ impl VirtualDevice {
         if p + 8 <= buf.len() {
             self.total_written = u64::from_le_bytes(buf[p..p + 8].try_into().unwrap());
         }
-        self.ev(format!("状态已载入: {} 页", self.pages.len()));
+        self.ev(format!("State loaded: {} pages", self.pages.len()));
         Ok(())
     }
 
@@ -322,7 +323,7 @@ impl VirtualDevice {
         self.format_stage = 0;
         self.faults.clear();
         self.bypassed = false;
-        self.ev("replug: 已重连（flash 内容保留）");
+        self.ev("replug: reconnected (flash contents preserved)");
     }
 
     fn ev(&mut self, msg: impl Into<String>) {

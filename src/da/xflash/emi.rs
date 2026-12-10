@@ -26,13 +26,13 @@ impl<'a> DAXFlash<'a> {
         // Require a non-empty path: no more silent error swallowing
         if preloader_path.is_empty() {
             return Err(
-                "preloader 路径为空：未指定 --preloader 且 dump_preloader_payload 未产生文件名"
+                "preloader path is empty: no --preloader given and dump_preloader_payload produced no filename"
                     .to_string(),
             );
         }
 
         debug!(
-            "加载 preloader 文件: {} ({} 字节)",
+            "Loading preloader file: {} ({} bytes)",
             preloader_path,
             std::fs::metadata(preloader_path)
                 .map(|m| m.len())
@@ -43,7 +43,10 @@ impl<'a> DAXFlash<'a> {
         let preloader_data = match std::fs::read(preloader_path) {
             Ok(data) => data,
             Err(e) => {
-                return Err(format!("无法打开 preloader 文件 {}: {}", preloader_path, e));
+                return Err(format!(
+                    "Cannot open preloader file {}: {}",
+                    preloader_path, e
+                ));
             }
         };
 
@@ -54,12 +57,12 @@ impl<'a> DAXFlash<'a> {
                 self.emi = Some(emi_data);
                 self.emi_version = version;
                 debug!(
-                    "成功提取 EMI 数据，版本: {}, 大小: {} 字节",
+                    "EMI data extracted successfully, version: {}, size: {} bytes",
                     version, emi_len
                 );
                 Ok(true)
             }
-            Err(e) => Err(format!("提取 EMI 数据失败: {}", e)),
+            Err(e) => Err(format!("Failed to extract EMI data: {}", e)),
         }
     }
 
@@ -74,7 +77,7 @@ impl<'a> DAXFlash<'a> {
         let mut emi_data = data.to_vec();
 
         if let Some(idx) = idx {
-            trace!("[EMI] 找到标记，偏移: 0x{:08X}", idx);
+            trace!("[EMI] found marker at offset: 0x{:08X}", idx);
             emi_data = data[idx..].to_vec();
 
             // Read mlen and siglen
@@ -100,7 +103,7 @@ impl<'a> DAXFlash<'a> {
                             let dramsize = u32::from_le_bytes(
                                 emi_data[emi_data.len() - 4..].try_into().unwrap(),
                             );
-                            trace!("[EMI] 调整后 dramsize=0x{:08X}", dramsize);
+                            trace!("[EMI] adjusted dramsize=0x{:08X}", dramsize);
                         }
                     }
 
@@ -121,7 +124,7 @@ impl<'a> DAXFlash<'a> {
             .position(|window| window == bldrstring);
 
         if let Some(idx) = idx {
-            trace!("[EMI] 找到 MTK_BLOADER_INFO_v，偏移: 0x{:08X}", idx);
+            trace!("[EMI] found MTK_BLOADER_INFO_v at offset: 0x{:08X}", idx);
 
             // Extract the version number
             let version_str = &emi_data[idx + bldrstring.len()..idx + bldrstring.len() + 2];
@@ -129,13 +132,15 @@ impl<'a> DAXFlash<'a> {
                 .trim_end_matches('\0')
                 .parse::<u32>()
                 .unwrap_or_default();
-            debug!("EMI 版本: {}", version);
+            debug!("EMI version: {}", version);
 
             // WARNING critical fix: if MTK_BLOADER_INFO_v is at offset 0, return the whole emi_data
             // Mirrors Python m_extract_emi: if idx == 0 and damode == XFLASH: return ver, data
             if idx == 0 {
-                trace!("MTK_BLOADER_INFO_v 在偏移 0，使用完整 EMI 数据（含 header）");
-                debug!("EMI 数据大小: {} 字节", emi_data.len());
+                trace!(
+                    "MTK_BLOADER_INFO_v at offset 0; using the full EMI data (including header)"
+                );
+                debug!("EMI data size: {} bytes", emi_data.len());
                 return Ok((version, emi_data));
             }
 
@@ -143,12 +148,12 @@ impl<'a> DAXFlash<'a> {
             let mtk_bin_idx = emi_data.windows(7).position(|window| window == b"MTK_BIN");
             if let Some(mtk_bin_idx) = mtk_bin_idx {
                 let emi = emi_data[mtk_bin_idx + 0xC..].to_vec();
-                debug!("EMI 数据大小: {} 字节", emi.len());
+                debug!("EMI data size: {} bytes", emi.len());
                 return Ok((version, emi));
             }
         }
 
-        Err("未找到 EMI 数据".to_string())
+        Err("EMI data not found".to_string())
     }
 }
 

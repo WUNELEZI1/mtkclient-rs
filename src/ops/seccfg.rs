@@ -73,7 +73,10 @@ impl SeccfgOp {
         };
         if v3.seccfg_attr == target_attr {
             return Ok(OpOutcome {
-                summary: format!("seccfg V3 已是 {}，无需修改", self.action.flag()),
+                summary: format!(
+                    "seccfg V3 is already {}; no change needed",
+                    self.action.flag()
+                ),
                 artifacts: Vec::new(),
                 facts: vec![("changed".into(), "0".into())],
             });
@@ -100,19 +103,19 @@ impl SeccfgOp {
         let v3b = SecCfgV3::parse(&back)?;
         if v3b.seccfg_attr != target_attr {
             return Err(format!(
-                "回读校验失败: V3 attr 期望 0x{:08X} 实际 0x{:08X}",
+                "Readback verification failed: V3 attr expected 0x{:08X}, got 0x{:08X}",
                 target_attr, v3b.seccfg_attr
             ));
         }
         info!(
-            "seccfg V3 {} 完成: attr=0x{:08X}, hwtype={}",
+            "seccfg V3 {} done: attr=0x{:08X}, hwtype={}",
             self.action.flag(),
             v3b.seccfg_attr,
             v3b.hwtype
         );
         Ok(OpOutcome {
             summary: format!(
-                "seccfg V3 {} 成功（attr=0x{:08X}, hwtype={}）",
+                "seccfg V3 {} succeeded (attr=0x{:08X}, hwtype={})",
                 self.action.flag(),
                 v3b.seccfg_attr,
                 v3b.hwtype
@@ -143,7 +146,7 @@ impl Op for SeccfgOp {
         let span = ctx.session.find_partition("seccfg")?;
         let data = ctx.session.read_flash(span.addr, span.size.min(0x4000))?;
         info!(
-            "读取 seccfg: addr=0x{:X} size={}（读入 {} 字节）",
+            "Reading seccfg: addr=0x{:X} size={} ({} bytes read)",
             span.addr,
             span.size,
             data.len()
@@ -155,11 +158,11 @@ impl Op for SeccfgOp {
         }
         if data.len() < 28 || u32::from_le_bytes(data[0..4].try_into().unwrap()) != SecCfgV4::MAGIC
         {
-            return Err("seccfg 结构无法识别（既非 V3 也非 V4）".into());
+            return Err("seccfg structure unrecognized (neither V3 nor V4)".into());
         }
         let v4 = SecCfgV4::parse(&data)?;
         info!(
-            "当前状态: lock_state={} dm_verity_state={} hwtype={}",
+            "Current state: lock_state={} dm_verity_state={} hwtype={}",
             v4.lock_state, v4.dm_verity_state, v4.hwtype
         );
 
@@ -169,7 +172,7 @@ impl Op for SeccfgOp {
         };
         if v4.lock_state == target {
             return Ok(OpOutcome {
-                summary: format!("seccfg 已是 {}，无需修改", self.action.flag()),
+                summary: format!("seccfg is already {}; no change needed", self.action.flag()),
                 artifacts: Vec::new(),
                 facts: vec![("changed".into(), "0".into())],
             });
@@ -203,34 +206,34 @@ impl Op for SeccfgOp {
         // Read-back verification: offsets 0x0C / 0x10 must equal what we wrote
         let back = ctx.session.read_flash(span.addr, 0x40.min(span.size))?;
         if back.len() < 20 {
-            return Err("回读 seccfg 失败（长度不足）".into());
+            return Err("seccfg readback failed (insufficient length)".into());
         }
         let got_lock = u32::from_le_bytes(back[0x0C..0x10].try_into().unwrap());
         let got_dm = u32::from_le_bytes(back[0x10..0x14].try_into().unwrap());
         if got_lock != new_lock {
             return Err(format!(
-                "回读校验失败: lock_state 期望 {} 实际 {}",
+                "Readback verification failed: lock_state expected {}, got {}",
                 new_lock, got_lock
             ));
         }
         if got_dm != 0 {
             return Err(format!(
-                "回读校验失败: dm_verity_state 期望 0 实际 {}（会触发 dm-verity error）",
+                "Readback verification failed: dm_verity_state expected 0, got {} (will trigger a dm-verity error)",
                 got_dm
             ));
         }
         if new_dm != 0 {
-            warn!("内部错误: dm_verity_state 目标值不是 0");
+            warn!("Internal error: target dm_verity_state is not 0");
         }
 
         info!(
-            "seccfg {} 完成: lock_state={} dm_verity_state=0",
+            "seccfg {} done: lock_state={} dm_verity_state=0",
             self.action.flag(),
             new_lock
         );
         Ok(OpOutcome {
             summary: format!(
-                "seccfg {} 成功（lock_state={}, dm_verity_state=0）",
+                "seccfg {} succeeded (lock_state={}, dm_verity_state=0)",
                 self.action.flag(),
                 new_lock
             ),

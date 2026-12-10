@@ -34,18 +34,18 @@ impl Preloader {
         // Matches Python mtk_preloader.py: echo() converts the int via pack(">I") and sends 4 bytes.
         // In Preloader serial mode the device expects a 4-byte command; 1 byte causes a timeout.
         if !self.echo_4byte(0xD7)? {
-            return Err("SEND_DA: echo 0xD7 不匹配".into());
+            return Err("SEND_DA: echo 0xD7 mismatch".into());
         }
 
         // 2. Send parameters
         if !self.echo_4byte(address)? {
-            return Err("SEND_DA: echo addr 不匹配".into());
+            return Err("SEND_DA: echo addr mismatch".into());
         }
         if !self.echo_4byte(size)? {
-            return Err("SEND_DA: echo size 不匹配".into());
+            return Err("SEND_DA: echo size mismatch".into());
         }
         if !self.echo_4byte(sig_len)? {
-            return Err("SEND_DA: echo sig_len 不匹配".into());
+            return Err("SEND_DA: echo sig_len mismatch".into());
         }
 
         // 3. rword() reads status
@@ -120,7 +120,7 @@ impl Preloader {
         );
         let upload_elapsed = upload_start.elapsed();
         info!(
-            "SEND_DA 上传完成: {} bytes, 耗时 {:.1}ms",
+            "SEND_DA upload complete: {} bytes, took {:.1}ms",
             dadata.len(),
             upload_elapsed.as_secs_f64() * 1000.0
         );
@@ -137,15 +137,18 @@ impl Preloader {
             self.flush_input_poll(Duration::from_millis(5), 40).ok();
 
             if !self.echo_1byte(0xD5)? {
-                last_err = "jump_da: echo 0xD5 不匹配".to_string();
-                trace!("[JUMP_DA] attempt {}: echo 0xD5 不匹配，重试", attempt);
+                last_err = "jump_da: echo 0xD5 mismatch".to_string();
+                trace!(
+                    "[JUMP_DA] attempt {}: echo 0xD5 mismatch, retrying",
+                    attempt
+                );
                 continue;
             }
             // First addr: BROM echoes it back normally
             if !self.echo_4byte(addr)? {
                 last_err = "jump_da echo addr(1): mismatch".to_string();
                 trace!(
-                    "[JUMP_DA] attempt {}: 第一次 echo addr 不匹配，重试",
+                    "[JUMP_DA] attempt {}: first echo addr mismatch, retrying",
                     attempt
                 );
                 self.flush_input();
@@ -179,12 +182,15 @@ impl Preloader {
             self.device.set_timeout(orig_timeout);
 
             if found {
-                info!("jump_da 成功: addr=0x{:08X}, attempt={}", addr, attempt);
+                info!(
+                    "jump_da succeeded: addr=0x{:08X}, attempt={}",
+                    addr, attempt
+                );
                 return Ok(true);
             }
 
-            last_err = "jump_da: 未收到 0xC0".to_string();
-            trace!("[JUMP_DA] attempt {}: 未收到 0xC0，重试", attempt);
+            last_err = "jump_da: no 0xC0 received".to_string();
+            trace!("[JUMP_DA] attempt {}: no 0xC0 received, retrying", attempt);
         }
         Err(last_err)
     }
@@ -197,7 +203,7 @@ impl Preloader {
     /// the Bootloader so the device enters Preloader.
     pub fn jump_bl(&mut self) -> Result<bool, String> {
         if !self.echo_1byte(0xD6)? {
-            return Err("jump_bl: echo 0xD6 不匹配".into());
+            return Err("jump_bl: echo 0xD6 mismatch".into());
         }
         let status = self.rword()?;
         trace!("jump_bl status: {:04X}", status);

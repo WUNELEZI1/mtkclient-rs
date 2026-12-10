@@ -83,8 +83,8 @@ pub fn check_header(header: &[u8]) -> ImageCheck {
     if header.is_empty() {
         return ImageCheck {
             kind: ImageKind::Raw,
-            header_error: Some("镜像为空".into()),
-            detail: "0 字节".into(),
+            header_error: Some("Image is empty".into()),
+            detail: "0 bytes".into(),
         };
     }
 
@@ -103,14 +103,14 @@ pub fn check_header(header: &[u8]) -> ImageCheck {
         return ImageCheck {
             kind: ImageKind::Erofs,
             header_error: None,
-            detail: "erofs 超级块 magic 0xE8522D01".into(),
+            detail: "erofs superblock magic 0xE8522D01".into(),
         };
     }
     if le_u32(header, 0) == Some(F2FS_MAGIC) {
         return ImageCheck {
             kind: ImageKind::F2fs,
             header_error: None,
-            detail: "f2fs 超级块 magic 0xF2F52010".into(),
+            detail: "f2fs superblock magic 0xF2F52010".into(),
         };
     }
 
@@ -119,7 +119,7 @@ pub fn check_header(header: &[u8]) -> ImageCheck {
         return ImageCheck {
             kind: ImageKind::Ext4,
             header_error: None,
-            detail: "ext4 超级块 magic 0xEF53 @0x438".into(),
+            detail: "ext4 superblock magic 0xEF53 @0x438".into(),
         };
     }
 
@@ -131,7 +131,10 @@ pub fn check_header(header: &[u8]) -> ImageCheck {
     ImageCheck {
         kind: ImageKind::Raw,
         header_error: None,
-        detail: format!("未识别 magic，按原始镜像处理（{} 字节头）", header.len()),
+        detail: format!(
+            "Unrecognized magic; treating as a raw image ({} byte header)",
+            header.len()
+        ),
     }
 }
 
@@ -141,8 +144,8 @@ fn check_sparse(header: &[u8]) -> ImageCheck {
     if header.len() < 28 {
         return ImageCheck {
             kind: ImageKind::Sparse,
-            header_error: Some("sparse 头不足 28 字节".into()),
-            detail: format!("仅 {} 字节", header.len()),
+            header_error: Some("sparse header shorter than 28 bytes".into()),
+            detail: format!("only {} bytes", header.len()),
         };
     }
     let file_hdr_sz = le_u16(header, 4).unwrap_or(0) as u32;
@@ -154,7 +157,7 @@ fn check_sparse(header: &[u8]) -> ImageCheck {
         errors.push(format!("file_hdr_sz={file_hdr_sz} < 28"));
     }
     if !matches!(blk_sz, 512 | 1024 | 2048 | 4096) && blk_sz != 0 {
-        errors.push(format!("blk_sz={blk_sz} 非 2 的幂(512..4096)"));
+        errors.push(format!("blk_sz={blk_sz} is not a power of two (512..4096)"));
     }
     let detail = format!(
         "sparse v{}.{} blk_sz={} total_blk={} total_chunks={} file_hdr_sz={}",
@@ -180,7 +183,7 @@ fn check_boot(header: &[u8]) -> ImageCheck {
     if header.len() < 8 {
         return ImageCheck {
             kind: ImageKind::Boot,
-            header_error: Some("boot 头不足 8 字节".into()),
+            header_error: Some("boot header shorter than 8 bytes".into()),
             detail: String::new(),
         };
     }
@@ -193,7 +196,7 @@ fn check_boot(header: &[u8]) -> ImageCheck {
         page_size,
         512 | 1024 | 2048 | 4096 | 8192 | 16384 | 32768 | 65536
     ) {
-        errors.push(format!("page_size={page_size} 非法"));
+        errors.push(format!("page_size={page_size} is invalid"));
     }
     let detail = format!(
         "boot page_size={} kernel={}B ramdisk={}B",
@@ -219,8 +222,8 @@ fn check_gpt(header: &[u8]) -> ImageCheck {
     if header.len() < off + 92 {
         return ImageCheck {
             kind: ImageKind::Gpt,
-            header_error: Some("GPT 头不足 92 字节".into()),
-            detail: format!("magic @{}，仅 {} 字节", off, header.len()),
+            header_error: Some("GPT header shorter than 92 bytes".into()),
+            detail: format!("magic @{}, only {} bytes", off, header.len()),
         };
     }
     let revision = le_u32(header, off + 8).unwrap_or(0);
@@ -231,7 +234,7 @@ fn check_gpt(header: &[u8]) -> ImageCheck {
         errors.push(format!("header_size={header_size} < 92"));
     }
     if num_entries == 0 || num_entries > 1024 {
-        errors.push(format!("num_entries={num_entries} 越界"));
+        errors.push(format!("num_entries={num_entries} out of bounds"));
     }
     ImageCheck {
         kind: ImageKind::Gpt,

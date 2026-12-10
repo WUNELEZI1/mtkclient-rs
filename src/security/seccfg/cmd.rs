@@ -12,7 +12,7 @@ pub fn seccfg_info(da: &mut DAXFlash) -> Result<(), String> {
     let (seccfg_addr, seccfg_size) = da.find_partition_addr("seccfg")?;
     let data = da.readflash_data(seccfg_addr, seccfg_size)?;
     info!(
-        "读取 seccfg 分区: addr=0x{:X}, size={} 字节",
+        "Reading the seccfg partition: addr=0x{:X}, size={} bytes",
         seccfg_addr,
         data.len()
     );
@@ -21,7 +21,7 @@ pub fn seccfg_info(da: &mut DAXFlash) -> Result<(), String> {
 
 /// Analyze a seccfg image file offline (`zyb seccfg info <file>`).
 pub fn seccfg_info_file(path: &str) -> Result<(), String> {
-    let data = std::fs::read(path).map_err(|e| format!("读取 {} 失败: {}", path, e))?;
-    info!("离线分析 seccfg: {} ({} 字节)", path, data.len());
+    let data = std::fs::read(path).map_err(|e| format!("Failed to read {}: {}", path, e))?;
+    info!("Offline seccfg analysis: {} ({} bytes)", path, data.len());
     super::info::print_seccfg_report(&data)
 }

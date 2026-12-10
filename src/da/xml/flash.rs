@@ -30,7 +30,7 @@ where
     F: FnMut(usize, usize),
 {
     debug!(
-        "[XML] READ-FLASH 分区={} 地址=0x{:X} 长度=0x{:X}",
+        "[XML] READ-FLASH partition={} address=0x{:X} length=0x{:X}",
         section, offset, size
     );
 
@@ -38,7 +38,7 @@ where
     let read = xml.upload_data(writer, progress)?;
     xml.lifetime_ack(XmlCmdLifetime::CmdEnd)?;
 
-    debug!("[XML] READ-FLASH 完成，共 0x{:X} 字节", read);
+    debug!("[XML] READ-FLASH complete, 0x{:X} bytes total", read);
     Ok(read)
 }
 
@@ -56,7 +56,7 @@ where
     F: FnMut(usize, usize),
 {
     debug!(
-        "[XML] WRITE-FLASH 分区={} 地址=0x{:X} 长度=0x{:X}",
+        "[XML] WRITE-FLASH partition={} address=0x{:X} length=0x{:X}",
         section, offset, size
     );
 
@@ -69,7 +69,7 @@ where
     let sent = xml.download_data(size, reader, progress)?;
     xml.lifetime_ack(XmlCmdLifetime::CmdEnd)?;
 
-    debug!("[XML] WRITE-FLASH 完成，共 0x{:X} 字节", sent);
+    debug!("[XML] WRITE-FLASH complete, 0x{:X} bytes total", sent);
     Ok(sent)
 }
 
@@ -85,7 +85,7 @@ where
     F: FnMut(usize, usize),
 {
     debug!(
-        "[XML] ERASE-FLASH 分区={} 地址=0x{:X} 长度=0x{:X}",
+        "[XML] ERASE-FLASH partition={} address=0x{:X} length=0x{:X}",
         section, offset, size
     );
 
@@ -93,7 +93,7 @@ where
     xml.progress_report(progress)?;
     xml.lifetime_ack(XmlCmdLifetime::CmdEnd)?;
 
-    debug!("[XML] ERASE-FLASH 完成");
+    debug!("[XML] ERASE-FLASH complete");
     Ok(())
 }
 
@@ -108,13 +108,13 @@ where
     W: Write,
     F: FnMut(usize, usize),
 {
-    debug!("[XML] READ-PARTITION 分区={}", part_name);
+    debug!("[XML] READ-PARTITION partition={}", part_name);
 
     xml.send_cmd(&cmd::read_partition(part_name))?;
     let read = xml.upload_data(writer, progress)?;
     xml.lifetime_ack(XmlCmdLifetime::CmdEnd)?;
 
-    debug!("[XML] READ-PARTITION 完成，共 0x{:X} 字节", read);
+    debug!("[XML] READ-PARTITION complete, 0x{:X} bytes total", read);
     Ok(read)
 }
 
@@ -127,13 +127,13 @@ pub fn format_partition<F>(
 where
     F: FnMut(usize, usize),
 {
-    debug!("[XML] 格式化分区 {}", part_name);
+    debug!("[XML] formatting partition {}", part_name);
 
     xml.send_cmd(&cmd::erase_partition(part_name))?;
     xml.progress_report(progress)?;
     xml.lifetime_ack(XmlCmdLifetime::CmdEnd)?;
 
-    debug!("[XML] 分区 {} 格式化完成", part_name);
+    debug!("[XML] partition {} format complete", part_name);
     Ok(())
 }
 
@@ -215,7 +215,10 @@ where
     R: Read,
     F: FnMut(usize, usize),
 {
-    debug!("[XML] WRITE-PARTITION 分区={} 长度=0x{:X}", part_name, size);
+    debug!(
+        "[XML] WRITE-PARTITION partition={} length=0x{:X}",
+        part_name, size
+    );
 
     xml.send_cmd(&cmd::write_partition(part_name))?;
 
@@ -240,14 +243,17 @@ where
         if let Some(handler) = handler {
             handler(xml, &text, size, &mut *reader, &mut *progress)?;
         } else {
-            warn!("[XML] WRITE-PARTITION 收到未知命令: {}", cmd_name);
+            warn!(
+                "[XML] WRITE-PARTITION received unknown command: {}",
+                cmd_name
+            );
             return Err(XmlProtoError::Xml(crate::error::XmlError::from_kind(
                 crate::error::XmlErrorKind::UnsupportedCmd,
             )));
         }
     }
 
-    debug!("[XML] WRITE-PARTITION 完成");
+    debug!("[XML] WRITE-PARTITION complete");
     Ok(())
 }
 
@@ -317,7 +323,7 @@ mod tests {
         }
         fn read_exact(&mut self, buf: &mut [u8]) -> Result<usize, String> {
             if self.pos + buf.len() > self.read_buf.len() {
-                return Err("mock: 读越界/超时".to_string());
+                return Err("mock: read out of bounds / timeout".to_string());
             }
             buf.copy_from_slice(&self.read_buf[self.pos..self.pos + buf.len()]);
             self.pos += buf.len();
@@ -408,7 +414,7 @@ mod tests {
         assert!(check_end_result(b"<arg><result>OK</result></arg>").is_ok());
         let err = check_end_result(b"<arg><result>ERR</result><message>ERR!CANCEL</message></arg>")
             .unwrap_err();
-        assert!(err.to_string().contains("取消"), "{}", err);
+        assert!(err.to_string().contains("cancelled"), "{}", err);
     }
 
     #[test]

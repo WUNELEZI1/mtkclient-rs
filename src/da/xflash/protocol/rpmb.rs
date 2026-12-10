@@ -62,7 +62,7 @@ pub fn parse_key_hex(s: &str) -> Result<[u8; RPMB_KEY_LEN], String> {
         .collect();
     if cleaned.len() != RPMB_KEY_LEN * 2 {
         return Err(format!(
-            "RPMB 密钥必须是 {} 字节（{} 个 hex 字符），当前 {} 个字符",
+            "RPMB key must be {} bytes ({} hex chars), got {} chars",
             RPMB_KEY_LEN,
             RPMB_KEY_LEN * 2,
             cleaned.len()
@@ -72,7 +72,7 @@ pub fn parse_key_hex(s: &str) -> Result<[u8; RPMB_KEY_LEN], String> {
     for (i, b) in key.iter_mut().enumerate() {
         *b = u8::from_str_radix(&cleaned[i * 2..i * 2 + 2], 16).map_err(|_| {
             format!(
-                "RPMB 密钥含非法十六进制字符: {}",
+                "RPMB key contains invalid hex characters: {}",
                 &cleaned[i * 2..i * 2 + 2]
             )
         })?;
@@ -124,7 +124,7 @@ impl<'a> DAXFlash<'a> {
     /// Mirrors Python `cmd()`: DEVICE_CTRL → cmd two-stage handshake, no data read
     fn rpmb_cmd(&mut self, cmd: u32) -> Result<bool, String> {
         if !self.daext {
-            return Err("DA Extensions 未启用，无法使用 RPMB 命令".to_string());
+            return Err("DA extensions not enabled; RPMB commands unavailable".to_string());
         }
         let pkt = pack3(CMD_MAGIC, 0x01, 4);
         self.preloader.device.write(&pkt)?;
@@ -147,23 +147,26 @@ impl<'a> DAXFlash<'a> {
     pub fn custom_rpmb_set_key(&mut self, key: &[u8]) -> Result<(), String> {
         if key.len() != RPMB_KEY_LEN {
             return Err(format!(
-                "RPMB 密钥长度必须为 {} 字节，当前 {}",
+                "RPMB key length must be {} bytes, got {}",
                 RPMB_KEY_LEN,
                 key.len()
             ));
         }
         if !self.rpmb_cmd(CUSTOM_RPMB_SET_KEY)? {
-            return Err("设备拒绝 CUSTOM_RPMB_SET_KEY（该平台可能不支持软件烧写密钥）".to_string());
+            return Err("Device rejected CUSTOM_RPMB_SET_KEY (this platform may not support software key programming)".to_string());
         }
         self.rpmb_send_data(key)?;
         let echo = self.xread_data()?;
         let status = self.status()?;
         if status != 0 {
-            return Err(format!("写入 RPMB 密钥失败: status=0x{:08X}", status));
+            return Err(format!(
+                "Failed to write the RPMB key: status=0x{:08X}",
+                status
+            ));
         }
         if echo != key {
             return Err(format!(
-                "RPMB 密钥回显不一致（写入 {} 字节，回显 {} 字节）",
+                "RPMB key echo mismatch (wrote {} bytes, echoed {} bytes)",
                 key.len(),
                 echo.len()
             ));
@@ -179,7 +182,10 @@ impl<'a> DAXFlash<'a> {
             self.custom_rpmb_set_key(k)?;
         }
         if !self.rpmb_cmd(CUSTOM_RPMB_INIT)? {
-            return Err("CUSTOM_RPMB_INIT 失败（RPMB 未初始化或平台不支持）".to_string());
+            return Err(
+                "CUSTOM_RPMB_INIT failed (RPMB not initialized or unsupported on this platform)"
+                    .to_string(),
+            );
         }
         // Platforms 0x1209/0x1129 require mode=1
         let hw_code = self.preloader.chip.as_ref().map(|c| c.hw_code).unwrap_or(0);
@@ -192,17 +198,17 @@ impl<'a> DAXFlash<'a> {
         let status = self.status()?;
         if status != 0 {
             return Err(format!(
-                "RPMB 初始化失败: {}",
+                "RPMB init failed: {}",
                 rpmb_error_msg(status as u16)
             ));
         }
         let derived = self.xread_data()?;
         let _ = self.status();
         if derived.is_empty() {
-            info!("RPMB 初始化成功（设备未返回派生密钥）");
+            info!("RPMB init succeeded (device did not return a derived key)");
             Ok(None)
         } else {
-            info!("RPMB 初始化成功，派生密钥: {}", hex(&derived));
+            info!("RPMB init succeeded, derived key: {}", hex(&derived));
             Ok(Some(derived))
         }
     }
@@ -213,7 +219,7 @@ impl<'a> DAXFlash<'a> {
             return Ok(Vec::new());
         }
         if !self.rpmb_cmd(CUSTOM_RPMB_READ)? {
-            return Err("CUSTOM_RPMB_READ 不被支持".to_string());
+            return Err("CUSTOM_RPMB_READ is not supported".to_string());
         }
         self.rpmb_send_u32(sector)?;
         self.rpmb_send_u32(sectors)?;
@@ -229,7 +235,7 @@ impl<'a> DAXFlash<'a> {
                 };
                 let _ = self.status();
                 return Err(format!(
-                    "读取 sector 0x{:X} 失败: {}",
+                    "Failed to read sector 0x{:X}: {}",
                     sector + i,
                     rpmb_error_msg(code)
                 ));
@@ -238,7 +244,7 @@ impl<'a> DAXFlash<'a> {
         }
         let status = self.status()?;
         if status != 0 {
-            return Err(format!("RPMB 读取结束状态异常: 0x{:08X}", status));
+            return Err(format!("Abnormal RPMB read end status: 0x{:08X}", status));
         }
         Ok(out)
     }
@@ -250,14 +256,14 @@ impl<'a> DAXFlash<'a> {
         }
         if !data.len().is_multiple_of(RPMB_FRAME_LEN) {
             return Err(format!(
-                "RPMB 写入长度必须是 {} 的整数倍，当前 {}",
+                "RPMB write length must be a multiple of {}, got {}",
                 RPMB_FRAME_LEN,
                 data.len()
             ));
         }
         let sectors = (data.len() / RPMB_FRAME_LEN) as u32;
         if !self.rpmb_cmd(CUSTOM_RPMB_WRITE)? {
-            return Err("CUSTOM_RPMB_WRITE 不被支持".to_string());
+            return Err("CUSTOM_RPMB_WRITE is not supported".to_string());
         }
         self.rpmb_send_u32(sector)?;
         self.rpmb_send_u32(sectors)?;
@@ -274,7 +280,7 @@ impl<'a> DAXFlash<'a> {
             if code != 0 {
                 let _ = self.status();
                 return Err(format!(
-                    "写入 sector 0x{:X} 失败: {}",
+                    "Failed to write sector 0x{:X}: {}",
                     sector + i as u32,
                     rpmb_error_msg(code)
                 ));
@@ -282,7 +288,7 @@ impl<'a> DAXFlash<'a> {
         }
         let status = self.status()?;
         if status != 0 {
-            return Err(format!("RPMB 写入结束状态异常: 0x{:08X}", status));
+            return Err(format!("Abnormal RPMB write end status: 0x{:08X}", status));
         }
         Ok(())
     }
@@ -301,7 +307,7 @@ fn hex(b: &[u8]) -> String {
 /// For CLI display: format the RPMB size in MB
 pub fn fmt_rpmb_size(bytes: u64) -> String {
     if bytes == 0 {
-        "未知".to_string()
+        "Unknown".to_string()
     } else if bytes >= 1024 * 1024 {
         format!("{:.2} MB", bytes as f64 / (1024.0 * 1024.0))
     } else {
@@ -347,12 +353,12 @@ mod tests {
         let a = generate_key();
         let b = generate_key();
         assert_eq!(a.len(), RPMB_KEY_LEN);
-        assert_ne!(a, b, "两次生成的密钥不应相同");
+        assert_ne!(a, b, "Two generated keys should not be identical");
     }
 
     #[test]
     fn size_formatting() {
-        assert_eq!(fmt_rpmb_size(0), "未知");
+        assert_eq!(fmt_rpmb_size(0), "Unknown");
         assert_eq!(fmt_rpmb_size(4096 * 1024), "4.00 MB");
     }
 }

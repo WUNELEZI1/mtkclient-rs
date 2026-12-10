@@ -14,7 +14,7 @@ use log::info;
 pub fn cmd_read(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     if args.len() < 2 {
         return Err(
-            "用法: mtkclient r <part> <file> 或 mtkclient r super --dp <logical_part> <file>"
+            "Usage: mtkclient r <part> <file> or mtkclient r super --dp <logical_part> <file>"
                 .into(),
         );
     }
@@ -24,17 +24,19 @@ pub fn cmd_read(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn std::e
     if let Some(idx) = dp_idx {
         // Dynamic partition mode
         if args[0].to_lowercase() != "super" {
-            return Err("--dp 只能与 super 分区一起使用".into());
+            return Err("--dp may only be used with the super partition".into());
         }
-        let logical_name = args.get(idx + 1).ok_or("--dp 后缺少逻辑分区名")?;
-        let output_file = args.get(idx + 2).ok_or("缺少输出文件名")?;
+        let logical_name = args
+            .get(idx + 1)
+            .ok_or("--dp is missing the logical partition name")?;
+        let output_file = args.get(idx + 2).ok_or("Missing output file name")?;
 
         info!(
-            "读取 super 内的动态分区: {} → {}",
+            "Reading dynamic partition inside super: {} -> {}",
             logical_name, output_file
         );
         da.read_dynamic_partition(logical_name, output_file)
-            .map_err(|e| format!("读取动态分区失败: {}", e))?;
+            .map_err(|e| format!("Failed to read dynamic partition: {}", e))?;
         info!(
             "{}",
             format!("super[{}] -> {}", logical_name, output_file).green()
@@ -44,7 +46,7 @@ pub fn cmd_read(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn std::e
 
     // Regular partition read
     da.read_partition(&args[0], &args[1])
-        .map_err(|e| format!("读取失败: {}", e))?;
+        .map_err(|e| format!("Read failed: {}", e))?;
     info!("{}", format!("{} -> {}", args[0], args[1]).green());
     Ok(())
 }
@@ -58,7 +60,7 @@ pub fn cmd_read(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn std::e
 /// The address accepts a 0x prefix or decimal format
 pub fn cmd_peek(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     if args.is_empty() {
-        return Err("用法: peek <addr> [size]".into());
+        return Err("Usage: peek <addr> [size]".into());
     }
 
     let addr = parse_addr(&args[0])?;
@@ -69,19 +71,24 @@ pub fn cmd_peek(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn std::e
     };
 
     if size == 0 {
-        return Err("size 不能为 0".into());
+        return Err("size cannot be 0".into());
     }
     if size > 0x100000 {
-        return Err("size 不能超过 1MB（peek 适用于小范围内存读取）".into());
+        return Err("size cannot exceed 1 MB (peek is for small memory reads)".into());
     }
 
     let data = da
         .cmd_peek(addr, size)
-        .map_err(|e| format!("peek 失败: {}", e))?;
+        .map_err(|e| format!("peek failed: {}", e))?;
 
     println!(
         "{}",
-        format!("[peek] 地址 0x{:08X}, 读取 {} 字节:", addr, data.len()).cyan()
+        format!(
+            "[peek] address 0x{:08X}, reading {} bytes:",
+            addr,
+            data.len()
+        )
+        .cyan()
     );
     println!("{}", crate::util::hex_dump(&data, addr));
 
@@ -97,29 +104,30 @@ pub fn cmd_peek(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn std::e
 /// hex_data accepts: AABB, AA BB, AA:BB, 0xAABB, etc.
 pub fn cmd_poke(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     if args.len() < 2 {
-        return Err("用法: poke <addr> <hex_data>".into());
+        return Err("Usage: poke <addr> <hex_data>".into());
     }
 
     let addr = parse_addr(&args[0])?;
-    let data = crate::util::parse_hex(&args[1]).map_err(|e| format!("hex 数据解析失败: {}", e))?;
+    let data =
+        crate::util::parse_hex(&args[1]).map_err(|e| format!("hex data parse failed: {}", e))?;
 
     if data.is_empty() {
-        return Err("hex 数据为空".into());
+        return Err("hex data is empty".into());
     }
 
     info!(
-        "写入 {} 字节到地址 0x{:08X}: {}",
+        "Writing {} bytes to address 0x{:08X}: {}",
         data.len(),
         addr,
         crate::util::hex_str(&data)
     );
 
     da.cmd_poke(addr, &data)
-        .map_err(|e| format!("poke 失败: {}", e))?;
+        .map_err(|e| format!("poke failed: {}", e))?;
 
     info!(
         "{}",
-        format!("已成功写入 {} 字节到 0x{:08X}", data.len(), addr).green()
+        format!("Successfully wrote {} bytes to 0x{:08X}", data.len(), addr).green()
     );
 
     Ok(())
@@ -131,10 +139,10 @@ pub fn parse_addr(s: &str) -> Result<u64, Box<dyn std::error::Error>> {
     let hex = crate::util::strip_hex_prefix(s);
     if hex.len() < s.len() {
         u64::from_str_radix(hex, 16)
-            .map_err(|e| format!("无效的十六进制地址 '{}': {}", s, e).into())
+            .map_err(|e| format!("Invalid hex address '{}': {}", s, e).into())
     } else {
         s.parse::<u64>()
-            .map_err(|e| format!("无效的地址 '{}': {}", s, e).into())
+            .map_err(|e| format!("Invalid address '{}': {}", s, e).into())
     }
 }
 
@@ -143,10 +151,9 @@ pub fn parse_size(s: &str) -> Result<u32, Box<dyn std::error::Error>> {
     let s = s.trim();
     let hex = crate::util::strip_hex_prefix(s);
     if hex.len() < s.len() {
-        u32::from_str_radix(hex, 16)
-            .map_err(|e| format!("无效的十六进制 size '{}': {}", s, e).into())
+        u32::from_str_radix(hex, 16).map_err(|e| format!("Invalid hex size '{}': {}", s, e).into())
     } else {
         s.parse::<u32>()
-            .map_err(|e| format!("无效的 size '{}': {}", s, e).into())
+            .map_err(|e| format!("Invalid size '{}': {}", s, e).into())
     }
 }

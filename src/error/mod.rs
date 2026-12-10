@@ -56,11 +56,11 @@ pub enum AppError {
 impl std::fmt::Display for AppError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            AppError::Usb(msg) => write!(f, "USB 错误: {}", msg),
-            AppError::Protocol(msg) => write!(f, "协议错误: {}", msg),
-            AppError::Security(msg) => write!(f, "安全错误: {}", msg),
-            AppError::Io(err) => write!(f, "IO 错误: {}", err),
-            AppError::Parse(msg) => write!(f, "解析错误: {}", msg),
+            AppError::Usb(msg) => write!(f, "USB error: {}", msg),
+            AppError::Protocol(msg) => write!(f, "Protocol error: {}", msg),
+            AppError::Security(msg) => write!(f, "Security error: {}", msg),
+            AppError::Io(err) => write!(f, "IO error: {}", err),
+            AppError::Parse(msg) => write!(f, "Parse error: {}", msg),
         }
     }
 }

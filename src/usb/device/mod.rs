@@ -78,7 +78,7 @@ impl UsbDevice {
     pub fn new(_context: &UsbContext) -> Result<Self, String> {
         let devices = nusb::list_devices()
             .wait()
-            .map_err(|e| format!("枚举 USB 设备失败: {}", e))?;
+            .map_err(|e| format!("USB device enumeration failed: {}", e))?;
 
         let mut found_dev_type = DeviceType::Unknown;
         let mut target_dev_info: Option<nusb::DeviceInfo> = None;
@@ -87,7 +87,7 @@ impl UsbDevice {
             for dev_config in SUPPORTED_DEVICES {
                 if dev.vendor_id() == dev_config.vid && dev.product_id() == dev_config.pid {
                     info!(
-                        "[USB] 已连接:{} - {} (VID:0x{:04X} PID:0x{:04X})",
+                        "[USB] connected:{} - {} (VID:0x{:04X} PID:0x{:04X})",
                         dev_config.name, dev_config.description, dev_config.vid, dev_config.pid
                     );
                     found_dev_type = dev_config.device_type;
@@ -154,7 +154,7 @@ impl UsbDevice {
     pub fn open_by_vid_pid(_context: &UsbContext, vid: u16, pid: u16) -> Result<Self, String> {
         let devices = nusb::list_devices()
             .wait()
-            .map_err(|e| format!("枚举 USB 设备失败: {}", e))?;
+            .map_err(|e| format!("USB device enumeration failed: {}", e))?;
 
         let dev_info = devices
             .into_iter()
@@ -177,7 +177,7 @@ impl UsbDevice {
 
         let stage = UsbStage::from_pid(pid);
         trace!(
-            "[USB] 按VID_PID打开 OK: VID={:04X} PID={:04X} stage={:?}",
+            "[USB] opened by VID_PID OK: VID={:04X} PID={:04X} stage={:?}",
             vid, pid, stage
         );
 
@@ -249,7 +249,7 @@ impl UsbDevice {
                 }
             }
         } else {
-            info!("[USB] WARNING: 无法读取 active configuration，使用默认端点");
+            info!("[USB] WARNING: cannot read the active configuration; using default endpoints");
         }
 
         (
@@ -273,7 +273,7 @@ impl UsbDevice {
                 e
             )
         })?;
-        trace!("[USB] claim bulk interface {} 成功", bulk_iface_num);
+        trace!("[USB] claimed bulk interface {}", bulk_iface_num);
 
         if bulk_iface_num == 0 {
             return Ok((interface.clone(), bulk_iface_num, interface, 0));
@@ -281,12 +281,12 @@ impl UsbDevice {
 
         match device.claim_interface(0).wait() {
             Ok(control_interface) => {
-                trace!("[USB] claim control interface 0 成功");
+                trace!("[USB] claimed control interface 0");
                 Ok((interface, bulk_iface_num, control_interface, 0))
             }
             Err(e) => {
                 trace!(
-                    "[USB] claim control interface 0 失败 ({})，复用 bulk interface {}",
+                    "[USB] claim control interface 0 failed ({}); reusing bulk interface {}",
                     e, bulk_iface_num
                 );
                 Ok((interface.clone(), bulk_iface_num, interface, bulk_iface_num))
@@ -303,7 +303,7 @@ impl UsbDevice {
             .endpoint::<nusb::transfer::Bulk, nusb::transfer::In>(in_ep_addr)
             .map_err(|e| {
                 format!(
-                    "{}（IN 端点 0x{:02X}）: {}",
+                    "{} (IN endpoint 0x{:02X}): {}",
                     UsbError::InterfaceNotFound,
                     in_ep_addr,
                     e
@@ -313,7 +313,7 @@ impl UsbDevice {
             .endpoint::<nusb::transfer::Bulk, nusb::transfer::Out>(out_ep_addr)
             .map_err(|e| {
                 format!(
-                    "{}（OUT 端点 0x{:02X}）: {}",
+                    "{} (OUT endpoint 0x{:02X}): {}",
                     UsbError::InterfaceNotFound,
                     out_ep_addr,
                     e
@@ -347,14 +347,14 @@ impl UsbDevice {
         self.control_interface = None;
         self.device = None;
         self.closed = true;
-        trace!("[USB] 设备已关闭");
+        trace!("[USB] device closed");
     }
 
     pub fn cancel_pending_transfers(&mut self) {
         if let Some(ep_in) = self.in_ep_handle.as_mut()
             && ep_in.pending() > 0
         {
-            trace!("[USB] 取消 {} 个挂起 IN 传输", ep_in.pending());
+            trace!("[USB] cancelled {} pending IN transfers", ep_in.pending());
             ep_in.cancel_all();
             while ep_in.pending() > 0 {
                 let _ = ep_in.wait_next_complete(Duration::from_millis(10));
@@ -363,7 +363,7 @@ impl UsbDevice {
         if let Some(ep_out) = self.out_ep_handle.as_mut()
             && ep_out.pending() > 0
         {
-            trace!("[USB] 取消 {} 个挂起 OUT 传输", ep_out.pending());
+            trace!("[USB] cancelled {} pending OUT transfers", ep_out.pending());
             ep_out.cancel_all();
             while ep_out.pending() > 0 {
                 let _ = ep_out.wait_next_complete(Duration::from_millis(10));
@@ -378,7 +378,7 @@ impl UsbDevice {
             && ep_in.pending() > 0
         {
             trace!(
-                "[USB] drain_pending: 取消 {} 个挂起 IN 传输",
+                "[USB] drain_pending: cancelled {} pending IN transfers",
                 ep_in.pending()
             );
             ep_in.cancel_all();
@@ -404,7 +404,10 @@ impl UsbDevice {
         if let Some(ep_in) = self.in_ep_handle.as_mut()
             && ep_in.pending() > 0
         {
-            trace!("[USB] drain_pipes: 取消 {} 个挂起 IN 传输", ep_in.pending());
+            trace!(
+                "[USB] drain_pipes: cancelled {} pending IN transfers",
+                ep_in.pending()
+            );
             ep_in.cancel_all();
             while ep_in.pending() > 0 {
                 let _ = ep_in.wait_next_complete(Duration::from_millis(10));
@@ -424,7 +427,7 @@ impl UsbDevice {
                 Ok(n) => {
                     drain_count += 1;
                     trace!(
-                        "[USB] drain_pipes: 排空 {} 字节残留数据 (第 {} 次)",
+                        "[USB] drain_pipes: drained {} bytes of residual data (attempt {})",
                         n, drain_count
                     );
                     continue;
@@ -435,9 +438,12 @@ impl UsbDevice {
         self.timeout = orig_timeout;
 
         if drain_count > 0 {
-            debug!("[USB] drain_pipes: 共排空 {} 次 IN 残留数据", drain_count);
+            debug!(
+                "[USB] drain_pipes: drained IN residual data {} times",
+                drain_count
+            );
         } else {
-            trace!("[USB] drain_pipes: 无残留数据");
+            trace!("[USB] drain_pipes: no residual data");
         }
     }
 
@@ -447,7 +453,7 @@ impl UsbDevice {
     pub fn reset_device(&mut self) -> Result<(), String> {
         // nusb has no libusb_reset_device equivalent
         // USB reset is usually handled by set_usb_speed + close + reopen in DA reinit
-        warn!("[USB] nusb 不支持 USB 总线复位，跳过（由 reinit 流程处理）");
+        warn!("[USB] nusb does not support a USB bus reset; skipping (handled by the reinit flow)");
         Ok(())
     }
 

@@ -71,7 +71,7 @@ pub(crate) fn parse_da_header(
     target_hw_code: u16,
 ) -> Result<(u32, Vec<DaRegion>, bool), String> {
     if da_data.len() < 0x6C {
-        return Err("DA 文件太小，无法解析头".to_string());
+        return Err("DA file too small to parse a header".to_string());
     }
 
     // Check whether this is the MTK AllInOne DA format
@@ -148,7 +148,7 @@ pub(crate) fn parse_da_header(
                 continue;
             }
 
-            info!("找到匹配的 DA {}，HW Code: 0x{:04X}", i, hw_code);
+            info!("Found matching DA {}, HW code: 0x{:04X}", i, hw_code);
 
             let regions = parse_da_regions(da_header, region_start, entry_region_count);
 
@@ -157,7 +157,7 @@ pub(crate) fn parse_da_header(
 
         // No DA matched the HW Code: fall back to the first valid DA (hw_code != 0)
         warn!(
-            "未找到 HW Code 0x{:04X} 的 DA，尝试使用第一个有效的 DA",
+            "No DA found for HW code 0x{:04X}; trying the first valid DA",
             target_hw_code
         );
         for i in 0..count_da {
@@ -182,7 +182,7 @@ pub(crate) fn parse_da_header(
 
                 // No regions parsed: use the default Stage1 and Stage2 regions
                 if regions.is_empty() {
-                    warn!("备选 DA 没有 region 信息，使用默认值");
+                    warn!("Fallback DA has no region information; using defaults");
                     // Default Stage1 region
                     regions.push(DaRegion {
                         buf_offset: 0x376C,
@@ -199,12 +199,12 @@ pub(crate) fn parse_da_header(
                     });
                 }
 
-                info!("使用 DA {} (HW Code: 0x{:04X}) 作为备选", i, hw_code);
+                info!("Using DA {} (HW code: 0x{:04X}) as a fallback", i, hw_code);
                 return Ok((0, regions, is_v6));
             }
         }
 
-        Err("在 AllInOne DA 中未找到有效的 DA 配置".to_string())
+        Err("No valid DA configuration found in the AllInOne DA".to_string())
     } else {
         // Legacy DA format parsing
         let magic = u32::from_le_bytes([da_data[0], da_data[1], da_data[2], da_data[3]]);
@@ -213,7 +213,7 @@ pub(crate) fn parse_da_header(
 
         if hw_code != target_hw_code {
             warn!(
-                "DA HW Code (0x{:04X}) 与目标 (0x{:04X}) 不匹配",
+                "DA HW code (0x{:04X}) does not match target (0x{:04X})",
                 hw_code, target_hw_code
             );
         }
@@ -242,7 +242,10 @@ pub fn detect_carbonara_patch(da1_data: &[u8]) -> (bool, &'static str) {
         }
     }
     if da1_forces_da2_addr(da1_data) {
-        return (true, "DA1 硬编码 DA2 加载地址 0x40000000（疑似加固）");
+        return (
+            true,
+            "DA1 hardcodes the DA2 load address 0x40000000 (suspected hardening)",
+        );
     }
     (false, "Carbonara vulnerable")
 }
@@ -317,7 +320,7 @@ mod tests {
             let mut da1 = vec![0u8; 32];
             da1.extend_from_slice(p);
             let (patched, label) = detect_carbonara_patch(&da1);
-            assert!(patched, "pattern {} 未命中: {:?}", i, label);
+            assert!(patched, "pattern {} did not match: {:?}", i, label);
             assert_eq!(label, CARBONARA_PATTERN_LABELS[i]);
         }
     }

@@ -12,5 +12,7 @@ use super::DynPartError;
 /// Implemented in Phase 2.3; currently returns `NotImplemented`, fabricating no data.
 pub fn unpack(image: &[u8], partition_offset: u64) -> Result<Vec<u8>, DynPartError> {
     let _ = (image, partition_offset); // explicit note: parameters not yet consumed
-    Err(DynPartError::NotImplemented("lunpack 动态分区解包"))
+    Err(DynPartError::NotImplemented(
+        "lunpack dynamic partition unpacking",
+    ))
 }

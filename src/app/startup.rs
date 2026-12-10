@@ -109,7 +109,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(ref data_dir) = cli.data_dir {
         let data_path = std::path::PathBuf::from(data_dir);
         if data_path.is_dir() {
-            debug!("使用 --data-dir: {}", data_path.display());
+            debug!("Using --data-dir: {}", data_path.display());
             crate::system::paths::set_data_dir(data_path);
         } else {
             warn!("{}", crate::i18n::tr("data_dir_missing", &[data_dir]));
@@ -144,7 +144,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let debugger_attached = crate::security::obfuscate::debugger_present();
     let anti_analysis = debugger_attached && !cfg!(debug_assertions);
     if anti_analysis {
-        eprintln!("[MAIN] 检测到调试器会话：已关闭详细诊断输出。");
+        eprintln!("[MAIN] debugger session detected: verbose diagnostic output disabled.");
     }
     let effective_usb_log = cli.usb_log && !anti_analysis;
 
@@ -186,17 +186,17 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         let file = opts
             .open(&path)
-            .map_err(|e| format!("无法创建 {}: {}", path.display(), e))?;
+            .map_err(|e| format!("Cannot create {}: {}", path.display(), e))?;
 
         let tee_logger = TeeLogger {
             terminal: terminal_logger,
             file: Mutex::new(file),
         };
         log::set_boxed_logger(Box::new(tee_logger))
-            .map_err(|e| format!("设置全局 logger 失败: {}", e))?;
+            .map_err(|e| format!("Failed to set the global logger: {}", e))?;
     } else {
         log::set_boxed_logger(Box::new(terminal_logger))
-            .map_err(|e| format!("设置全局 logger 失败: {}", e))?;
+            .map_err(|e| format!("Failed to set the global logger: {}", e))?;
     }
     // The global max level takes the maximum of the per-module filter directives (nusb=Warn may exceed the default)
     log::set_max_level(std::cmp::max(log_level, log::LevelFilter::Warn));
@@ -219,7 +219,12 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     if !cli.quiet {
         let hints = crate::ops::self_heal::scan_all_resume_cwd();
         if !hints.is_empty() {
-            eprintln!("{}", "检测到未完成的断点（可续传）:".yellow().bold());
+            eprintln!(
+                "{}",
+                "Unfinished checkpoint detected (resumable):"
+                    .yellow()
+                    .bold()
+            );
             for h in &hints {
                 eprintln!("{}", crate::ops::self_heal::format_resume_hint(h).dimmed());
             }
@@ -344,20 +349,20 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         let path = app_config
             .cmd_args
             .first()
-            .ok_or_else(|| "用法: replay <轨迹文件.jsonl>".to_string())?;
+            .ok_or_else(|| "Usage: replay <trace-file.jsonl>".to_string())?;
         let text = std::fs::read_to_string(path)
-            .map_err(|e| format!("读取轨迹文件 {} 失败: {}", path, e))?;
-        let report =
-            crate::trace::replay::replay(&text).map_err(|e| format!("轨迹解析失败: {}", e))?;
+            .map_err(|e| format!("Failed to read trace file {}: {}", path, e))?;
+        let report = crate::trace::replay::replay(&text)
+            .map_err(|e| format!("Trace parse failed: {}", e))?;
         print!("{}", crate::trace::replay::format_report(&report));
         // Optional keyword filter: replay <file> --filter <needle>
         if let Some(pos) = app_config.cmd_args.iter().position(|a| a == "--filter")
             && let Some(needle) = app_config.cmd_args.get(pos + 1)
         {
             let entries = crate::trace::replay::parse_jsonl(&text)
-                .map_err(|e| format!("轨迹解析失败: {}", e))?;
+                .map_err(|e| format!("Trace parse failed: {}", e))?;
             let matched = crate::trace::replay::filter(&entries, needle);
-            println!("\n过滤 '{}' 命中 {} 条：", needle, matched.len());
+            println!("\nfilter '{}' matched {} entries:", needle, matched.len());
             for e in matched.iter().take(50) {
                 println!(
                     "  [{}] [{}] {}: {}",
@@ -372,7 +377,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(spec) = cli.sim.clone() {
         if let Err(e) = crate::cmd::sim::run_sim(&app_config, &spec, cli.log_level) {
             eprintln!();
-            eprintln!("{}", format!("[sim] 失败: {}", e).red().bold());
+            eprintln!("{}", format!("[sim] failed: {}", e).red().bold());
             std::process::exit(1);
         }
         return Ok(());
@@ -387,7 +392,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     // Work mode: brom / preloader / auto
     let work_mode = app_config.work_mode;
-    debug!("[MAIN] 工作模式: {:?}", work_mode);
+    debug!("[MAIN] working mode: {:?}", work_mode);
 
     // === DA session reuse is fully disabled ===
     // MTK device DA sessions do not survive across processes: whether BROM (PID=0x0003) or Preloader (PID=0x2000),
@@ -404,11 +409,11 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let restored_preloader_path = match crate::connection::SessionState::load() {
         Some(state) => match state.preloader_path {
             Some(ref path) if std::path::Path::new(path).exists() => {
-                debug!("[MAIN] 从 .state 恢复 preloader 路径: {}", path);
+                debug!("[MAIN] restored preloader path from .state: {}", path);
                 Some(path.clone())
             }
             Some(ref path) => {
-                warn!("[MAIN] .state 中的 preloader 路径不存在: {}", path);
+                warn!("[MAIN] preloader path in .state does not exist: {}", path);
                 None
             }
             None => None,
@@ -433,7 +438,10 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     // avoiding double execution in main.rs and handle_command (previously it dumped twice).
     let final_preloader_path = app_config.preloader_path.clone().unwrap_or_default();
     if !final_preloader_path.is_empty() {
-        debug!("使用指定的 preloader 文件: {}", final_preloader_path);
+        debug!(
+            "Using the specified preloader file: {}",
+            final_preloader_path
+        );
     } else {
         debug!("{}", crate::i18n::t("no_preloader_forced_dump").yellow());
     }

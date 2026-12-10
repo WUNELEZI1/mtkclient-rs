@@ -16,10 +16,10 @@ const FOOTER_MAGIC: &[u8; 2] = b"YZ";
 /// Decompress an xz stream, returning all block data concatenated.
 pub fn decompress(data: &[u8]) -> Result<Vec<u8>> {
     if data.len() < 24 {
-        return Err(Error::msg("xz: 数据过短"));
+        return Err(Error::msg("xz: data too short"));
     }
     if &data[0..6] != STREAM_MAGIC {
-        return Err(Error::msg("xz: 流头 magic 错误"));
+        return Err(Error::msg("xz: stream header magic error"));
     }
     // Stream flags CRC check (CRC32 over the 2-byte flags field)
     let flags = &data[6..8];
@@ -27,7 +27,7 @@ pub fn decompress(data: &[u8]) -> Result<Vec<u8>> {
     let mut fc = crate::compress::Crc32::new();
     fc.feed(flags);
     if fc.finalize() != want_flag_crc {
-        return Err(Error::msg("xz: 流头标志 CRC 错误"));
+        return Err(Error::msg("xz: stream header flags CRC error"));
     }
     let check_type = flags[1] & 0x0F;
 
@@ -46,11 +46,14 @@ pub fn decompress(data: &[u8]) -> Result<Vec<u8>> {
             if f.id == 0x21 {
                 dict_size = lzma2_dict_size(f.props.first().copied().unwrap_or(22));
             } else {
-                return Err(Error::msg(format!("xz: 不支持的过滤器 id 0x{:X}", f.id)));
+                return Err(Error::msg(format!(
+                    "xz: unsupported filter id 0x{:X}",
+                    f.id
+                )));
             }
         }
         if filters.is_empty() {
-            return Err(Error::msg("xz: block 无过滤器"));
+            return Err(Error::msg("xz: block has no filters"));
         }
 
         // Compressed data runs up to the padding/check; the boundary comes from the size field
@@ -64,7 +67,7 @@ pub fn decompress(data: &[u8]) -> Result<Vec<u8>> {
         pos = align4(pos);
         pos += check_size(check_type);
         if pos > data.len() {
-            return Err(Error::msg("xz: block 越界"));
+            return Err(Error::msg("xz: block out of bounds"));
         }
     }
     Ok(out)
@@ -80,7 +83,7 @@ struct Filter {
 fn parse_block_header(data: &[u8], pos: usize) -> Result<(Vec<Filter>, usize)> {
     let hsize = ((data[pos] as usize) + 1) * 4;
     if pos + hsize > data.len() {
-        return Err(Error::msg("xz: block header 越界"));
+        return Err(Error::msg("xz: block header out of bounds"));
     }
     let hdr = &data[pos..pos + hsize];
     let flags = hdr[1];
@@ -101,7 +104,7 @@ fn parse_block_header(data: &[u8], pos: usize) -> Result<(Vec<Filter>, usize)> {
         p = np2;
         let end = p + psize as usize;
         if end > hsize - 4 {
-            return Err(Error::msg("xz: filter props 越界"));
+            return Err(Error::msg("xz: filter props out of bounds"));
         }
         filters.push(Filter {
             id,
@@ -118,7 +121,9 @@ fn read_varint(data: &[u8], mut p: usize) -> Result<(u32, usize)> {
     let mut v = 0u32;
     let mut shift = 0;
     loop {
-        let b = *data.get(p).ok_or_else(|| Error::msg("xz: varint 截断"))?;
+        let b = *data
+            .get(p)
+            .ok_or_else(|| Error::msg("xz: varint truncated"))?;
         p += 1;
         v |= ((b & 0x7F) as u32) << shift;
         if b & 0x80 == 0 {
@@ -126,7 +131,7 @@ fn read_varint(data: &[u8], mut p: usize) -> Result<(u32, usize)> {
         }
         shift += 7;
         if shift >= 28 {
-            return Err(Error::msg("xz: varint 溢出"));
+            return Err(Error::msg("xz: varint overflow"));
         }
     }
 }
@@ -178,7 +183,7 @@ fn lzma2_decompress(data: &[u8], _dict_size: u32) -> Result<(Vec<u8>, usize)> {
     loop {
         let ctrl = *data
             .get(pos)
-            .ok_or_else(|| Error::msg("xz: LZMA2 数据缺结束标记"))?;
+            .ok_or_else(|| Error::msg("xz: LZMA2 data missing the end marker"))?;
         pos += 1;
         if ctrl == 0x00 {
             break;
@@ -187,7 +192,7 @@ fn lzma2_decompress(data: &[u8], _dict_size: u32) -> Result<(Vec<u8>, usize)> {
             // Uncompressed chunk: 2-byte big-endian (size-1)
             let n = u16::from_be_bytes(
                 data.get(pos..pos + 2)
-                    .ok_or_else(|| Error::msg("xz: LZMA2 未压缩块长度截断"))?
+                    .ok_or_else(|| Error::msg("xz: LZMA2 uncompressed block length truncated"))?
                     .try_into()
                     .unwrap(),
             ) as usize
@@ -195,22 +200,24 @@ fn lzma2_decompress(data: &[u8], _dict_size: u32) -> Result<(Vec<u8>, usize)> {
             pos += 2;
             let end = pos
                 .checked_add(n)
-                .ok_or_else(|| Error::msg("xz: 长度溢出"))?;
+                .ok_or_else(|| Error::msg("xz: length overflow"))?;
             if end > data.len() {
-                return Err(Error::msg("xz: LZMA2 未压缩块越界"));
+                return Err(Error::msg("xz: LZMA2 uncompressed block out of bounds"));
             }
             out.extend_from_slice(&data[pos..end]);
             pos = end;
             continue;
         }
         if ctrl < 0x80 {
-            return Err(Error::msg(format!("xz: 非法 LZMA2 控制字节 0x{ctrl:02X}")));
+            return Err(Error::msg(format!(
+                "xz: invalid LZMA2 control byte 0x{ctrl:02X}"
+            )));
         }
 
         let reset_mode = (ctrl >> 5) & 0x3;
         let size_lo = u16::from_be_bytes(
             data.get(pos..pos + 2)
-                .ok_or_else(|| Error::msg("xz: LZMA2 大小字段截断"))?
+                .ok_or_else(|| Error::msg("xz: LZMA2 size field truncated"))?
                 .try_into()
                 .unwrap(),
         ) as usize;
@@ -222,7 +229,7 @@ fn lzma2_decompress(data: &[u8], _dict_size: u32) -> Result<(Vec<u8>, usize)> {
         // → props byte (only when reset_mode>=2) → compressed data.
         let csize = u16::from_be_bytes(
             data.get(pos..pos + 2)
-                .ok_or_else(|| Error::msg("xz: LZMA2 压缩块长度截断"))?
+                .ok_or_else(|| Error::msg("xz: LZMA2 compressed block length truncated"))?
                 .try_into()
                 .unwrap(),
         ) as usize
@@ -235,17 +242,17 @@ fn lzma2_decompress(data: &[u8], _dict_size: u32) -> Result<(Vec<u8>, usize)> {
             let (lc, lp, pb) = if reset_mode >= 2 {
                 let props = *data
                     .get(pos)
-                    .ok_or_else(|| Error::msg("xz: LZMA2 props 截断"))?
+                    .ok_or_else(|| Error::msg("xz: LZMA2 props truncated"))?
                     as u32;
                 pos += 1;
                 if props >= 9 * 5 * 5 {
-                    return Err(Error::msg("xz: LZMA2 props 非法"));
+                    return Err(Error::msg("xz: invalid LZMA2 props"));
                 }
                 let lc = props % 9;
                 let lp = (props / 9) % 5;
                 let pb = props / (9 * 5);
                 if lc + lp > 4 {
-                    return Err(Error::msg(format!("xz: LZMA2 lc+lp 非法 ({lc}+{lp})")));
+                    return Err(Error::msg(format!("xz: invalid LZMA2 lc+lp ({lc}+{lp})")));
                 }
                 (lc, lp, pb)
             } else {
@@ -256,15 +263,15 @@ fn lzma2_decompress(data: &[u8], _dict_size: u32) -> Result<(Vec<u8>, usize)> {
 
         let cend = pos
             .checked_add(csize)
-            .ok_or_else(|| Error::msg("xz: 长度溢出"))?;
+            .ok_or_else(|| Error::msg("xz: length overflow"))?;
         if cend > data.len() {
-            return Err(Error::msg("xz: LZMA2 压缩块越界"));
+            return Err(Error::msg("xz: LZMA2 compressed block out of bounds"));
         }
 
         let target = out
             .len()
             .checked_add(unpacked_size)
-            .ok_or_else(|| Error::msg("xz: 解压目标长度溢出"))?;
+            .ok_or_else(|| Error::msg("xz: decompression target length overflow"))?;
         state.decode(&data[pos..cend], target, &mut out)?;
         pos = cend;
     }

@@ -22,7 +22,7 @@ impl<'a> DAXFlash<'a> {
     ///   1 = HOME_SCREEN (reboot to system) — this project always uses this mode
     pub fn da_shutdown(&mut self) -> Result<(), String> {
         let bootmode = SHUTDOWN_BOOTMODE_HOME_SCREEN;
-        info!("[DA SHUTDOWN] bootmode={} (重启到系统)", bootmode);
+        info!("[DA SHUTDOWN] bootmode={} (reboot to system)", bootmode);
 
         // Send command header: MAGIC + CMD_SHUTDOWN
         let hdr = pack3(CMD_MAGIC, 0x01, 4);
@@ -39,7 +39,7 @@ impl<'a> DAXFlash<'a> {
         let st = self.status()?;
         if st != 0 {
             return Err(format!(
-                "SHUTDOWN 命令 {}",
+                "SHUTDOWN command {}",
                 ProtocolError::StatusNonZero(st)
             ));
         }
@@ -99,13 +99,13 @@ impl<'a> DAXFlash<'a> {
         let st2 = self.status()?;
         if st2 != 0 {
             return Err(format!(
-                "SHUTDOWN 参数 {}",
+                "SHUTDOWN params {}",
                 ProtocolError::StatusNonZero(st2)
             ));
         }
 
         info!(
-            "[DA SHUTDOWN] 成功 (bootmode={}, enablewdt=0x{:02X})",
+            "[DA SHUTDOWN] succeeded (bootmode={}, enablewdt=0x{:02X})",
             bootmode, enablewdt
         );
         Ok(())
@@ -121,14 +121,14 @@ impl<'a> DAXFlash<'a> {
         let mut session = XmlSession::new(&mut *self.preloader.device);
         session
             .set_boot_mode(mode, "USB", "ON", "ON")
-            .map_err(|e| format!("XML SET-BOOT-MODE 失败: {}", e))?;
+            .map_err(|e| format!("XML SET-BOOT-MODE failed: {}", e))?;
 
         info!("[XML DA] REBOOT: IMMEDIATE");
         session
             .reboot(false)
-            .map_err(|e| format!("XML REBOOT 失败: {}", e))?;
+            .map_err(|e| format!("XML REBOOT failed: {}", e))?;
 
-        info!("[XML DA] 设备将重启到 {}", mode);
+        info!("[XML DA] device will reboot to {}", mode);
         Ok(())
     }
 

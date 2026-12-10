@@ -239,7 +239,11 @@ mod tests {
         let mut buf = [0u8; 4];
         rp.read_exact(&mut buf).unwrap();
         assert_eq!(buf, [1, 2, 3, 4]);
-        assert_eq!(rp.retries(), 2, "两次瞬时超时都应被重试掉");
+        assert_eq!(
+            rp.retries(),
+            2,
+            "Both transient timeouts should be retried away"
+        );
     }
 
     #[test]
@@ -249,7 +253,7 @@ mod tests {
         let mut rp = RetryingPort::new(&mut port, RetryPolicy::with_max_retries(3));
         let mut buf = [0u8; 2];
         assert_eq!(rp.read_exact(&mut buf), Err(PortError::Timeout));
-        assert_eq!(rp.retries(), 3, "重试次数必须被上限截断");
+        assert_eq!(rp.retries(), 3, "The retry count must be capped");
     }
 
     #[test]
@@ -288,7 +292,11 @@ mod tests {
         let mut rp = RetryingPort::new(&mut port, RetryPolicy::with_max_retries(3));
         let mut buf = [0u8; 4];
         rp.read_exact(&mut buf).unwrap();
-        assert_eq!(buf, [0xAA, 0xBB, 0xBB, 0xBB], "已读字节必须保留，续读补齐");
+        assert_eq!(
+            buf,
+            [0xAA, 0xBB, 0xBB, 0xBB],
+            "Bytes already read must be kept; continue reading to complete"
+        );
         assert_eq!(rp.retries(), 1);
     }
 
@@ -318,7 +326,11 @@ mod tests {
         let mut rp = RetryingPort::new(&mut port, RetryPolicy::with_max_retries(2));
         let mut buf = [0u8; 4];
         assert_eq!(rp.read_exact(&mut buf), Err(PortError::Timeout));
-        assert_eq!(rp.retries(), 2, "连续无进展的重试必须被上限截断");
+        assert_eq!(
+            rp.retries(),
+            2,
+            "Consecutive no-progress retries must be capped"
+        );
     }
 
     #[test]
@@ -328,7 +340,11 @@ mod tests {
         let mut rp = RetryingPort::new(&mut port, RetryPolicy::with_max_retries(5));
         let mut buf = [0u8; 1];
         assert_eq!(rp.read_exact(&mut buf), Err(PortError::Disconnected));
-        assert_eq!(rp.retries(), 0, "断开必须立刻失败，触发续传而非原地重试");
+        assert_eq!(
+            rp.retries(),
+            0,
+            "Disconnect must fail immediately, triggering resume rather than retrying in place"
+        );
     }
 
     #[test]
@@ -347,7 +363,7 @@ mod tests {
         port.timeouts_left = 1;
         let mut rp = RetryingPort::new(&mut port, RetryPolicy::with_max_retries(5));
         assert_eq!(rp.write_all(&[0x01]), Err(PortError::Timeout));
-        assert_eq!(rp.retries(), 0, "写非幂等，不得重试");
+        assert_eq!(rp.retries(), 0, "Writes are non-idempotent; do not retry");
     }
 
     #[test]
@@ -360,25 +376,25 @@ mod tests {
         assert_eq!(p.delay(1), Duration::from_millis(10));
         assert_eq!(p.delay(2), Duration::from_millis(20));
         assert_eq!(p.delay(3), Duration::from_millis(40));
-        assert_eq!(p.delay(4), Duration::from_millis(50), "必须封顶");
+        assert_eq!(p.delay(4), Duration::from_millis(50), "Must be capped");
         assert_eq!(p.delay(99), Duration::from_millis(50));
     }
 
     #[test]
     fn diagnostics_report() {
         let mut d = EnumerateDiagnostics {
-            driver_state: Some("WinUSB 已安装".into()),
+            driver_state: Some("WinUSB installed".into()),
             ..Default::default()
         };
         d.found
             .push((0x0E8D, 0x0003, "SN1234".into(), PortKind::BromUsb));
         d.expected = Some("BROM".into());
         d.actual = Some("Preloader".into());
-        d.push_attempt("打开 0E8D:0003");
+        d.push_attempt("Opening 0E8D:0003");
         let r = d.report();
-        assert!(r.contains("WinUSB 已安装"));
+        assert!(r.contains("WinUSB installed"));
         assert!(r.contains("0E8D:0003"));
-        assert!(r.contains("期望: BROM"));
-        assert!(r.contains("尝试: 打开"));
+        assert!(r.contains("expected: BROM"));
+        assert!(r.contains("try: Opening"));
     }
 }

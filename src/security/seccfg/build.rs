@@ -34,17 +34,17 @@ pub(crate) fn build_v4_header(
     let (new_lock, new_dm_verity, new_sboot) = match lockflag {
         "unlock" => {
             if v4.lock_state == 3 {
-                return Err("设备已解锁".to_string());
+                return Err("Device unlocked".to_string());
             }
             (3u32, 0u32, 0u32) // LKS_UNLOCK=3, dm_verity=0, sboot=0
         }
         "lock" => {
             if v4.lock_state == 1 {
-                return Err("设备已上锁".to_string());
+                return Err("Device locked".to_string());
             }
             (1u32, 0u32, 0u32) // LKS_DEFAULT=1, dm_verity=0, sboot=0
         }
-        _ => return Err("无效 lockflag".to_string()),
+        _ => return Err("Invalid lockflag".to_string()),
     };
 
     let endflag = v4.endflag.to_le_bytes();
@@ -107,7 +107,7 @@ pub(crate) fn sign_v4_digest(
             match with_backend(da, || sej_hacc_sign(digest, hw_code, false)) {
                 Ok(sig) => sig,
                 Err(_) => {
-                    info!("[SECCFG] HACC 不可用，使用 V2 软件加密");
+                    info!("[SECCFG] HACC unavailable; using V2 software encryption");
                     let enc = sej_sec_cfg_hw_encrypt(digest)?;
                     let mut out = [0u8; 32];
                     out.copy_from_slice(&enc[..32.min(enc.len())]);
@@ -123,7 +123,7 @@ pub(crate) fn sign_v4_digest(
             // V4(legacy): HACC is the only correct path
             with_backend(da, || sej_hacc_sign(digest, hw_code, true))?
         }
-        other => return Err(format!("不支持的 hwtype: {}", other)),
+        other => return Err(format!("Unsupported hwtype: {}", other)),
     };
     Ok(enc_hash)
 }
@@ -173,11 +173,11 @@ mod tests {
         // unlock must clear it back to 0, otherwise booting after a forced BL unlock reports a dm-verity error.
         let (header, lock, dm, sboot) = build_v4_header(&v4(1, 1), "unlock").unwrap();
         assert_eq!(lock, 3, "LKS_UNLOCK");
-        assert_eq!(dm, 0, "dm_verity_state 必须为 0");
+        assert_eq!(dm, 0, "dm_verity_state must be 0");
         assert_eq!(sboot, 0);
-        assert_eq!(u32_at(&header, 0x0C), 3, "lock_state 在偏移 0x0C");
-        assert_eq!(u32_at(&header, 0x10), 0, "dm_verity_state 在偏移 0x10");
-        assert_eq!(u32_at(&header, 0x14), 0, "sboot_runtime 在偏移 0x14");
+        assert_eq!(u32_at(&header, 0x0C), 3, "lock_state at offset 0x0C");
+        assert_eq!(u32_at(&header, 0x10), 0, "dm_verity_state at offset 0x10");
+        assert_eq!(u32_at(&header, 0x14), 0, "sboot_runtime at offset 0x14");
         assert_eq!(header.len(), 28);
     }
 

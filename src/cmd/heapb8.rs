@@ -36,12 +36,14 @@ fn parse_u32(s: &str) -> Option<u32> {
 /// Command entry.
 pub fn cmd_heapb8(args: &[String], exploit_hint: Option<ExploitKind>) -> Result<(), String> {
     let da1_path = args.first().ok_or(
-        "用法: heapb8 <da1文件> <da2文件> [--addr 0x...] [--uart 0x...] [--hw-code 0x...]",
+        "Usage: heapb8 <da1-file> <da2-file> [--addr 0x...] [--uart 0x...] [--hw-code 0x...]",
     )?;
-    let da2_path = args.get(1).ok_or("缺少 DA2 文件路径")?;
+    let da2_path = args.get(1).ok_or("Missing DA2 file path")?;
 
-    let da1 = std::fs::read(da1_path).map_err(|e| format!("读取 DA1 {} 失败: {}", da1_path, e))?;
-    let da2 = std::fs::read(da2_path).map_err(|e| format!("读取 DA2 {} 失败: {}", da2_path, e))?;
+    let da1 =
+        std::fs::read(da1_path).map_err(|e| format!("Failed to read DA1 {}: {}", da1_path, e))?;
+    let da2 =
+        std::fs::read(da2_path).map_err(|e| format!("Failed to read DA2 {}: {}", da2_path, e))?;
 
     // Default DA2 load address 0x40000000 (common on MT6768); overridable via --addr.
     let da2_addr = arg_value(args, "--addr")
@@ -55,31 +57,31 @@ pub fn cmd_heapb8(args: &[String], exploit_hint: Option<ExploitKind>) -> Result<
     match orchestrate(&da1, &da2, da2_addr, hw_code, uart, exploit_hint) {
         Ok(result) => {
             println!("{}", result.summary);
-            println!("决策理由: {}", result.reason);
+            println!("Decision rationale: {}", result.reason);
             println!(
-                "shellcode {} B / overflow 头 {} B",
+                "shellcode {} B / overflow header {} B",
                 result.plan.shellcode.len(),
                 result.plan.overflow_header.len()
             );
             for w in &result.warnings {
-                println!("警告: {}", w);
+                println!("Warning: {}", w);
             }
             println!(
-                "\n计划已生成。真机执行请用 XmlSession::run_heapbait(plan)；本离线命令不下发设备命令。"
+                "\nPlan generated. For on-device execution use XmlSession::run_heapbait(plan); this offline command sends no device commands."
             );
             Ok(())
         }
         Err(e) => {
             let extra = match e {
                 OrchestrateError::Protected => {
-                    "\n提示：DA2 已含加固 pattern，heapb8 不适用（绝对防御中止）。"
+                    "\nTip: DA2 already contains the hardened pattern; heapb8 does not apply (absolute-defense abort)."
                 }
                 OrchestrateError::ExploitMismatch { .. } => {
-                    "\n提示：本命令需 --exploit heapb8 或不指定 exploit。"
+                    "\nTip: this command needs --exploit heapb8 or no exploit specified."
                 }
                 _ => "",
             };
-            Err(format!("heapb8 编排失败: {}{}", e, extra))
+            Err(format!("heapb8 orchestration failed: {}{}", e, extra))
         }
     }
 }

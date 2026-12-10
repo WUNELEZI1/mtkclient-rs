@@ -144,15 +144,15 @@ impl<'a> Frame<'a> {
             .get(1)
             .map(|c| (c.key.clone(), c.weights.stability_score(self.elapsed_ms)));
         let reason = format!(
-            "稳定性评分 {}（触发 {} / 过程 {} / 结果 {}，累计 {}ms）{}",
+            "Stability score {} (trigger {} / process {} / result {}, cumulative {}ms){}",
             score,
             best.weights.trigger,
             best.weights.process,
             best.weights.result,
             self.elapsed_ms,
             match &runner_up {
-                Some((k, s)) => format!("；次优 {} 评分 {}", k, s),
-                None => "；唯一可行步骤".to_string(),
+                Some((k, s)) => format!("; runner-up {} scored {}", k, s),
+                None => "; the only feasible step".to_string(),
             }
         );
         Some(Choice {

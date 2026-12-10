@@ -23,7 +23,9 @@ impl<'a> XmlProtocol<'a> {
         while pos < data.len() {
             let n = self.port.write(&data[pos..])?;
             if n == 0 {
-                return Err(XmlProtoError::Transport("端口写入返回 0 字节".into()));
+                return Err(XmlProtoError::Transport(
+                    "Port write returned 0 bytes".into(),
+                ));
             }
             pos += n;
         }
@@ -37,15 +39,15 @@ impl<'a> XmlProtocol<'a> {
             let mut buf = [0u8; XmlPacketHeader::SIZE];
             self.port.read_exact(&mut buf)?;
             let hdr = XmlPacketHeader::parse(&buf).ok_or_else(|| {
-                debug!("[XML-RX] 非法包头: {:02X?}", buf);
-                XmlProtoError::proto("非法包头（magic/长度）")
+                debug!("[XML-RX] invalid packet header: {:02X?}", buf);
+                XmlProtoError::proto("Illegal packet header (magic/length)")
             })?;
 
             if hdr.is_message() {
                 drains += 1;
                 if drains > MAX_MESSAGE_DRAINS {
                     return Err(XmlProtoError::proto(
-                        "连续收到过多 Message 包，疑似协议失步",
+                        "Received too many consecutive Message packets; suspected protocol desync",
                     ));
                 }
                 self.drain_message(hdr.length)?;
@@ -62,7 +64,7 @@ impl<'a> XmlProtocol<'a> {
         }
         if length > super::MAX_XML_PACKET_LEN {
             return Err(XmlProtoError::proto(format!(
-                "Message 包长度超限: {}",
+                "Message packet length exceeds limit: {}",
                 length
             )));
         }
@@ -83,7 +85,7 @@ impl<'a> XmlProtocol<'a> {
         let hdr = self.read_next_flow_header()?;
         if hdr.length > super::MAX_XML_PACKET_LEN {
             return Err(XmlProtoError::proto(format!(
-                "数据包长度超限: {}",
+                "Data packet length exceeds limit: {}",
                 hdr.length
             )));
         }
@@ -135,7 +137,7 @@ impl<'a> XmlProtocol<'a> {
         if s.contains("ERR!") {
             return Err(XmlError::from_message(&resp).into());
         }
-        Err(XmlProtoError::proto(format!("非法 ACK: {:?}", trimmed)))
+        Err(XmlProtoError::proto(format!("Illegal ACK: {:?}", trimmed)))
     }
 
     /// Verify the command lifecycle marker (`CMD:START` / `CMD:END`)
@@ -153,7 +155,7 @@ impl<'a> XmlProtocol<'a> {
             return Err(XmlError::from_message(msg.as_bytes()).into());
         }
         if !contains_bytes(&data, &lifetime.pattern()) {
-            return Err(XmlProtoError::proto("生命周期标记不匹配"));
+            return Err(XmlProtoError::proto("Lifecycle marker mismatch"));
         }
         Ok(())
     }
@@ -258,7 +260,7 @@ impl<'a> XmlProtocol<'a> {
 
         self.port.set_timeout(prev);
         result?;
-        debug!("[XML] UPLOAD-FILE 完成，共 0x{:X} 字节", received);
+        debug!("[XML] UPLOAD-FILE complete, 0x{:X} bytes total", received);
         Ok(received)
     }
 
@@ -331,7 +333,7 @@ impl<'a> XmlProtocol<'a> {
 
         self.port.set_timeout(prev);
         result?;
-        debug!("[XML] DOWNLOAD-FILE 完成，共 0x{:X} 字节", sent);
+        debug!("[XML] DOWNLOAD-FILE complete, 0x{:X} bytes total", sent);
         Ok(sent)
     }
 
@@ -356,7 +358,7 @@ impl<'a> XmlProtocol<'a> {
         })?;
 
         let msg = get_tag(resp, "arg/message").unwrap_or_default();
-        debug!("[XML] 进度上报: {}", msg);
+        debug!("[XML] progress report: {}", msg);
 
         self.ack(None)?;
 
@@ -378,10 +380,10 @@ impl<'a> XmlProtocol<'a> {
                     continue;
                 }
                 let Some(value) = s.trim_end_matches('\0').split('@').nth(1) else {
-                    break 'progress Err(XmlProtoError::proto("进度响应格式非法"));
+                    break 'progress Err(XmlProtoError::proto("Invalid progress response format"));
                 };
                 let Ok(value) = value.parse::<usize>() else {
-                    break 'progress Err(XmlProtoError::proto("进度值解析失败"));
+                    break 'progress Err(XmlProtoError::proto("Progress value parse failed"));
                 };
                 progress(value, 100);
             }

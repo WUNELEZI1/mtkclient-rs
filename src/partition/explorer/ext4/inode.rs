@@ -26,7 +26,7 @@ where
     let bgd_data = read_fn(bgd_abs, sb.bgd_entry_size as u64)?;
     if bgd_data.len() < 12 {
         return Err(format!(
-            "短读：期望 12 字节（BGD），实际 {}",
+            "Short read: expected 12 bytes (BGD), got {}",
             bgd_data.len()
         ));
     }
