@@ -245,3 +245,133 @@ fn cli_accepts_verify_and_verify_key_actions() {
     assert!(out.is_ok());
     let _ = std::fs::remove_dir_all(img.parent().unwrap());
 }
+
+// ---- Gate-2 end-to-end: a real fscrypt-encrypted filename in an ext4 image ----
+
+/// Build a v2 fscrypt_context value whose identifier matches `master`.
+fn v2_context(master: &[u8; 64], nonce: &[u8; 16]) -> Vec<u8> {
+    use crate::crypto::fscrypt::key_identifier;
+    let id = key_identifier(master).unwrap();
+    let mut v = vec![2u8, 1, 4, 0x02, 12, 0, 0, 0]; // v2, XTS, CTS, PAD_16, 4096
+    v.extend_from_slice(&id);
+    v.extend_from_slice(nonce);
+    v
+}
+
+/// Insert an ext4_xattr_entry for "c"/index 9 into an inode's inline area.
+fn put_fscrypt_policy_in_inode(inode: &mut [u8], value: &[u8]) {
+    const EXTRA_ISIZE_OFF: usize = 0x80;
+    const HDR: usize = 16;
+    // Layout: [magic:4][entry:HDR][name "c"+pad:4][value]
+    let mut ifirst = vec![0u8; HDR + 4];
+    ifirst[0] = 1; // name_len
+    ifirst[1] = 9; // index ENCRYPTION
+    ifirst[8..12].copy_from_slice(&(value.len() as u32).to_le_bytes());
+    let value_offs = ifirst.len(); // 20, relative to IFIRST (start of entries)
+    ifirst[2..4].copy_from_slice(&(value_offs as u16).to_le_bytes());
+    ifirst[HDR] = b'c'; // name starts at offset HDR within the entry
+    ifirst.extend_from_slice(value);
+
+    let extra = 12u16;
+    inode[EXTRA_ISIZE_OFF..EXTRA_ISIZE_OFF + 2].copy_from_slice(&extra.to_le_bytes());
+    let region = 128 + extra as usize;
+    inode[region..region + 4].copy_from_slice(&0xEA020000u32.to_le_bytes());
+    inode[region + 4..region + 4 + ifirst.len()].copy_from_slice(&ifirst);
+}
+
+#[test]
+fn gate2_ls_decrypts_real_fscrypt_filename() {
+    use crate::crypto::cts::encrypt_cts;
+    use crate::crypto::fscrypt::{MASTER_KEY_LEN, derive_filename_key};
+    use crate::crypto::fscrypt_io::{MasterKeyCandidate, decrypt_filename, select_master_key};
+    use crate::crypto::fscrypt_policy::parse_policy;
+
+    let block_key = [0x42u8; 64];
+    let fbe = [0x77u8; MASTER_KEY_LEN];
+    let nonce = [0x11u8; 16];
+    let dir_ino = 2u64; // root
+    const BLOCK: usize = 4096;
+    const ROOT_INO_OFF: usize = 4 * BLOCK + 256; // inode table block 4, inode 2 (1-based)
+    const ROOT_DIR_OFF: usize = 20 * BLOCK;
+
+    // 1) plaintext image + extent-mapped root dir.
+    let mut plain = crate::fs::ext4::create_minimal_ext4(64 * 1024 * 1024);
+    patch_root_inode_to_extents(&mut plain, 20);
+
+    // 2) put a v2 fscrypt policy into the root inode's inline xattr area.
+    let ctx = v2_context(&fbe, &nonce);
+    put_fscrypt_policy_in_inode(&mut plain[ROOT_INO_OFF..ROOT_INO_OFF + 256], &ctx);
+
+    // 3) encrypt filename "secret.txt" the way fscrypt does, then place it in
+    // the root directory data block as a real dirent (inode 11, type file).
+    let pol = parse_policy(&ctx).unwrap();
+    let fk = derive_filename_key(&fbe, &pol.nonce).unwrap();
+    let iv = crate::crypto::fscrypt_io::filename_iv(&pol, dir_ino, 0).unwrap();
+    let mut padded = vec![0u8; 16];
+    padded[..10].copy_from_slice(b"secret.txt");
+    let ct_name = encrypt_cts(&fk, &iv, &padded).unwrap();
+    assert_eq!(ct_name.len(), 16);
+
+    let d = &mut plain[ROOT_DIR_OFF..ROOT_DIR_OFF + BLOCK];
+    // Overwrite the first entry (".") region with a single dirent carrying the
+    // ciphertext name. rec_len covers 8 + 16 = 24 bytes, rounded to 24.
+    d[0..4].copy_from_slice(&11u32.to_le_bytes());
+    d[4..6].copy_from_slice(&24u16.to_le_bytes());
+    d[6] = 16; // name_len = 16
+    d[7] = 1; // file type: regular file
+    d[8..24].copy_from_slice(&ct_name);
+    // Next entry at offset 24: make it "." so parse_dir has a boundary.
+    d[24..28].copy_from_slice(&2u32.to_le_bytes());
+    d[28..30].copy_from_slice(&(4096u16 - 24).to_le_bytes());
+    d[30] = 1;
+    d[31] = 2;
+    d[32] = b'.';
+
+    // Sanity: the policy must be readable from the plaintext inode before encryption.
+    {
+        use crate::crypto::fscrypt_policy::policy_from_inode_inline;
+        let ino = &plain[ROOT_INO_OFF..ROOT_INO_OFF + 256];
+        let parsed = policy_from_inode_inline(ino)
+            .expect("parse inline policy")
+            .expect("policy present");
+        assert_eq!(parsed.nonce, nonce);
+    }
+
+    // 4) block-layer XTS encrypt (gate 1).
+    let mut image = plain;
+    for (s, chunk) in image.as_chunks_mut::<512>().0.iter_mut().enumerate() {
+        encrypt_sector(&block_key, s as u64, chunk).unwrap();
+    }
+
+    let dir = std::env::temp_dir().join("mtk_fsshell_gate2_e2e");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let img = dir.join("userdata.img");
+    std::fs::write(&img, &image).unwrap();
+
+    // 5) browse with the matching FBE key: the ls path must decrypt the name.
+    let out = browse_decrypted_userdata_ex(
+        img.to_str().unwrap(),
+        &block_key,
+        Some(&fbe),
+        512,
+        &FsAction::List(String::new()),
+    )
+    .unwrap();
+    assert!(
+        out.facts.iter().any(|(k, v)| k == "decrypted" && v != "0"),
+        "expected at least one decrypted filename, got {:?}",
+        out.facts
+    );
+
+    // Direct API check: same chain yields the exact plaintext.
+    let cands = [MasterKeyCandidate {
+        label: "de:0",
+        key: &fbe,
+    }];
+    let sel = select_master_key(&pol, &cands).unwrap();
+    let plain_name = decrypt_filename(&pol, sel.key, &[0u8; 16], dir_ino, &ct_name).unwrap();
+    assert_eq!(String::from_utf8_lossy(&plain_name), "secret.txt");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
