@@ -52,21 +52,24 @@ impl<'a> DAXFlash<'a> {
 
     /// Upload DA (full flow, matching Python upload_da)
     pub fn upload_da(&mut self) -> Result<bool, String> {
-        trace!("开始 DA 加载流程...");
+        trace!("Starting the DA load flow...");
 
         if !self.upload_da1()? {
-            return Err("Stage1 上传失败".to_string());
+            return Err("Stage1 upload failed".to_string());
         }
 
         // --- Speed level 1 = full protocol, 2/3 = skip optional queries ---
         if self.da_x_speed == 1 {
             if self.optional_query_should_skip(QUERY_EXPIRE_DATE) {
-                trace!("跳过已知失败的可选查询: {}", QUERY_EXPIRE_DATE);
+                trace!(
+                    "Skipping an optional query known to fail: {}",
+                    QUERY_EXPIRE_DATE
+                );
             } else {
                 match self.get_expire_date() {
-                    Ok(d) if !d.is_empty() => trace!("  过期日期: {:02X?}", d),
+                    Ok(d) if !d.is_empty() => trace!("  expiry date: {:02X?}", d),
                     Err(e) => {
-                        warn!("get_expire_date 失败 (可能不支持): {}", e);
+                        warn!("get_expire_date failed (possibly unsupported): {}", e);
                         self.mark_optional_query_failed(QUERY_EXPIRE_DATE);
                     }
                     _ => {}
@@ -74,15 +77,15 @@ impl<'a> DAXFlash<'a> {
             }
 
             if let Err(e) = self.set_reset_key(0x68) {
-                warn!("set_reset_key 失败 (可能不支持): {}", e);
+                warn!("set_reset_key failed (possibly unsupported): {}", e);
             }
 
             if let Err(e) = self.set_checksum_level(0x0) {
-                warn!("set_checksum_level 失败 (可能不支持): {}", e);
+                warn!("set_checksum_level failed (possibly unsupported): {}", e);
             }
         } else {
             trace!(
-                "[SPEED{}] 跳过 get_expire_date / set_reset_key / set_checksum_level",
+                "[SPEED{}] skipping get_expire_date / set_reset_key / set_checksum_level",
                 self.da_x_speed
             );
         }
@@ -92,39 +95,42 @@ impl<'a> DAXFlash<'a> {
             // Turbo mode: skip get_connection_agent and infer from the mode
             let brom = !self.preloader.is_preloader_mode;
             trace!(
-                "[SPEED3] 跳过 get_connection_agent，推断 conn_agent={}",
+                "[SPEED3] skipping get_connection_agent, inferring conn_agent={}",
                 if brom { "brom" } else { "preloader" }
             );
             brom
         } else {
             let conn_agent = if self.optional_query_should_skip(QUERY_CONNECTION_AGENT) {
-                trace!("跳过已知失败的可选查询: {}", QUERY_CONNECTION_AGENT);
+                trace!(
+                    "Skipping an optional query known to fail: {}",
+                    QUERY_CONNECTION_AGENT
+                );
                 "brom".to_string()
             } else {
                 match self.get_connection_agent() {
                     Ok(agent) => agent,
                     Err(e) => {
-                        warn!("get_connection_agent 失败: {}", e);
+                        warn!("get_connection_agent failed: {}", e);
                         self.mark_optional_query_failed(QUERY_CONNECTION_AGENT);
                         "brom".to_string()
                     }
                 }
             };
-            trace!("  连接代理: {}", conn_agent);
+            trace!("  connection agent: {}", conn_agent);
             conn_agent == "brom"
         };
 
         if is_brom_conn {
             if let Some(emi_data) = self.emi.clone() {
-                trace!("发送 EMI 数据...");
+                trace!("Sending EMI data...");
                 self.send_emi(&emi_data)?;
             } else {
-                warn!("未找到 EMI 数据，跳过发送");
+                warn!("EMI data not found; skipping send");
             }
         }
 
         if !self.upload_da2()? {
-            return Err("Stage2 上传失败".to_string());
+            return Err("Stage2 upload failed".to_string());
         }
 
         // DA2 sends a SYNC signal after boot (arrives in ~0.5-1s); consume it so it does not
@@ -135,38 +141,43 @@ impl<'a> DAXFlash<'a> {
 
         if self.da_x_speed == 1 {
             if self.optional_query_should_skip(QUERY_SLA_STATUS) {
-                trace!("跳过已知失败的可选查询: {}", QUERY_SLA_STATUS);
+                trace!(
+                    "Skipping an optional query known to fail: {}",
+                    QUERY_SLA_STATUS
+                );
             } else {
                 match self.get_sla_status() {
                     Ok(sla) => {
                         if sla != 0 {
-                            trace!("  DA SLA 已启用: 0x{:08X}", sla);
+                            trace!("  DA SLA enabled: 0x{:08X}", sla);
                         } else {
-                            trace!("  DA SLA 未启用");
+                            trace!("  DA SLA not enabled");
                         }
                     }
                     Err(e) => {
-                        warn!("get_sla_status 失败: {}", e);
+                        warn!("get_sla_status failed: {}", e);
                         self.mark_optional_query_failed(QUERY_SLA_STATUS);
                     }
                 }
             }
         } else {
-            trace!("[SPEED{}] 跳过 get_sla_status", self.da_x_speed);
+            trace!("[SPEED{}] skipping get_sla_status", self.da_x_speed);
         }
 
         if !self.preloader.device.is_libusb() {
             // Serial mode: skip the USB high-speed reconnect and run a minimal reinit
-            trace!("[PRELOADER] 串口模式，跳过 USB 高速重连");
+            trace!("[PRELOADER] serial mode, skipping USB high-speed reconnect");
             if let Err(e) = self.reinit() {
-                warn!("reinit 失败: {}", e);
+                warn!("reinit failed: {}", e);
             }
         } else if self.da_x_speed >= 3 {
             // Turbo mode: skip the device info query but still run the USB high-speed reconnect
-            trace!("[SPEED3] 跳过设备信息查询，直接执行 USB 高速重连");
+            trace!(
+                "[SPEED3] skipping device-info query; performing USB high-speed reconnect directly"
+            );
             self.try_usb_high_speed_reconnect();
         } else if let Err(e) = self.reinit() {
-            warn!("reinit 失败: {}", e);
+            warn!("reinit failed: {}", e);
         }
 
         // 10. Load DA extensions (matches Python xflash_lib.py lines 1247-1258)
@@ -175,7 +186,7 @@ impl<'a> DAXFlash<'a> {
         //                  ret = self.send_devctrl(XCmd.CUSTOM_ACK)
         //                  status = self.status()
         //                  if status == 0x0 and unpack("<I", ret)`0` == 0xA1A2A3A4:
-        trace!("正在加载 DA extensions...");
+        trace!("Loading DA extensions...");
 
         // Flush the USB input buffer: the device may send leftover data after reinit(),
         // and any residue would pollute the BOOT_TO command response.
@@ -194,12 +205,12 @@ impl<'a> DAXFlash<'a> {
                     self.load_da_extensions_after_boot();
                 }
                 Err(e) => {
-                    warn!("boot_to(extensions) 失败: {}", e);
+                    warn!("boot_to(extensions) failed: {}", e);
                 }
             }
         }
         if !self.daext {
-            warn!("DA extensions 未启用");
+            warn!("DA extensions not enabled");
         }
 
         info!("{}", crate::i18n::t("log_da_loaded"));
@@ -257,17 +268,20 @@ impl<'a> DAXFlash<'a> {
                         info!("{}", crate::i18n::tr("log_da_ext_ready", &[type_name]));
                         self.daext = true;
                     } else {
-                        warn!("custom_set_storage 失败，extensions 功能可能受限");
+                        warn!("custom_set_storage failed; extensions functionality may be limited");
                         self.daext = true;
                     }
                 } else {
                     warn!(
-                        "DA extensions CUSTOM_ACK 验证失败 (magic=0x{:08X}, 期望=0x{:08X})",
+                        "DA extensions CUSTOM_ACK verification failed (magic=0x{:08X}, expected=0x{:08X})",
                         magic, DA_EXTENSIONS_ACK_MAGIC
                     );
                 }
             } else {
-                warn!("DA extensions CUSTOM_ACK 响应为空 (len={})", ack.len());
+                warn!(
+                    "DA extensions CUSTOM_ACK response is empty (len={})",
+                    ack.len()
+                );
             }
         }
     }

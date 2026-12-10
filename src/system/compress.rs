@@ -18,20 +18,24 @@ use crate::system::paths::get_exe_relative_path;
 pub fn read_file_auto_decompress(path: &Path) -> Result<Vec<u8>, String> {
     // 1. Original path (already-resolved absolute path or an existing relative path)
     if path.exists() {
-        debug!("读取资源文件: {}", path.display());
-        return std::fs::read(path).map_err(|e| format!("读取文件失败 {}: {}", path.display(), e));
+        debug!("Reading resource file: {}", path.display());
+        return std::fs::read(path)
+            .map_err(|e| format!("Failed to read file {}: {}", path.display(), e));
     }
 
     // 2. Support bare filenames: resolve using the data/ directory rules
     let resolved = get_exe_relative_path(&path.to_string_lossy());
     if resolved.exists() {
-        debug!("从 data 目录读取资源文件: {}", resolved.display());
+        debug!(
+            "Reading a resource file from the data directory: {}",
+            resolved.display()
+        );
         return std::fs::read(&resolved)
-            .map_err(|e| format!("读取文件失败 {}: {}", resolved.display(), e));
+            .map_err(|e| format!("Failed to read file {}: {}", resolved.display(), e));
     }
 
     Err(format!(
-        "找不到资源文件: {}（已尝试原始路径与 data 目录解析）",
+        "Resource file not found: {} (tried the raw path and data-directory resolution)",
         path.display()
     ))
 }

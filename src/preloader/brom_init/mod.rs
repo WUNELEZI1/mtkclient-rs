@@ -35,7 +35,7 @@ impl Preloader {
     /// BROM sync sequence (FE, FF, FC)
     /// Brings the device to a ready state after a handshake or exploit
     pub fn sync_brom(&mut self) -> Result<(), String> {
-        trace!("开始 BROM 同步序列...");
+        trace!("Starting the BROM sync sequence...");
 
         // 1. BROM sync: FE is not echoed verbatim (reference log: write FE → read 0x03)
         self.device
@@ -45,7 +45,7 @@ impl Preloader {
         self.device
             .read_exact(&mut fe_resp)
             .map_err(|e| format!("BROM sync FE read: {}", e))?;
-        trace!("BROM sync FE 响应: 0x{:02X}", fe_resp[0]);
+        trace!("BROM sync FE response: 0x{:02X}", fe_resp[0]);
 
         // 2. BROM FF: echo(0xFF) -> read the response
         self.device
@@ -55,11 +55,11 @@ impl Preloader {
         self.device
             .read_exact(&mut ff_resp)
             .map_err(|e| format!("BROM FF read: {}", e))?;
-        trace!("BROM FF 响应: 0x{:02X}", ff_resp[0]);
+        trace!("BROM FF response: 0x{:02X}", ff_resp[0]);
 
         // 3. BROM FC: echo(0xFC) -> read 8 bytes of HW info
         if !self.echo_1byte(0xFC)? {
-            return Err("BROM FC echo 不匹配".into());
+            return Err("BROM FC echo mismatch".into());
         }
         let mut hw_info = [0u8; 8];
         self.device
@@ -82,14 +82,14 @@ impl Preloader {
         let chip = CHIP_CONFIGS
             .iter()
             .find(|c| c.hw_code == hw)
-            .ok_or_else(|| format!("未知芯片: HW code 0x{:04X}", hw))?;
+            .ok_or_else(|| format!("Unknown chip: HW code 0x{:04X}", hw))?;
         self.chip = Some(*chip);
 
         // 2.4 Read the HW Subcode: some chips combine it with hw_code to tell same-family variants apart.
         // Failure does not block init (some old chips lack 0xDB); the input buffer is then flushed to avoid stale data.
         match self.get_hw_subcode() {
             Ok(subcode) => trace!("HW subcode: {:04X}", subcode),
-            Err(e) => trace!("HW subcode 读取失败（忽略）: {}", e),
+            Err(e) => trace!("HW subcode read failed (ignored): {}", e),
         }
         self.flush_input();
 
@@ -131,7 +131,7 @@ impl Preloader {
                     }
                 }
                 Err(e) => {
-                    trace!("[DA_PRELOAD] 后台解析 DA header 失败: {}", e);
+                    trace!("[DA_PRELOAD] background DA header parse failed: {}", e);
                 }
             }
         });
@@ -146,7 +146,7 @@ impl Preloader {
         // 5-7. BROM sync (FE, FF, FC)
         self.sync_brom()?;
 
-        trace!("BROM 模式初始化成功");
+        trace!("BROM mode initialized");
         self.brom_initialized = true;
         Ok(true)
     }
@@ -159,42 +159,48 @@ impl Preloader {
         let chip = self
             .chip
             .as_ref()
-            .ok_or("disable_watchdog: chip 未初始化")?;
+            .ok_or("disable_watchdog: chip not initialized")?;
 
-        trace!("[WD] 开始关闭看门狗流程 (write32协议)");
+        trace!("[WD] starting the disable-watchdog flow (write32 protocol)");
         self.device
             .set_timeout(Duration::from_secs(WATCHDOG_TIMEOUT_SECS));
 
         let wdt_addr = chip.watchdog;
         let wdt_value: u32 = WDT_MAGIC;
 
-        trace!("[WD] 地址=0x{:08X}, value=0x{:08X}", wdt_addr, wdt_value);
+        trace!("[WD] address=0x{:08X}, value=0x{:08X}", wdt_addr, wdt_value);
 
-        trace!("[WD] 步骤1: echo_1byte(0xD4)");
+        trace!("[WD] step 1: echo_1byte(0xD4)");
         if !self.echo_1byte(0xD4)? {
-            return Err("关闭看门狗: echo 0xD4 不匹配".into());
+            return Err("Disable watchdog: echo 0xD4 mismatch".into());
         }
-        trace!("[WD] 步骤2: echo_4byte(addr=0x{:08X})", wdt_addr);
+        trace!("[WD] step 2: echo_4byte(addr=0x{:08X})", wdt_addr);
         if !self.echo_4byte(wdt_addr)? {
-            return Err("关闭看门狗: echo addr 不匹配".into());
+            return Err("Disable watchdog: echo addr mismatch".into());
         }
-        trace!("[WD] 步骤3-4: echo_4byte(count=1) 并读取 status1");
+        trace!("[WD] steps 3-4: echo_4byte(count=1) and read status1");
         let status1 = self.echo_4byte_then_status(1)?;
         trace!("[WD] status1: 0x{:04X}", status1);
         if status1 > 0xFF {
-            return Err(format!("关闭看门狗失败: status1=0x{:04X}", status1));
+            return Err(format!(
+                "Failed to disable watchdog: status1=0x{:04X}",
+                status1
+            ));
         }
         trace!(
-            "[WD] 步骤5-6: echo_4byte(value=0x{:08X}) 并读取 status2",
+            "[WD] steps 5-6: echo_4byte(value=0x{:08X}) and read status2",
             wdt_value
         );
         let status2 = self.echo_4byte_then_status(wdt_value)?;
         trace!("[WD] status2: 0x{:04X}", status2);
         if status2 > 0xFF {
-            return Err(format!("关闭看门狗失败: status2=0x{:04X}", status2));
+            return Err(format!(
+                "Failed to disable watchdog: status2=0x{:04X}",
+                status2
+            ));
         }
 
-        trace!("{}", "看门狗已关闭".green().bold());
+        trace!("{}", "Watchdog disabled".green().bold());
         Ok(())
     }
 
@@ -210,13 +216,13 @@ impl Preloader {
         let chip = CHIP_CONFIGS
             .iter()
             .find(|c| c.hw_code == hw)
-            .ok_or_else(|| format!("未知芯片: HW code 0x{:04X}", hw))?;
+            .ok_or_else(|| format!("Unknown chip: HW code 0x{:04X}", hw))?;
         self.chip = Some(*chip);
 
         // 3. Disable the watchdog (needed in Preloader mode too, or the device reboots after 3 seconds)
         self.disable_watchdog()?;
 
-        trace!("Preloader 模式初始化成功, chip={}", chip.name);
+        trace!("Preloader mode initialized, chip={}", chip.name);
         self.brom_initialized = true;
         self.is_preloader_mode = true;
         Ok(true)
@@ -235,11 +241,14 @@ impl Preloader {
         match self.reboot_via_watchdog() {
             Ok(()) => Ok(()),
             Err(e) => {
-                trace!("[META] 看门狗重启失败: {}，回退到 jump_bl(0xD6)", e);
+                trace!(
+                    "[META] watchdog reboot failed: {}; falling back to jump_bl(0xD6)",
+                    e
+                );
                 if self.jump_bl()? {
                     Ok(())
                 } else {
-                    Err("trigger_meta_reboot: 看门狗重启与 jump_bl 均失败".to_string())
+                    Err("trigger_meta_reboot: both watchdog reboot and jump_bl failed".to_string())
                 }
             }
         }
@@ -250,45 +259,45 @@ impl Preloader {
         let chip = self
             .chip
             .as_ref()
-            .ok_or("trigger_meta_reboot: chip 未初始化")?;
+            .ok_or("trigger_meta_reboot: chip not initialized")?;
 
         let reboot_addr = chip.watchdog + 0x14;
         let reboot_value: u32 = 0x00001209;
 
         // Trigger the watchdog reboot with a direct write32 (skips brom_register_access; serial unsupported)
         trace!(
-            "[META] write32(0x{:08X}, 0x{:08X}) 触发看门狗重启",
+            "[META] write32(0x{:08X}, 0x{:08X}) triggered a watchdog reboot",
             reboot_addr, reboot_value
         );
 
         // BROM WRITE32 protocol: echo_1byte(0xD4) → echo_4byte(addr) → echo_4byte(count) → echo_4byte(value) → rword()
         trace!("[META] write32: echo_1byte(0xD4)");
         if !self.echo_1byte(0xD4)? {
-            return Err("meta_reset: echo 0xD4 不匹配".into());
+            return Err("meta_reset: echo 0xD4 mismatch".into());
         }
         trace!("[META] write32: echo_4byte(addr=0x{:08X})", reboot_addr);
         if !self.echo_4byte(reboot_addr)? {
-            return Err("meta_reset: echo addr 不匹配".into());
+            return Err("meta_reset: echo addr mismatch".into());
         }
         trace!("[META] write32: echo_4byte(count=1)");
         if !self.echo_4byte(1)? {
-            return Err("meta_reset: echo count 不匹配".into());
+            return Err("meta_reset: echo count mismatch".into());
         }
         trace!("[META] write32: echo_4byte(value=0x{:08X})", reboot_value);
         if !self.echo_4byte(reboot_value)? {
-            return Err("meta_reset: echo value 不匹配".into());
+            return Err("meta_reset: echo value mismatch".into());
         }
-        trace!("[META] write32: rword() 读 status");
+        trace!("[META] write32: rword() reads status");
         let status = self.rword()?;
         trace!("[META] write32 status: 0x{:04X}", status);
         if status > 0xFF {
             trace!(
-                "[META] write32 status 异常 (0x{:04X})，但设备可能已重启",
+                "[META] write32 status abnormal (0x{:04X}), but the device may have rebooted",
                 status
             );
         }
 
-        trace!("{}", "看门狗重启已触发".green().bold());
+        trace!("{}", "Watchdog reboot triggered".green().bold());
         Ok(())
     }
 
@@ -361,7 +370,7 @@ impl Preloader {
     /// and skips residuals to match the expected echo (same mechanism as echo_1byte).
     pub fn echo_4byte(&mut self, val: u32) -> Result<bool, String> {
         let be = val.to_be_bytes();
-        trace!("[ECHO_4] 发送: {:02X?} (值=0x{:08X})", be, val);
+        trace!("[ECHO_4] sent: {:02X?} (value=0x{:08X})", be, val);
         if let Err(e) = self.device.write(&be) {
             if e.contains("err -7") {
                 trace!("[ECHO_4] write PIPE error, clear_halt_out + retry...");
@@ -402,7 +411,7 @@ impl Preloader {
                             let skipped = i + 1 - 4;
                             if skipped > 0 {
                                 trace!(
-                                    "[ECHO_4] 跳过 {} 字节残余数据，回显 {:02X?} 匹配",
+                                    "[ECHO_4] skipped {} bytes of residual data; echo {:02X?} matches",
                                     skipped, be
                                 );
                             }
@@ -410,32 +419,38 @@ impl Preloader {
                         } else if i < 3 {
                             // Still filling the ring buffer; log the residual byte
                             trace!(
-                                "[ECHO_4] 跳过残余字节 0x{:02X} (第 {} 次)，等待 {:02X?}",
+                                "[ECHO_4] skipped residual byte 0x{:02X} (attempt {}), waiting for {:02X?}",
                                 buf[0],
                                 i + 1,
                                 be
                             );
                         } else {
                             trace!(
-                                "[ECHO_4] 窗口 {:02X?} 不匹配 {:02X?}，继续读取...",
+                                "[ECHO_4] window {:02X?} does not match {:02X?}; continuing to read...",
                                 window, be
                             );
                         }
                     } else {
                         trace!(
-                            "[ECHO_4] 填充环缓冲区：接收 0x{:02X} (已填充 {}/4)",
+                            "[ECHO_4] filling ring buffer: received 0x{:02X} (filled {}/4)",
                             buf[0], ring_filled
                         );
                     }
                 }
                 Err(e) => {
-                    trace!("[ECHO_4] 读取 0x{:08X} 超时/错误 (第 {} 次): {}", val, i, e);
+                    trace!(
+                        "[ECHO_4] read 0x{:08X} timeout/error (attempt {}): {}",
+                        val, i, e
+                    );
                     return Ok(false);
                 }
             }
         }
 
-        trace!("[ECHO_4] 8 次读取后仍未匹配 {:02X?}，残余数据过多", be);
+        trace!(
+            "[ECHO_4] no match after 8 reads: {:02X?}; too much residual data",
+            be
+        );
         self.flush_input_quick();
         Ok(false)
     }
@@ -460,7 +475,7 @@ impl Preloader {
     /// Python: echo(Cmd.GET_HW_CODE.value) → rbyte(4) → unpack(">HH")
     pub fn get_hw_code(&mut self) -> Result<u16, String> {
         if !self.sendcmd(0xFD)? {
-            return Err("获取 HW code 失败: echo 0xFD 不匹配".into());
+            return Err("Failed to get the HW code: echo 0xFD mismatch".into());
         }
         let mut buf = [0u8; 4];
         self.device
@@ -475,7 +490,7 @@ impl Preloader {
     /// Python mtk_preloader.py:517-542: echo(0xD8) → rbyte(6) → unpack(">IH")
     pub fn get_target_config(&mut self) -> Result<TargetConfig, String> {
         if !self.sendcmd(0xD8)? {
-            return Err("获取 target config 失败: echo 0xD8 不匹配".into());
+            return Err("Failed to get the target config: echo 0xD8 mismatch".into());
         }
 
         let mut buf = [0u8; 6];

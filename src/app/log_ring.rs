@@ -112,7 +112,7 @@ mod tests {
     fn stats_and_snapshot_work() {
         init(64);
         let (_, cap) = stats();
-        assert!(cap >= 64, "容量已初始化");
+        assert!(cap >= 64, "Capacity initialized");
         record_tagged("alpha", EntryLevel::Info);
         let snap = snapshot();
         assert!(
@@ -129,7 +129,7 @@ mod tests {
         let line = jsonl
             .lines()
             .find(|l| l.contains("beta"))
-            .expect("应含刚写入的条目");
+            .expect("Should contain the just-written entry");
         let parsed = crate::trace::log_entry::LogEntry::from_json_line(line).unwrap();
         assert_eq!(parsed.message, "beta \"quoted\"");
     }

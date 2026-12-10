@@ -46,36 +46,42 @@ impl fmt::Display for SparseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SparseError::TooShort { need, got } => {
-                write!(f, "sparse 数据不足：需要 {need} 字节，实际 {got}")
+                write!(f, "insufficient sparse data: need {need} bytes, got {got}")
             }
             SparseError::BadMagic(m) => {
                 write!(
                     f,
-                    "非 Android sparse：magic=0x{m:08X}（期望 0x{SPARSE_MAGIC:08X}）"
+                    "Not an Android sparse image: magic=0x{m:08X} (expected 0x{SPARSE_MAGIC:08X})"
                 )
             }
             SparseError::UnsupportedVersion { major, minor } => {
-                write!(f, "不支持的 sparse 版本 {major}.{minor}（仅支持 1.x）")
+                write!(
+                    f,
+                    "Unsupported sparse version {major}.{minor} (only 1.x is supported)"
+                )
             }
             SparseError::BadHeaderSize {
                 file_hdr_sz,
                 chunk_hdr_sz,
             } => write!(
                 f,
-                "sparse 头部尺寸非法：file_hdr_sz={file_hdr_sz} chunk_hdr_sz={chunk_hdr_sz}"
+                "invalid sparse header sizes: file_hdr_sz={file_hdr_sz} chunk_hdr_sz={chunk_hdr_sz}"
             ),
-            SparseError::ZeroBlockSize => write!(f, "sparse 块大小为 0"),
-            SparseError::UnknownChunkType(t) => write!(f, "未知 sparse chunk 类型: 0x{t:04X}"),
+            SparseError::ZeroBlockSize => write!(f, "sparse block size is 0"),
+            SparseError::UnknownChunkType(t) => write!(f, "Unknown sparse chunk type: 0x{t:04X}"),
             SparseError::ChunkTruncated { index, need, got } => {
                 write!(
                     f,
-                    "sparse 第 {index} 个 chunk 被截断：需要 {need}，实际 {got}"
+                    "sparse chunk {index} is truncated: need {need}, got {got}"
                 )
             }
             SparseError::OutputOverflow { declared, produced } => {
-                write!(f, "sparse 展开溢出：声明 {declared}，实际 {produced}")
+                write!(
+                    f,
+                    "sparse expansion overflow: declared {declared}, produced {produced}"
+                )
             }
-            SparseError::Io(msg) => write!(f, "sparse IO 错误: {msg}"),
+            SparseError::Io(msg) => write!(f, "sparse IO error: {msg}"),
         }
     }
 }

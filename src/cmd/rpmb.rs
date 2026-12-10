@@ -50,7 +50,7 @@ fn parse_u32(v: &str, what: &str) -> Result<u32, String> {
     } else {
         s.parse::<u32>()
     };
-    parsed.map_err(|_| format!("{} 不是合法整数: {}", what, v))
+    parsed.map_err(|_| format!("{} is not a valid integer: {}", what, v))
 }
 
 /// Handle `rpmb` subcommands
@@ -65,7 +65,7 @@ pub fn cmd_rpmb(da: &mut DAXFlash, args: &[String]) -> Result<(), String> {
         "read" | "r" => cmd_read(da, rest),
         "write" | "w" => cmd_write(da, rest),
         other => Err(format!(
-            "未知 rpmb 子命令: {}（可用: info/init/set-key/read/write）",
+            "Unknown rpmb subcommand: {} (available: info/init/set-key/read/write)",
             other
         )),
     }
@@ -73,18 +73,18 @@ pub fn cmd_rpmb(da: &mut DAXFlash, args: &[String]) -> Result<(), String> {
 
 fn cmd_info(da: &mut DAXFlash) -> Result<(), String> {
     let size = da.rpmb_size().unwrap_or(0);
-    println!("{}", "═══ RPMB 信息 ═══".bold());
-    println!("  容量        : {}", proto::fmt_rpmb_size(size));
-    println!("  帧大小      : {} 字节", proto::RPMB_FRAME_LEN);
+    println!("{}", "═══ RPMB info ═══".bold());
+    println!("  capacity      : {}", proto::fmt_rpmb_size(size));
+    println!("  frame size    : {} bytes", proto::RPMB_FRAME_LEN);
     if size > 0 {
-        println!("  扇区数      : {}", size / proto::RPMB_FRAME_LEN as u64);
+        println!("  sector count  : {}", size / proto::RPMB_FRAME_LEN as u64);
     }
     println!(
-        "  DA 扩展     : {}",
+        "  DA extension  : {}",
         if da.daext {
-            "已启用".green()
+            "Enabled".green()
         } else {
-            "未启用（RPMB 命令不可用）".red()
+            "Not enabled (RPMB commands unavailable)".red()
         }
     );
     println!();
@@ -96,15 +96,15 @@ fn cmd_init(da: &mut DAXFlash, args: &[String]) -> Result<(), String> {
     let parsed = match key {
         Some(v) => {
             let k = proto::parse_key_hex(v)?;
-            println!("{}", "  ⚠ 将先烧写指定的 RPMB 密钥，此操作不可逆".yellow());
+            println!("{}", "  Warning: the specified RPMB key will be programmed first; this operation is irreversible".yellow());
             Some(k)
         }
         None => None,
     };
     let derived = da.custom_rpmb_init(parsed.as_ref().map(|k| k.as_slice()))?;
     match derived {
-        Some(k) => println!("  {} {}", "派生密钥:".dimmed(), proto_hex(&k)),
-        None => println!("  {}", "RPMB 会话已初始化".green()),
+        Some(k) => println!("  {} {}", "Derived key:".dimmed(), proto_hex(&k)),
+        None => println!("  {}", "RPMB session initialized".green()),
     }
     Ok(())
 }
@@ -116,14 +116,14 @@ fn cmd_set_key(da: &mut DAXFlash, args: &[String]) -> Result<(), String> {
         .iter()
         .find(|s| !s.starts_with("--"))
         .copied()
-        .ok_or("用法: rpmb set-key <32字节hex|random> --yes")?;
+        .ok_or("Usage: rpmb set-key <32-byte hex|random> --yes")?;
 
     let key = if spec.eq_ignore_ascii_case("random") {
         let k = proto::generate_key();
-        println!("  {} {}", "已生成随机密钥:".dimmed(), proto_hex(&k));
+        println!("  {} {}", "Generated a random key:".dimmed(), proto_hex(&k));
         println!(
             "{}",
-            "  请立即抄录保存，写入设备后将无法再次读出".yellow().bold()
+            "  transcribe and save it now; it cannot be read back after being written to the device".yellow().bold()
         );
         k
     } else {
@@ -133,16 +133,16 @@ fn cmd_set_key(da: &mut DAXFlash, args: &[String]) -> Result<(), String> {
     if !confirmed {
         println!(
             "{}",
-            "⚠ RPMB 密钥写入不可逆：确认无误后追加 --yes 重新执行"
+            "Warning: RPMB key write is irreversible; append --yes to re-run once confirmed"
                 .yellow()
                 .bold()
         );
-        println!("  待写入密钥: {}", proto_hex(&key));
+        println!("  key to write: {}", proto_hex(&key));
         return Ok(());
     }
 
     da.custom_rpmb_set_key(&key)?;
-    println!("{}", "RPMB 密钥已写入并通过回显校验".green().bold());
+    println!("{}", "RPMB key written and echo-verified".green().bold());
     Ok(())
 }
 
@@ -158,7 +158,7 @@ fn cmd_read(da: &mut DAXFlash, args: &[String]) -> Result<(), String> {
     let file = args
         .iter()
         .find(|s| !s.starts_with("--"))
-        .ok_or("用法: rpmb read <file> [--sector N] [--sectors N]")?;
+        .ok_or("Usage: rpmb read <file> [--sector N] [--sectors N]")?;
 
     let sectors = match sectors {
         Some(n) => n,
@@ -166,22 +166,25 @@ fn cmd_read(da: &mut DAXFlash, args: &[String]) -> Result<(), String> {
             // Read the whole partition when not specified
             let size = da.rpmb_size().unwrap_or(0);
             if size == 0 {
-                return Err("无法获取 RPMB 容量，请用 --sectors 指定扇区数".to_string());
+                return Err(
+                    "Cannot determine RPMB capacity; use --sectors to specify the sector count"
+                        .to_string(),
+                );
             }
             (size / proto::RPMB_FRAME_LEN as u64).min(u32::MAX as u64) as u32
         }
     };
     info!(
-        "读取 RPMB: sector=0x{:X}, sectors={} ({})",
+        "Reading RPMB: sector=0x{:X}, sectors={} ({})",
         sector,
         sectors,
         proto::fmt_rpmb_size(sectors as u64 * 0x100)
     );
     let data = da.custom_rpmb_read(sector, sectors)?;
-    std::fs::write(file, &data).map_err(|e| format!("写入 {} 失败: {}", file, e))?;
+    std::fs::write(file, &data).map_err(|e| format!("Failed to write {}: {}", file, e))?;
     println!(
         "{}",
-        format!("RPMB 已读取到 {}（{} 字节）", file, data.len()).green()
+        format!("RPMB read to {} ({} bytes)", file, data.len()).green()
     );
     Ok(())
 }
@@ -195,14 +198,18 @@ fn cmd_write(da: &mut DAXFlash, args: &[String]) -> Result<(), String> {
     let file = args
         .iter()
         .find(|s| !s.starts_with("--"))
-        .ok_or("用法: rpmb write <file> [--sector N] --yes")?;
+        .ok_or("Usage: rpmb write <file> [--sector N] --yes")?;
 
-    let mut data = std::fs::read(file).map_err(|e| format!("读取 {} 失败: {}", file, e))?;
+    let mut data = std::fs::read(file).map_err(|e| format!("Failed to read {}: {}", file, e))?;
     if !data.len().is_multiple_of(proto::RPMB_FRAME_LEN) {
         let pad = proto::RPMB_FRAME_LEN - data.len() % proto::RPMB_FRAME_LEN;
         println!(
             "{}",
-            format!("文件长度不是 0x100 整数倍，末尾补 0x{:X} 字节 0x00", pad).yellow()
+            format!(
+                "File length is not a multiple of 0x100; appending 0x{:X} bytes of 0x00",
+                pad
+            )
+            .yellow()
         );
         data.resize(data.len() + pad, 0);
     }
@@ -211,7 +218,7 @@ fn cmd_write(da: &mut DAXFlash, args: &[String]) -> Result<(), String> {
         println!(
             "{}",
             format!(
-                "⚠ 即将写入 {} 字节到 RPMB sector 0x{:X}，确认后追加 --yes",
+                "Warning: about to write {} bytes to RPMB sector 0x{:X}; append --yes to confirm",
                 data.len(),
                 sector
             )
@@ -224,7 +231,7 @@ fn cmd_write(da: &mut DAXFlash, args: &[String]) -> Result<(), String> {
     da.custom_rpmb_write(sector, &data)?;
     println!(
         "{}",
-        format!("RPMB 写入完成（{} 字节）", data.len()).green()
+        format!("RPMB write complete ({} bytes)", data.len()).green()
     );
     Ok(())
 }

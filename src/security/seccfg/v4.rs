@@ -27,7 +27,7 @@ impl SecCfgV4 {
     /// Parse seccfg V4 data
     pub(crate) fn parse(data: &[u8]) -> Result<SecCfgV4, String> {
         if data.len() < 28 {
-            return Err("seccfg 数据太小，无法解析 V4 头部".to_string());
+            return Err("seccfg data too small to parse a V4 header".to_string());
         }
 
         let magic = u32::from_le_bytes(data[0..4].try_into().unwrap());
@@ -42,7 +42,7 @@ impl SecCfgV4 {
 
         if magic != Self::MAGIC || endflag != Self::ENDFLAG {
             return Err(format!(
-                "非 V4 seccfg 结构 (magic=0x{:08X}, endflag=0x{:08X})",
+                "Not a V4 seccfg structure (magic=0x{:08X}, endflag=0x{:08X})",
                 magic, endflag
             ));
         }
@@ -53,7 +53,7 @@ impl SecCfgV4 {
         let enc_hash = if seccfg_size >= 0x20 && data.len() >= seccfg_size {
             data[seccfg_size - 0x20..seccfg_size].to_vec()
         } else {
-            return Err("seccfg_size 太小，无法读取 HACC 签名".to_string());
+            return Err("seccfg_size too small to read the HACC signature".to_string());
         };
 
         let seccfg_header: [u8; 28] = [
@@ -120,7 +120,7 @@ impl SecCfgV4 {
 
         // Log the parse result (dm_verity_state/sboot_runtime help diagnose dm-verity and sboot runtime)
         info!(
-            "seccfg V4 解析成功: hwtype={}, lock_state=0x{:08X}, dm_verity_state=0x{:08X}, sboot_runtime=0x{:08X}",
+            "seccfg V4 parsed: hwtype={}, lock_state=0x{:08X}, dm_verity_state=0x{:08X}, sboot_runtime=0x{:08X}",
             v4.hwtype, v4.lock_state, v4.dm_verity_state, v4.sboot_runtime
         );
 

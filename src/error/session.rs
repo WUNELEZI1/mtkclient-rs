@@ -20,9 +20,11 @@ pub enum SessionError {
 impl fmt::Display for SessionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            SessionError::StateFileCorrupted(msg) => write!(f, "会话状态文件损坏: {}", msg),
-            SessionError::DeviceMismatch(msg) => write!(f, "设备指纹不匹配: {}", msg),
-            SessionError::DaNotLoaded => write!(f, "DA 尚未加载"),
+            SessionError::StateFileCorrupted(msg) => {
+                write!(f, "Session state file corrupt: {}", msg)
+            }
+            SessionError::DeviceMismatch(msg) => write!(f, "Device fingerprint mismatch: {}", msg),
+            SessionError::DaNotLoaded => write!(f, "DA not loaded yet"),
         }
     }
 }

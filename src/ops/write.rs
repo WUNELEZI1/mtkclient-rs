@@ -42,16 +42,16 @@ impl Op for WriteOp {
 
     fn run(&self, ctx: &mut OpCtx<'_>) -> Result<OpOutcome, String> {
         let meta = std::fs::metadata(&self.file)
-            .map_err(|e| format!("无法读取镜像 {}: {}", self.file, e))?;
+            .map_err(|e| format!("Cannot read image {}: {}", self.file, e))?;
         let file_size = meta.len();
         if file_size == 0 {
-            return Err(format!("镜像 {} 为空", self.file));
+            return Err(format!("Image {} is empty", self.file));
         }
 
         let span = ctx.session.find_partition(&self.part)?;
         if file_size > span.size {
             return Err(format!(
-                "镜像 {} 字节 > 分区 {} 容量 {} 字节，拒绝写入（不做截断）",
+                "Image {} bytes > partition {} capacity {} bytes; refusing to write (no truncation)",
                 file_size, self.part, span.size
             ));
         }
@@ -68,7 +68,10 @@ impl Op for WriteOp {
             ctx.confirm_action(
                 "write",
                 danger_for_partition(&self.part),
-                &format!("写入重点分区 {} ({} 字节)", self.part, file_size),
+                &format!(
+                    "Writing critical partition {} ({} bytes)",
+                    self.part, file_size
+                ),
             )?;
         }
 
@@ -80,7 +83,7 @@ impl Op for WriteOp {
         let (start, tracker) = match cp {
             Some(c) => {
                 warn!(
-                    "断点续传: {} 已写 {}/{} 字节（{:.1}%），从 0x{:X} 继续",
+                    "Resume: {} has written {}/{} bytes ({:.1}%), continuing from 0x{:X}",
                     self.part,
                     c.written,
                     total,
@@ -91,7 +94,7 @@ impl Op for WriteOp {
                 // continuing would leave bad data in the partition while the user believes it resumed.
                 self.verify_prefix(ctx, span.addr, &c.chunks)?;
                 info!(
-                    "续传前置校验通过: {} 个 CRC 分块（共 {} 字节）",
+                    "Resume pre-check passed: {} CRC chunks ({} bytes total)",
                     c.chunks.len(),
                     c.written
                 );
@@ -107,11 +110,11 @@ impl Op for WriteOp {
             crate::ops::checkpoint::file_signature(&self.file).unwrap_or((file_size, 0));
 
         let mut src = std::fs::File::open(&self.file)
-            .map_err(|e| format!("打开镜像 {} 失败: {}", self.file, e))?;
+            .map_err(|e| format!("Failed to open image {}: {}", self.file, e))?;
         if start > 0 {
             use std::io::Seek;
             src.seek(std::io::SeekFrom::Start(start))
-                .map_err(|e| format!("seek 失败: {}", e))?;
+                .map_err(|e| format!("seek failed: {}", e))?;
         }
         let tracker = Rc::new(RefCell::new(tracker));
         let mut padded = PaddedReader {
@@ -129,7 +132,7 @@ impl Op for WriteOp {
                     if written - last_persisted >= PERSIST_INTERVAL {
                         // Count only device-confirmed bytes, so prefetched but unwritten data is not included.
                         if let Err(e) = tracker.borrow_mut().sync_from_file(&file, written) {
-                            warn!("计算分块 CRC 失败: {}", e);
+                            warn!("Failed to compute chunk CRC: {}", e);
                         }
                         let chunks = tracker.borrow().snapshot();
                         let c = WriteCheckpoint {
@@ -149,7 +152,7 @@ impl Op for WriteOp {
                                 // can re-save it; only fully-persisted data is ever registered.
                                 super::self_heal::register_checkpoint(&c, &file);
                             }
-                            Err(e) => warn!("保存续传状态失败: {}", e),
+                            Err(e) => warn!("Failed to save resume state: {}", e),
                         }
                         last_persisted = written;
                     }
@@ -176,7 +179,7 @@ impl Op for WriteOp {
                 }
             }
             return Err(format!(
-                "{}\n已保存断点：重跑同一条命令即可从断点继续（{}）",
+                "{}\nCheckpoint saved: re-run the same command to resume from it ({})",
                 e,
                 WriteCheckpoint::path_for(&self.file).display()
             ));
@@ -192,14 +195,17 @@ impl Op for WriteOp {
         if do_verify {
             // A verify failure means the existing prefix is untrusted (another machine / flashed meanwhile),
             // so the checkpoint must be invalidated or it will keep resuming from a wrong offset.
-            info!("回读校验 {} 字节...", total);
+            info!("Readback verification of {} bytes...", total);
             if let Err(e) = self.verify_range(ctx, span.addr, total) {
                 WriteCheckpoint::clear(&self.file);
                 super::self_heal::clear_checkpoint();
-                return Err(format!("{}\n已作废本次断点，请重跑同一条命令从头写入", e));
+                return Err(format!(
+                    "{}\nCheckpoint discarded; re-run the same command to write from the start",
+                    e
+                ));
             }
             verified = total;
-            info!("校验通过: {} 字节一致", verified);
+            info!("Verification passed: {} bytes match", verified);
         }
 
         WriteCheckpoint::clear(&self.file);
@@ -209,20 +215,20 @@ impl Op for WriteOp {
         super::avb_guard::warn_after_write(ctx.session, &self.part);
 
         info!(
-            "写入完成: {} -> {} ({} 字节{})",
+            "Write complete: {} -> {} ({} bytes{})",
             self.file,
             self.part,
             file_size,
-            if start > 0 { "，含续传" } else { "" }
+            if start > 0 { ", with resume" } else { "" }
         );
 
         Ok(OpOutcome {
             summary: format!(
-                "{} -> {}（{} 字节{}）",
+                "{} -> {} ({} bytes{})",
                 self.file,
                 self.part,
                 file_size,
-                if start > 0 { "，续传" } else { "" }
+                if start > 0 { ", resume" } else { "" }
             ),
             artifacts: Vec::new(),
             facts: vec![
@@ -253,7 +259,7 @@ impl WriteOp {
                 let dev = ctx.session.read_flash(addr + c.offset + off, take)?;
                 if dev.len() as u64 != take {
                     return Err(format!(
-                        "断点校验读回长度不符 @0x{:X}（期望 {} 实际 {}）",
+                        "Checkpoint verification readback length mismatch @0x{:X} (expected {} got {})",
                         c.offset + off,
                         take,
                         dev.len()
@@ -265,9 +271,9 @@ impl WriteOp {
             let got = hasher.finalize();
             if got != c.crc {
                 return Err(format!(
-                    "断点数据已损坏 @0x{:X}（块 CRC 期望 0x{:08X} 实际 0x{:08X}）。\
-                     设备里的已写前缀与断点记录不符，继续写会留下坏数据；\
-                     请删除 {} 后从头写入",
+                    "Checkpoint data corrupt @0x{:X} (chunk CRC expected 0x{:08X}, got 0x{:08X}). \
+                     The written prefix on the device does not match the checkpoint; continuing would leave bad data; \
+                     delete {} and write from the start",
                     c.offset,
                     c.crc,
                     got,
@@ -280,8 +286,8 @@ impl WriteOp {
 
     /// Read back and compare chunk by chunk (covering `[addr, addr+total)`).
     fn verify_range(&self, ctx: &mut OpCtx<'_>, addr: u64, total: u64) -> Result<(), String> {
-        let mut src =
-            std::fs::File::open(&self.file).map_err(|e| format!("重新打开镜像失败: {}", e))?;
+        let mut src = std::fs::File::open(&self.file)
+            .map_err(|e| format!("Failed to reopen image: {}", e))?;
         let mut offset = 0u64;
         let mut buf = vec![0u8; VERIFY_CHUNK as usize];
         while offset < total {
@@ -289,7 +295,10 @@ impl WriteOp {
             let n = read_full(&mut src, &mut buf[..take as usize])?;
             let device = ctx.session.read_flash(addr + offset, take)?;
             if device.len() as u64 != take {
-                return Err(format!("校验读回长度不符 @0x{:X}", addr + offset));
+                return Err(format!(
+                    "Readback verification length mismatch @0x{:X}",
+                    addr + offset
+                ));
             }
             let mut expect = buf[..take as usize].to_vec();
             // Zero-pad a short tail block (the write pads the same way)
@@ -303,7 +312,7 @@ impl WriteOp {
                     .position(|(a, b)| a != b)
                     .unwrap_or(0);
                 return Err(format!(
-                    "校验失败 @0x{:X}（首个不一致字节在 0x{:X}）",
+                    "Verification failed @0x{:X} (first mismatching byte at 0x{:X})",
                     addr + offset,
                     addr + offset + pos as u64
                 ));
@@ -321,7 +330,7 @@ fn read_full(src: &mut std::fs::File, buf: &mut [u8]) -> Result<usize, String> {
     while n < buf.len() {
         let r = src
             .read(&mut buf[n..])
-            .map_err(|e| format!("读取镜像失败: {}", e))?;
+            .map_err(|e| format!("Failed to read image: {}", e))?;
         if r == 0 {
             break;
         }

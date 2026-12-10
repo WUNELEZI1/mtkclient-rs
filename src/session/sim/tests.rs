@@ -13,8 +13,8 @@ fn clean_device_enables_da_extensions() {
     let dev = VirtualDevice::from_preset("v5-clean").unwrap();
     let mut s = SimSession::new(dev).with_da(da_bytes());
     s.load_da().unwrap();
-    assert!(s.daext(), "干净设备应启用 DA extensions");
-    let r = s.boot_to_result().expect("boot_to 应被记录");
+    assert!(s.daext(), "A clean device should enable DA extensions");
+    let r = s.boot_to_result().expect("boot_to should be recorded");
     assert_eq!(r.status1, 0);
 }
 
@@ -24,8 +24,11 @@ fn boot_to_status1_error_disables_da_extensions() {
     let dev = VirtualDevice::from_preset("v5-daext-reject").unwrap();
     let mut s = SimSession::new(dev).with_da(da_bytes());
     s.load_da().unwrap();
-    assert!(!s.daext(), "status1 报错时 DA extensions 不应启用");
-    let r = s.boot_to_result().expect("boot_to 应被记录");
+    assert!(
+        !s.daext(),
+        "DA extensions should not be enabled when status1 reports an error"
+    );
+    let r = s.boot_to_result().expect("boot_to should be recorded");
     assert_eq!(r.status1, 0xC001_0004);
     assert!(!r.accepted());
 }
@@ -35,7 +38,10 @@ fn custom_ack_reject_disables_da_extensions() {
     let dev = VirtualDevice::from_preset("v5-daext-noack").unwrap();
     let mut s = SimSession::new(dev).with_da(da_bytes());
     s.load_da().unwrap();
-    assert!(!s.daext(), "CUSTOM_ACK 拒绝时 DA extensions 不应启用");
+    assert!(
+        !s.daext(),
+        "DA extensions should not be enabled when CUSTOM_ACK is rejected"
+    );
     let r = s.boot_to_result().unwrap();
-    assert!(r.accepted(), "boot_to 本身成功");
+    assert!(r.accepted(), "boot_to itself succeeded");
 }

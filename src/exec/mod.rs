@@ -41,15 +41,24 @@ pub enum ExecError {
 impl std::fmt::Display for ExecError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ExecError::Plan(e) => write!(f, "规划失败: {}", e),
-            ExecError::Step { step, msg } => write!(f, "步骤 {} 失败: {}", step, msg),
+            ExecError::Plan(e) => write!(f, "Planning failed: {}", e),
+            ExecError::Step { step, msg } => write!(f, "Step {} failed: {}", step, msg),
             ExecError::NoProgress { step, missing } => {
-                write!(f, "步骤 {} 未产生预期能力: {}", step, missing.join(","))
+                write!(
+                    f,
+                    "Step {} did not produce the expected capability: {}",
+                    step,
+                    missing.join(",")
+                )
             }
             ExecError::Incomplete { missing } => {
-                write!(f, "执行结束仍缺能力: {}", missing.join(","))
+                write!(
+                    f,
+                    "Capabilities still missing after execution: {}",
+                    missing.join(",")
+                )
             }
-            ExecError::Op(m) => write!(f, "操作失败: {}", m),
+            ExecError::Op(m) => write!(f, "Operation failed: {}", m),
         }
     }
 }
@@ -131,7 +140,7 @@ impl Executor {
                 ExecError::Plan(e)
             })?;
 
-        log::debug!("[exec] 执行后端: {}", session.label());
+        log::debug!("[exec] execution backend: {}", session.label());
         // Human-readable (includes gap / selected / alternatives / reason)
         print!("{}", decision.log.human());
         // Structured decision log: emitted from --log 2 (by default only the human-readable selected/reason is kept,
@@ -141,7 +150,7 @@ impl Executor {
         }
         if let Some(alt) = decision.alternatives.first() {
             trace!(
-                "[exec] 次优路径 (cost={}): {}",
+                "[exec] suboptimal path (cost={}): {}",
                 alt.cost.total(),
                 alt.labels().join(" -> ")
             );
@@ -193,7 +202,7 @@ impl Executor {
                 .filter(|c| acquired.contains(**c) && !before.contains(**c))
                 .map(|c| c.label())
                 .collect();
-            trace!("[exec] 能力增量: [{}]", gained.join(","));
+            trace!("[exec] capability gain: [{}]", gained.join(","));
             gains.push((label, gained));
         }
 
@@ -206,7 +215,7 @@ impl Executor {
             return Err(ExecError::Incomplete { missing });
         }
         trace!(
-            "[exec] 能力齐备: [{}]",
+            "[exec] capabilities complete: [{}]",
             Capability::ALL
                 .iter()
                 .filter(|c| acquired.contains(**c))
@@ -222,7 +231,7 @@ impl Executor {
             confirm: &mut self.confirm,
         };
         let outcome = op.run(&mut ctx).map_err(ExecError::Op)?;
-        info!("[exec] 完成: {}", outcome.summary);
+        info!("[exec] complete: {}", outcome.summary);
         if !outcome.facts.is_empty() {
             log::debug!(
                 "[exec] facts: {}",
@@ -251,7 +260,10 @@ impl Executor {
             PlanStep::DaLoad(_) => session.load_da(),
             PlanStep::ParamAdjust("open_storage") => session.open_storage(),
             PlanStep::ParamAdjust("parse_gpt") => session.parse_gpt(),
-            other => Err(format!("执行器尚未支持该步骤: {}", other.label())),
+            other => Err(format!(
+                "Executor does not yet support this step: {}",
+                other.label()
+            )),
         };
         res.map_err(|msg| ExecError::Step { step: label, msg })
     }
@@ -295,7 +307,7 @@ mod tests {
     use crate::transport::vdev::VirtualDevice;
 
     fn sim(preset: &str) -> SimSession {
-        let dev = VirtualDevice::from_preset(preset).expect("预设存在");
+        let dev = VirtualDevice::from_preset(preset).expect("Preset exists");
         SimSession::new(dev).with_da(vec![0xABu8; 4096])
     }
 
@@ -309,10 +321,10 @@ mod tests {
         let info = s.device_info().unwrap();
         assert!(
             info.security.sla(),
-            "SLA 标志未传入 DeviceInfo: {:?}",
+            "SLA flag not passed to DeviceInfo: {:?}",
             info.security
         );
-        assert!(!info.security.daa(), "不应有 DAA 标志");
+        assert!(!info.security.daa(), "There should be no DAA flag");
         assert!(info.security.requires_da_bypass());
     }
 
@@ -322,7 +334,11 @@ mod tests {
         s.load_da().unwrap();
         s.open_storage().unwrap();
         let info = s.device_info().unwrap();
-        assert_eq!(info.security.raw(), 0, "干净设备不应有安全标志");
+        assert_eq!(
+            info.security.raw(),
+            0,
+            "A clean device should have no security flags"
+        );
     }
 
     #[test]
@@ -335,7 +351,7 @@ mod tests {
         let info = s.device_info().unwrap();
         assert!(
             info.health.needs_warning(),
-            "老化画像应触发健康告警: {:?}",
+            "The wear profile should trigger a health warning: {:?}",
             info.health
         );
         assert_eq!(
@@ -374,7 +390,7 @@ mod tests {
         let mut s = sim("v5-clean");
         let r = Executor::new(Mode::Auto)
             .execute(&PrintGptOp, &mut s, false, 0)
-            .expect("闭环应成功");
+            .expect("The closed loop should succeed");
         assert_eq!(r.decision.goal, "printgpt");
         assert_eq!(
             r.decision.selected_steps,
@@ -386,7 +402,10 @@ mod tests {
         );
         // Decision cost matches manual calculation: 3 steps * 100 + 1 DA * 200 + 1900ms/10
         assert_eq!(r.decision.selected_cost, 690);
-        assert!(!r.decision.alternatives.is_empty(), "至少给出两条路");
+        assert!(
+            !r.decision.alternatives.is_empty(),
+            "Should give at least two paths"
+        );
         // Every step genuinely increased capabilities
         let gained: Vec<&str> = r.gains.iter().flat_map(|(_, g)| g.clone()).collect();
         assert!(gained.contains(&"da_loaded"));
@@ -412,7 +431,10 @@ mod tests {
             .unwrap();
         assert_eq!(r.executed[0], "exploit(kamakiri2)");
         assert!(r.gains[0].1.contains(&"safety_bypassed"));
-        assert!(r.decision.selected_cost > 690, "绕过必然更贵");
+        assert!(
+            r.decision.selected_cost > 690,
+            "Bypass must be more expensive"
+        );
     }
 
     #[test]
@@ -423,7 +445,7 @@ mod tests {
             .unwrap();
         assert!(
             !r.executed.iter().any(|x| x.contains("exploit")),
-            "V6 不应出现 BROM exploit: {:?}",
+            "V6 should not produce a BROM exploit: {:?}",
             r.executed
         );
         assert!(r.executed[0].contains("da_load(V6"));
@@ -446,16 +468,16 @@ mod tests {
             .unwrap_err();
         match err {
             ExecError::Step { step, msg } => {
-                assert!(step.contains("da_load"), "实际: {}", step);
+                assert!(step.contains("da_load"), "actual: {}", step);
                 // The flaky profile injects via `fault=silent`; silent = disconnected, reported as "disconnected"
                 // (non-retryable, fails immediately), and must not be treated as a retryable transient timeout.
                 assert!(
-                    msg.contains("断开") || msg.contains("超时"),
-                    "实际: {}",
+                    msg.contains("device disconnected") || msg.contains("timeout"),
+                    "actual: {}",
                     msg
                 );
             }
-            other => panic!("应为步骤错误: {:?}", other),
+            other => panic!("Should be a step error: {:?}", other),
         }
     }
 
@@ -477,6 +499,6 @@ mod tests {
         let err = Executor::new(Mode::Auto)
             .execute(&PrintGptOp, &mut s, false, 0)
             .unwrap_err();
-        assert!(matches!(err, ExecError::Plan(_)), "实际: {:?}", err);
+        assert!(matches!(err, ExecError::Plan(_)), "actual: {:?}", err);
     }
 }

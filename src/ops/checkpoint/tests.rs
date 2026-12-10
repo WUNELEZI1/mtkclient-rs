@@ -74,7 +74,7 @@ fn gpt_change_invalidates_checkpoint() {
     cp.save(&f).unwrap();
     let err =
         WriteCheckpoint::load_checked(&f, "boot_a", 0x100000, 2048, Some(0xBEEF)).unwrap_err();
-    assert!(err.contains("分区表已变化"), "实际: {}", err);
+    assert!(err.contains("Partition table changed"), "actual: {}", err);
     WriteCheckpoint::clear(&f);
 }
 
@@ -93,7 +93,7 @@ fn missing_gap_in_chunks_is_rejected() {
     cp.save(&f).unwrap();
     let err =
         WriteCheckpoint::load_checked(&f, "boot_a", 0x100000, 2048, Some(0xDEAD_BEEF)).unwrap_err();
-    assert!(err.contains("CRC 清单不完整"), "实际: {}", err);
+    assert!(err.contains("CRC list is incomplete"), "actual: {}", err);
     WriteCheckpoint::clear(&f);
 }
 
@@ -107,7 +107,7 @@ fn corrupt_checkpoint_is_rejected_not_ignored() {
     assert!(WriteCheckpoint::parse("garbage").is_none());
     assert!(
         WriteCheckpoint::load_checked(&f, "boot_a", 0, 100, None).is_err(),
-        "损坏的断点必须报错，不能静默当成没有断点"
+        "A corrupt checkpoint must raise an error, not be silently treated as absent"
     );
     WriteCheckpoint::clear(&f);
 }
@@ -118,7 +118,11 @@ fn tracker_splits_chunks_and_matches_oneshot_crc() {
     let mut t = CrcTracker::new(1024);
     t.feed(&data[..1500]);
     t.feed(&data[1500..]);
-    assert_eq!(t.completed_chunks(), 2, "末块未满，不应计入已完成块");
+    assert_eq!(
+        t.completed_chunks(),
+        2,
+        "Last block is not full; it should not count as a completed block"
+    );
     let snap = t.snapshot();
     assert_eq!(snap.len(), 3);
     assert_eq!(snap[0].len, 1024);
@@ -172,6 +176,6 @@ fn crc_table_matches_bitwise_reference() {
     assert_eq!(
         crc32(data),
         0xCBF4_3926,
-        "标准校验向量 123456789 → 0xCBF43926"
+        "Standard test vector 123456789 -> 0xCBF43926"
     );
 }

@@ -46,7 +46,7 @@ impl UsbDevice {
         for attempt_count in 0..HANDSHAKE_MAX_ATTEMPTS {
             // Exit immediately on user cancel (Ctrl+C) instead of running through all retries
             if crate::cancel::force_requested() || crate::cancel::requested() {
-                return Err("握手已取消".to_string());
+                return Err("Handshake cancelled".to_string());
             }
             if attempt_count > 0 {
                 info!(
@@ -83,14 +83,14 @@ impl UsbDevice {
                 // echo write trace
                 usb_trace(
                     "TX",
-                    "USB设备::执行握手 echo_write",
+                    "UsbDevice::handshake echo_write",
                     &[HANDSHAKE_BYTE_SEQ[i]],
                 );
                 let mut r = [0u8; 1]; // the handshake echo reads only 1 byte at a time
                 match self.read(&mut r) {
                     Ok(n) if n > 0 => {
                         // echo read trace
-                        usb_trace("RX", "USB设备::执行握手 echo_read", &r[..n]);
+                        usb_trace("RX", "UsbDevice::handshake echo_read", &r[..n]);
                         let last_byte = r[n - 1];
                         // Accept both the inverted form (!sent byte, e.g. A0→5F) and the echo form (e.g. A0→A0)
                         // MTK response modes differ per transport medium/device; either hit advances.
@@ -114,13 +114,13 @@ impl UsbDevice {
                             }
                             if looks_like_da_residual_stream(&last_mismatch_byte) {
                                 return Err(
-                                    "BROM 握手读到疑似残留/错位响应流 (A1/0B)。请重新插拔或长按电源 10 秒，确认设备重新进入干净 BROM 后再试。"
+                                    "BROM handshake read a suspected stale/misaligned response stream (A1/0B). Replug the device or hold power for 10 seconds, confirm it re-enters a clean BROM, then retry."
                                         .to_string(),
                                 );
                             }
                             if handshake_should_restart_after_mismatch(mismatch_count) {
                                 info!(
-                                    "[USB] handshake mismatch 连续 {} 次，重新排空并开始下一轮",
+                                    "[USB] handshake mismatch {} times in a row; draining again and starting the next round",
                                     mismatch_count
                                 );
                                 success = false;

@@ -24,11 +24,11 @@ pub enum UsbError {
 impl fmt::Display for UsbError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            UsbError::NotFound => write!(f, "未找到 USB 设备"),
-            UsbError::OpenFailed(msg) => write!(f, "打开 USB 设备失败: {}", msg),
-            UsbError::Timeout => write!(f, "USB 传输超时"),
-            UsbError::InterfaceNotFound => write!(f, "未找到 USB 接口/端点"),
-            UsbError::CtrlTransferFailed => write!(f, "USB 控制传输失败"),
+            UsbError::NotFound => write!(f, "USB device not found"),
+            UsbError::OpenFailed(msg) => write!(f, "Failed to open the USB device: {}", msg),
+            UsbError::Timeout => write!(f, "USB transfer timeout"),
+            UsbError::InterfaceNotFound => write!(f, "USB interface/endpoint not found"),
+            UsbError::CtrlTransferFailed => write!(f, "USB control transfer failed"),
         }
     }
 }

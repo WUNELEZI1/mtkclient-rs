@@ -33,7 +33,7 @@ pub enum RingError {
 impl std::fmt::Display for RingError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            RingError::ZeroCapacity => write!(f, "环形缓冲容量为 0，无法写入"),
+            RingError::ZeroCapacity => write!(f, "Ring-buffer capacity is 0; cannot write"),
         }
     }
 }
@@ -135,7 +135,7 @@ mod tests {
         assert_eq!(
             got,
             vec![(2, "c"), (3, "d"), (4, "e")],
-            "最旧两条被覆盖，序号连续"
+            "The two oldest were overwritten; sequence is continuous"
         );
     }
 
@@ -153,7 +153,11 @@ mod tests {
             r.push(i).unwrap();
         }
         assert_eq!(r.len(), 4);
-        assert_eq!(r.slots.len(), 4, "槽位数恒定，不随写入增长");
+        assert_eq!(
+            r.slots.len(),
+            4,
+            "The slot count is constant and does not grow with writes"
+        );
         let got = r.drain_ordered();
         assert_eq!(got.len(), 4);
         assert_eq!(got.first().unwrap().seq, 9996);

@@ -22,7 +22,7 @@ struct RangeDecoder<'a> {
 impl<'a> RangeDecoder<'a> {
     fn new(data: &'a [u8]) -> Result<Self> {
         if data.len() < 5 {
-            return Err(Error::msg("LZMA: range decoder 输入少于 5 字节"));
+            return Err(Error::msg("LZMA: range decoder input shorter than 5 bytes"));
         }
         // Byte 0 is normally zero; `code` is the following 4 bytes read big-endian.
         let code = u32::from_be_bytes(data[1..5].try_into().expect("len>=5"));
@@ -176,7 +176,7 @@ impl LzmaState {
     pub(crate) fn new(lc: u32, lp: u32, pb: u32) -> Result<Self> {
         if lc > 8 || lp > 4 || pb > 4 || lc + lp > 4 {
             return Err(Error::msg(format!(
-                "LZMA 属性非法: lc={lc} lp={lp} pb={pb}（要求 lc<=8,lp<=4,pb<=4,lc+lp<=4）"
+                "Invalid LZMA properties: lc={lc} lp={lp} pb={pb} (require lc<=8,lp<=4,pb<=4,lc+lp<=4)"
             )));
         }
         let mut s = Self {
@@ -205,7 +205,7 @@ impl LzmaState {
     /// Reset the probability model and state (the properties may change).
     pub(crate) fn reset(&mut self, lc: u32, lp: u32, pb: u32) -> Result<()> {
         if lc > 8 || lp > 4 || pb > 4 || lc + lp > 4 {
-            return Err(Error::msg("LZMA reset 属性非法"));
+            return Err(Error::msg("Invalid LZMA reset properties"));
         }
         self.lc = lc;
         self.lp = lp;
@@ -310,7 +310,7 @@ impl LzmaState {
 
         if out.len() < target_len {
             return Err(Error::msg(format!(
-                "LZMA 解压不足: {} < {}",
+                "Insufficient LZMA decompression: {} < {}",
                 out.len(),
                 target_len
             )));
@@ -330,10 +330,10 @@ impl LzmaState {
             let mpos = out
                 .len()
                 .checked_sub(self.rep[0] + 1)
-                .ok_or_else(|| Error::msg("LZMA matched literal 历史越界"))?;
+                .ok_or_else(|| Error::msg("LZMA matched literal history out of bounds"))?;
             let mut match_byte = *out
                 .get(mpos)
-                .ok_or_else(|| Error::msg("LZMA matched literal 历史越界"))?
+                .ok_or_else(|| Error::msg("LZMA matched literal history out of bounds"))?
                 as usize;
             while result < 0x100 {
                 let match_bit = (match_byte >> 7) & 1;
@@ -379,7 +379,7 @@ impl LzmaState {
 fn append_lz(out: &mut Vec<u8>, len: usize, dist: usize) -> Result<()> {
     if dist == 0 || dist > out.len() {
         return Err(Error::msg(format!(
-            "LZMA 距离越界: dist={dist}, 历史={}",
+            "LZMA distance out of bounds: dist={dist}, history={}",
             out.len()
         )));
     }

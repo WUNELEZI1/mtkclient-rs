@@ -154,6 +154,6 @@ impl SimSession {
         self.dev
             .events
             .iter()
-            .any(|e| e.contains("SIM exploit 接受"))
+            .any(|e| e.contains("SIM exploit accepted"))
     }
 }

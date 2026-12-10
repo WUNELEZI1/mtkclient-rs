@@ -21,15 +21,15 @@ impl<'a> DAXFlash<'a> {
         };
         let data = vec![boot_mode, com_type, com_id];
         self.send_devctrl(SET_META_BOOT_MODE, Some(&data))?;
-        info!("Meta boot 模式已设置为: {}", mode);
+        info!("Meta boot mode set to: {}", mode);
         Ok(())
     }
 
     /// Enable ADB in DA mode, then reboot into the system
     pub fn enable_adb_and_reboot(&mut self) -> Result<(), String> {
-        info!("在 DA 模式下开启 ADB...");
+        info!("Enabling ADB in DA mode...");
         self.set_meta("usb")?;
-        info!("重启设备进入系统...");
+        info!("Rebooting the device into the system...");
         self.boot_to(DA_EXT_BOOT_ADDR, &[], false, 0.0)?;
         Ok(())
     }
@@ -45,14 +45,14 @@ impl<'a> DAXFlash<'a> {
     pub fn cmd_peek(&mut self, addr: u64, size: u32) -> Result<Vec<u8>, String> {
         if !self.daext {
             return Err(format!(
-                "{}，无法执行 peek。请确保 DA 已成功加载。",
+                "{}, cannot execute peek. Ensure the DA was loaded successfully.",
                 crate::error::SessionError::DaNotLoaded
             ));
         }
 
-        info!("peek: 读取地址 0x{:08X}, 大小 {} 字节", addr, size);
+        info!("peek: read address 0x{:08X}, size {} bytes", addr, size);
         let data = self.readflash_data(addr, size as u64)?;
-        info!("peek: 成功读取 {} 字节", data.len());
+        info!("peek: successfully read {} bytes", data.len());
         Ok(data)
     }
 
@@ -67,14 +67,18 @@ impl<'a> DAXFlash<'a> {
     pub fn cmd_poke(&mut self, addr: u64, data: &[u8]) -> Result<(), String> {
         if !self.daext {
             return Err(format!(
-                "{}，无法执行 poke。请确保 DA 已成功加载。",
+                "{}, cannot execute poke. Ensure the DA was loaded successfully.",
                 crate::error::SessionError::DaNotLoaded
             ));
         }
 
-        info!("poke: 写入地址 0x{:08X}, 大小 {} 字节", addr, data.len());
+        info!(
+            "poke: wrote address 0x{:08X}, size {} bytes",
+            addr,
+            data.len()
+        );
         self.write_flash_data(addr, data, 1, 8)?;
-        info!("poke: 成功写入 {} 字节", data.len());
+        info!("poke: successfully wrote {} bytes", data.len());
         Ok(())
     }
 }

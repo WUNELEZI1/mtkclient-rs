@@ -292,7 +292,7 @@ impl TargetConfig {
     pub fn format_info(&self) -> String {
         let t = |b: bool| if b { "True" } else { "False" };
         format!(
-            "设备信息: 0x{:03X}\n  SBC: {} / SLA: {} / DAA: {}\n  \
+            "Device info: 0x{:03X}\n  SBC: {} / SLA: {} / DAA: {}\n  \
              EppParam: {} / RootCert: {} / SctrlCert: {}\n  \
              Mem Read Auth: {} / Mem Write Auth: {} / Cache Op Auth: {}",
             self.raw,

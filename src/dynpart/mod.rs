@@ -32,7 +32,9 @@ pub enum DynPartError {
 impl std::fmt::Display for DynPartError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            DynPartError::NotImplemented(what) => write!(f, "{} 尚未实现（Phase 2.3）", what),
+            DynPartError::NotImplemented(what) => {
+                write!(f, "{} not yet implemented (Phase 2.3)", what)
+            }
             DynPartError::InvalidExtent {
                 partition,
                 offset,
@@ -40,7 +42,7 @@ impl std::fmt::Display for DynPartError {
                 image_size,
             } => write!(
                 f,
-                "分区 {} 的 extent 越界: offset=0x{:X} length=0x{:X} 超出镜像 0x{:X}",
+                "Partition {} extent out of bounds: offset=0x{:X} length=0x{:X} exceeds image 0x{:X}",
                 partition, offset, length, image_size
             ),
         }

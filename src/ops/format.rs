@@ -33,7 +33,7 @@ impl Op for FormatOp {
     fn run(&self, ctx: &mut OpCtx<'_>) -> Result<OpOutcome, String> {
         let span = ctx.session.find_partition(&self.part)?;
         if span.size == 0 {
-            return Err(format!("分区 {} 大小为 0，无法格式化", self.part));
+            return Err(format!("Partition {} has size 0; cannot format", self.part));
         }
 
         let image = crate::fs::format_image_as(&self.fs, span.size)?;
@@ -42,7 +42,7 @@ impl Op for FormatOp {
             "format",
             danger_for_partition(&self.part),
             &format!(
-                "格式化 {} 为 {}（{} 字节镜像写入 {} 字节分区，原数据不可恢复）",
+                "Format {} as {} ({} byte image written to {} byte partition; original data is unrecoverable)",
                 self.part,
                 self.fs,
                 image.len(),
@@ -51,7 +51,7 @@ impl Op for FormatOp {
         )?;
 
         info!(
-            "格式化 {} 为 {}: 镜像 {} 字节 @ 0x{:X}",
+            "Format {} as {}: image {} bytes @ 0x{:X}",
             self.part,
             self.fs,
             image.len(),
@@ -77,7 +77,7 @@ impl Op for FormatOp {
         };
         if !magic_ok {
             return Err(format!(
-                "回读校验失败: {} 的 {} magic 未正确落盘（back.len={}）",
+                "Readback verification failed: {} magic of {} was not written correctly (back.len={})",
                 self.part,
                 self.fs,
                 back.len()
@@ -85,7 +85,7 @@ impl Op for FormatOp {
         }
 
         Ok(OpOutcome {
-            summary: format!("{} 已格式化为 {}", self.part, self.fs),
+            summary: format!("{} formatted as {}", self.part, self.fs),
             artifacts: Vec::new(),
             facts: vec![
                 ("partition".into(), self.part.clone()),

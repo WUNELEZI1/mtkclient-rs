@@ -68,8 +68,8 @@ impl XmlProtoError {
 impl fmt::Display for XmlProtoError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            XmlProtoError::Transport(m) => write!(f, "USB 传输错误: {}", m),
-            XmlProtoError::Protocol(m) => write!(f, "XML 协议错误: {}", m),
+            XmlProtoError::Transport(m) => write!(f, "USB transfer error: {}", m),
+            XmlProtoError::Protocol(m) => write!(f, "XML protocol error: {}", m),
             XmlProtoError::Xml(e) => write!(f, "{}", e),
         }
     }
@@ -130,9 +130,9 @@ fn parse_ok_hex(text: &str) -> Result<usize, XmlProtoError> {
     let trimmed = text.trim_end_matches('\0').trim();
     let hex = trimmed
         .strip_prefix("OK@0x")
-        .ok_or_else(|| XmlProtoError::proto(format!("非法大小回报: {:?}", trimmed)))?;
+        .ok_or_else(|| XmlProtoError::proto(format!("Illegal size report: {:?}", trimmed)))?;
     usize::from_str_radix(hex, 16)
-        .map_err(|_| XmlProtoError::proto(format!("大小解析失败: {:?}", hex)))
+        .map_err(|_| XmlProtoError::proto(format!("Size parse failed: {:?}", hex)))
 }
 
 /// Substring search (to avoid extra dependencies)

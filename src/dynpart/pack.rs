@@ -12,5 +12,7 @@ use super::DynPartError;
 /// `parts` entries are `(partition name, image bytes)`. Implemented in Phase 2.3; currently returns `NotImplemented`.
 pub fn pack(super_image: &[u8], parts: &[(&str, &[u8])]) -> Result<Vec<u8>, DynPartError> {
     let _ = (super_image, parts); // explicit note: parameters not yet consumed
-    Err(DynPartError::NotImplemented("lpack 动态分区打包"))
+    Err(DynPartError::NotImplemented(
+        "lpack dynamic partition packing",
+    ))
 }

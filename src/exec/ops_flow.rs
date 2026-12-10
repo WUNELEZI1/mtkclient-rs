@@ -16,7 +16,7 @@ use crate::session::SimSession;
 use crate::transport::vdev::VirtualDevice;
 
 fn sim(preset: &str) -> SimSession {
-    let dev = VirtualDevice::from_preset(preset).expect("预设存在");
+    let dev = VirtualDevice::from_preset(preset).expect("Preset exists");
     SimSession::new(dev).with_da(vec![0xABu8; 4096])
 }
 

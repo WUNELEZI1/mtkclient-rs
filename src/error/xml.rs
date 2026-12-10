@@ -52,26 +52,26 @@ pub enum XmlErrorKind {
 impl fmt::Display for XmlErrorKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let s = match self {
-            XmlErrorKind::Unknown => "未知错误",
-            XmlErrorKind::UnsupportedCmd => "设备不支持该命令",
-            XmlErrorKind::Cancel => "命令被取消",
-            XmlErrorKind::AntiRollbackViolation => "DA 反回滚校验失败",
-            XmlErrorKind::ExpectedCmdDownloadFile => "期望 CMD:DOWNLOAD-FILE",
-            XmlErrorKind::ExpectedCmdUploadFile => "期望 CMD:UPLOAD-FILE",
-            XmlErrorKind::ExpectedCmdProgressReport => "期望 CMD:PROGRESS-REPORT",
-            XmlErrorKind::ExpectedFileSysOp => "期望 CMD:FILE-SYS-OPERATION",
-            XmlErrorKind::SlaSignatureRejected => "DA SLA 签名被拒绝",
-            XmlErrorKind::UnknownPathSep => "未知路径分隔符",
+            XmlErrorKind::Unknown => "Unknown error",
+            XmlErrorKind::UnsupportedCmd => "Device does not support this command",
+            XmlErrorKind::Cancel => "Command cancelled",
+            XmlErrorKind::AntiRollbackViolation => "DA anti-rollback verification failed",
+            XmlErrorKind::ExpectedCmdDownloadFile => "Expected CMD:DOWNLOAD-FILE",
+            XmlErrorKind::ExpectedCmdUploadFile => "Expected CMD:UPLOAD-FILE",
+            XmlErrorKind::ExpectedCmdProgressReport => "Expected CMD:PROGRESS-REPORT",
+            XmlErrorKind::ExpectedFileSysOp => "Expected CMD:FILE-SYS-OPERATION",
+            XmlErrorKind::SlaSignatureRejected => "DA SLA signature rejected",
+            XmlErrorKind::UnknownPathSep => "Unknown path separator",
             XmlErrorKind::Other(msg) => msg.as_str(),
-            XmlErrorKind::InvalidKeyDeriveLength => "KDF 输出密钥长度非法",
-            XmlErrorKind::InvalidLabelOrSaltLength => "KDF label/salt 长度非法",
-            XmlErrorKind::SejAesLengthExceeded => "SEJ AES 数据长度超限",
-            XmlErrorKind::StorageUnknown => "存储类型未知，无法执行 RPMB 操作",
-            XmlErrorKind::InvalidRpmbKey => "RPMB key 格式/长度非法",
-            XmlErrorKind::RpmbNotInitialized => "RPMB 分区未初始化",
-            XmlErrorKind::RpmbInitFailed => "RPMB 初始化失败",
-            XmlErrorKind::RpmbReadFailed => "RPMB 读取失败",
-            XmlErrorKind::RpmbWriteFailed => "RPMB 写入失败",
+            XmlErrorKind::InvalidKeyDeriveLength => "Invalid KDF output key length",
+            XmlErrorKind::InvalidLabelOrSaltLength => "Invalid KDF label/salt length",
+            XmlErrorKind::SejAesLengthExceeded => "SEJ AES data length exceeds limit",
+            XmlErrorKind::StorageUnknown => "Storage type unknown; cannot perform RPMB operations",
+            XmlErrorKind::InvalidRpmbKey => "Invalid RPMB key format/length",
+            XmlErrorKind::RpmbNotInitialized => "RPMB partition not initialized",
+            XmlErrorKind::RpmbInitFailed => "RPMB init failed",
+            XmlErrorKind::RpmbReadFailed => "RPMB read failed",
+            XmlErrorKind::RpmbWriteFailed => "RPMB write failed",
         };
         write!(f, "{}", s)
     }
@@ -135,7 +135,7 @@ impl XmlError {
 
 impl fmt::Display for XmlError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "XML DA 错误: {}", self.message)
+        write!(f, "XML DA error: {}", self.message)
     }
 }
 

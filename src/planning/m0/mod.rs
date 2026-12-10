@@ -66,7 +66,7 @@ pub fn render(result: &SolveResult) -> String {
     match result {
         SolveResult::Solved { steps, w_goal } => {
             let mut out = format!(
-                "M0 规划: 可解 | 步数 {} | W(∅)={:.6}\n",
+                "M0 planning: solvable | steps {} | W(empty)={:.6}\n",
                 steps.len(),
                 w_goal
             );
@@ -84,14 +84,14 @@ pub fn render(result: &SolveResult) -> String {
             out
         }
         SolveResult::Stopped { code, detail } => {
-            format!("M0 规划: 报停 [{}] — {}\n", code, detail)
+            format!("M0 planning: halted [{}] - {}\n", code, detail)
         }
     }
 }
 
 /// Render an acceptance audit.
 pub fn render_audit(checks: &[Check]) -> String {
-    let mut out = String::from("M0 验收审计:\n");
+    let mut out = String::from("M0 acceptance audit:\n");
     for c in checks {
         out.push_str(&format!(
             "  [{}] {} — {}\n",

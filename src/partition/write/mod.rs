@@ -39,7 +39,7 @@ pub(crate) fn write_write_resume_file(
         input_file, addr, total, written, packet
     );
     std::fs::write(write_resume_path_for(input_file), content)
-        .map_err(|e| format!("写入续传状态失败: {}", e))
+        .map_err(|e| format!("Failed to write resume state: {}", e))
 }
 
 /// Delete the write resume state file
@@ -77,9 +77,9 @@ pub(crate) fn check_write_resume(input_file: &str, addr: u64, total: u64) -> Opt
 pub(crate) fn explain_write_status(status: u32) -> &'static str {
     match status {
         CMD_WRITE_DATA => {
-            "读到了 WRITE_DATA 命令 echo，说明 XFlash 状态流错位；请先重试一次，若仍失败请重新进 BROM"
+            "Read a WRITE_DATA command echo, indicating the XFlash state stream is misaligned; retry once, and if it still fails re-enter BROM"
         }
-        _ => "DA 返回非零状态",
+        _ => "DA returned a nonzero status",
     }
 }
 
@@ -110,8 +110,8 @@ mod tests {
 
     #[test]
     fn write_status_explains_command_echo_desync() {
-        assert!(explain_write_status(CMD_WRITE_DATA).contains("WRITE_DATA 命令 echo"));
-        assert_eq!(explain_write_status(0xDEAD), "DA 返回非零状态");
+        assert!(explain_write_status(CMD_WRITE_DATA).contains("WRITE_DATA command echo"));
+        assert_eq!(explain_write_status(0xDEAD), "DA returned a nonzero status");
     }
 
     #[test]
@@ -120,7 +120,7 @@ mod tests {
 
         assert!(message.contains("cmd_write_data status error"));
         assert!(message.contains("0x00010004"));
-        assert!(message.contains("状态流错位"));
+        assert!(message.contains("state stream is misaligned"));
     }
 
     #[test]
@@ -128,6 +128,6 @@ mod tests {
         // 0xC004____ → device-domain error; the message should carry the category label
         let message = format_write_status_error("writeflash final", 0xC004_0040);
         assert!(message.contains("0xC0040040"), "{}", message);
-        assert!(message.contains("设备域错误"), "{}", message);
+        assert!(message.contains("Device-domain error"), "{}", message);
     }
 }

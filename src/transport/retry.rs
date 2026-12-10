@@ -120,7 +120,7 @@ impl StreamPort for RetryingPort<'_> {
                 Err(e) => {
                     if !e.retryable() || attempt >= self.policy.max_retries {
                         log::debug!(
-                            "[retry] 放弃读取：{:?}（已读 {}/{} 字节，重试 {} 次）",
+                            "[retry] giving up read: {:?} (read {}/{} bytes, retried {} times)",
                             e,
                             off,
                             buf.len(),
@@ -132,7 +132,7 @@ impl StreamPort for RetryingPort<'_> {
                     self.retries += 1;
                     let d = self.policy.delay(attempt);
                     log::debug!(
-                        "[retry] 瞬时超时（已读 {}/{}），第 {}/{} 次重试，退避 {}ms",
+                        "[retry] transient timeout (read {}/{}), retry {}/{}, backoff {}ms",
                         off,
                         buf.len(),
                         attempt,

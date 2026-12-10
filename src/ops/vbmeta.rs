@@ -32,22 +32,25 @@ impl Op for VbmetaOp {
         // Determine the slot first: abort entirely on failure (never write with an unknown slot)
         let slot = match ctx.session.active_slot() {
             Ok(Some(c)) => {
-                info!("活动槽位: {}（只改该槽 + 共享 vbmeta）", c);
+                info!(
+                    "Active slot: {} (only this slot + shared vbmeta are changed)",
+                    c
+                );
                 SlotState::Known(c)
             }
             Ok(None) => {
-                info!("未检测到 A/B 槽位（按非 A/B 设备处理）");
+                info!("No A/B slot detected (treating as a non-A/B device)");
                 SlotState::NotAb
             }
             Err(e) => {
-                return Err(format!("{}；已中止，未写入任何分区", e));
+                return Err(format!("{}; aborted, no partition was written", e));
             }
         };
 
         ctx.confirm_action(
             "vbmeta",
             Danger::High,
-            &format!("修补 vbmeta（flags={}）", self.mode),
+            &format!("Patching vbmeta (flags={})", self.mode),
         )?;
 
         let mut patched = Vec::new();
@@ -74,12 +77,12 @@ impl Op for VbmetaOp {
                     continue;
                 }
             };
-            info!("  {} @ 0x{:X}（{} 字节）", name, span.addr, span.size);
+            info!("  {} @ 0x{:X} ({} bytes)", name, span.addr, span.size);
             let data = ctx.session.read_flash(span.addr, span.size)?;
             let vb = match crate::security::avb::VbmetaImage::parse(&data) {
                 Ok(v) => v,
                 Err(e) => {
-                    warn!("  {} 跳过（非标准 vbmeta: {}）", name, e);
+                    warn!("  {} skipped (non-standard vbmeta: {})", name, e);
                     continue;
                 }
             };
@@ -89,18 +92,18 @@ impl Op for VbmetaOp {
                 }
             }
             info!(
-                "  当前 flags=0x{:02X} -> 目标 0x{:02X}",
+                "  current flags=0x{:02X} -> target 0x{:02X}",
                 vb.header.flags, self.mode
             );
             let modified = vb.disable_verification(self.mode);
             ctx.session.write_flash(span.addr, &modified)?;
-            info!("  {} 已修补", name);
+            info!("  {} patched", name);
             patched.push(name);
         }
 
         if patched.is_empty() {
             return Err(format!(
-                "未找到可修补的 vbmeta 分区（跳过: {}，缺失: {}）",
+                "No patchable vbmeta partition found (skipped: {}, missing: {})",
                 skipped.join(","),
                 missing.join(",")
             ));
@@ -108,7 +111,7 @@ impl Op for VbmetaOp {
 
         Ok(OpOutcome {
             summary: format!(
-                "vbmeta 已修补 {} 个（跳过 {} 个非活动槽）",
+                "vbmeta patched {} (skipped {} inactive slots)",
                 patched.len(),
                 skipped.len()
             ),

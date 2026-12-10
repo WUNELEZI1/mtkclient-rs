@@ -74,9 +74,11 @@ pub enum AvbError {
 impl std::fmt::Display for AvbError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::TooSmall => write!(f, "镜像太小，不足 vbmeta 头（0xB0 字节）"),
-            Self::BadMagic => write!(f, "非 vbmeta 格式（缺少 AVB0 魔数）"),
-            Self::BadDescriptor => write!(f, "descriptor 头不完整或长度越界"),
+            Self::TooSmall => write!(f, "Image too small for a vbmeta header (0xB0 bytes)"),
+            Self::BadMagic => write!(f, "Not a vbmeta format (AVB0 magic missing)"),
+            Self::BadDescriptor => {
+                write!(f, "descriptor header incomplete or length out of bounds")
+            }
         }
     }
 }

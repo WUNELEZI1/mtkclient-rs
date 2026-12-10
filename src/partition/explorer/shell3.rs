@@ -35,7 +35,7 @@ impl Explorer {
                         max_depth = tokens[i + 1].parse().ok();
                         i += 2;
                     } else {
-                        return Err("--depth 后缺少数值".into());
+                        return Err("--depth is missing a value".into());
                     }
                 }
                 _ => {
@@ -49,7 +49,7 @@ impl Explorer {
         }
 
         if src_idx >= tokens.len() || dst_idx >= tokens.len() || src_idx == dst_idx {
-            return Err("用法: cp [-r] [--depth N] <partition/path> <local_path>".into());
+            return Err("Usage: cp [-r] [--depth N] <partition/path> <local_path>".into());
         }
 
         let src_raw = tokens[src_idx];
@@ -57,7 +57,7 @@ impl Explorer {
 
         let (part_name, sub_path) = self.split_target(src_raw)?;
         if part_name.is_empty() || sub_path.is_empty() {
-            return Err("用法: cp [-r] [--depth N] <partition/path> <local_path>".into());
+            return Err("Usage: cp [-r] [--depth N] <partition/path> <local_path>".into());
         }
 
         let part_idx = self.find_partition(&part_name)?;
@@ -80,12 +80,15 @@ impl Explorer {
 
         if is_dir_mode(mode) {
             if !recursive {
-                return Err(format!("{} 是目录，请使用 -r 选项递归复制", src_raw));
+                return Err(format!(
+                    "{} is a directory; use -r to copy recursively",
+                    src_raw
+                ));
             }
             // recursively copy the directory, applying max_depth
             let effective_max = max_depth.unwrap_or(usize::MAX);
             println!(
-                "递归复制: {} → {} (max_depth={})",
+                "Recursive copy: {} -> {} (max_depth={})",
                 src_raw, dst, effective_max
             );
             self.cp_recurse_depth(
@@ -100,10 +103,10 @@ impl Explorer {
             )?;
         } else {
             // copy a file
-            println!("提取: {} → {}", src_raw, dst);
+            println!("Extracted: {} -> {}", src_raw, dst);
             let file_data = read_inode_data(read_fn, &lp, &sb, &inode_data)?;
-            fs::write(&dst, &file_data).map_err(|e| format!("写入失败: {}", e))?;
-            println!("完成: {} ({} bytes)", dst, file_data.len());
+            fs::write(&dst, &file_data).map_err(|e| format!("Write failed: {}", e))?;
+            println!("Done: {} ({} bytes)", dst, file_data.len());
         }
 
         Ok(())
@@ -132,7 +135,7 @@ impl Explorer {
         if depth >= max_depth {
             if max_depth < usize::MAX {
                 println!(
-                    "  [depth={}/{}] 达到最大深度，跳过子目录: {}",
+                    "  [depth={}/{}] max depth reached, skipping subdirectory: {}",
                     depth, max_depth, src_prefix
                 );
             }
@@ -144,7 +147,7 @@ impl Explorer {
         const MAX_DEPTH_HARD: usize = 256;
         if depth > MAX_DEPTH_HARD {
             eprintln!(
-                "  [跳过] 目录过深 (>{}) 跳过递归: {}",
+                "  [skipped] directory too deep (>{}) skipping recursion: {}",
                 MAX_DEPTH_HARD, src_prefix
             );
             let _ = fs::create_dir_all(dst_dir);
@@ -152,14 +155,14 @@ impl Explorer {
         }
 
         if let Err(e) = fs::create_dir_all(dst_dir) {
-            eprintln!("  [警告] 创建目录失败 {}: {}", dst_dir, e);
+            eprintln!("  [warning] failed to create directory {}: {}", dst_dir, e);
             return Ok(());
         }
 
         let inode_data = match read_inode(read_fn, lp, sb, inode_num) {
             Ok(d) => d,
             Err(e) => {
-                eprintln!("  [跳过] 读取 inode {} 失败: {}", inode_num, e);
+                eprintln!("  [skipped] failed to read inode {}: {}", inode_num, e);
                 return Ok(());
             }
         };
@@ -167,7 +170,10 @@ impl Explorer {
         let dir_data = match read_inode_data(read_fn, lp, sb, &inode_data) {
             Ok(d) => d,
             Err(e) => {
-                eprintln!("  [跳过] 读取目录数据失败 {}: {}", src_prefix, e);
+                eprintln!(
+                    "  [skipped] failed to read directory data {}: {}",
+                    src_prefix, e
+                );
                 return Ok(());
             }
         };
@@ -186,7 +192,7 @@ impl Explorer {
                 Ok(d) => d,
                 Err(e) => {
                     eprintln!(
-                        "  [跳过] 无法读取 {} (inode={}): {}",
+                        "  [skipped] cannot read {} (inode={}): {}",
                         entry_path, entry.inode, e
                     );
                     // create an empty file as a placeholder
@@ -208,21 +214,21 @@ impl Explorer {
                     depth + 1,
                     max_depth,
                 ) {
-                    eprintln!("  [警告] 子目录复制失败 {}: {}", entry_path, e);
+                    eprintln!("  [warning] subdirectory copy failed {}: {}", entry_path, e);
                 }
             } else {
                 match read_inode_data(read_fn, lp, sb, &entry_inode_data) {
                     Ok(file_data) => {
                         if let Err(e) = fs::write(&dst_path, &file_data) {
-                            eprintln!("  [跳过] 写入失败 {}: {}", dst_path, e);
+                            eprintln!("  [skipped] write failed {}: {}", dst_path, e);
                             // create an empty file as a placeholder
                             let _ = fs::write(&dst_path, b"");
                         } else {
-                            println!("  提取: {} ({} bytes)", entry_path, file_data.len());
+                            println!("  extracted: {} ({} bytes)", entry_path, file_data.len());
                         }
                     }
                     Err(e) => {
-                        eprintln!("  [跳过] 读取文件失败 {}: {}", entry_path, e);
+                        eprintln!("  [skipped] failed to read file {}: {}", entry_path, e);
                         // create an empty file as a placeholder
                         let _ = fs::write(&dst_path, b"");
                     }
@@ -235,19 +241,19 @@ impl Explorer {
 
     /// help
     fn print_help() {
-        println!("命令:");
-        println!("  ls [super]                 列出 super 分区表");
-        println!("  ls [part[/path]]           列出目录内容");
-        println!("  cat <part/path>            显示文件内容");
-        println!("  cp [-r] [--depth N] <part/path> <local>  提取文件/目录到本地");
-        println!("      -r        递归复制目录");
-        println!("      --depth N 限制递归深度 (1=当前目录, 2=一层子目录...)");
-        println!("  cd <part>[/path]           切换当前分区/目录");
-        println!("  pwd                        显示当前路径");
-        println!("  tree <part>[/path] [depth] 树形显示 (默认深度3)");
-        println!("  info <part>                分区详情");
-        println!("  help                       帮助");
-        println!("  quit / exit                退出");
+        println!("Command:");
+        println!("  ls [super]                 list the super partition table");
+        println!("  ls [part[/path]]           list directory contents");
+        println!("  cat <part/path>            show file contents");
+        println!("  cp [-r] [--depth N] <part/path> <local>  extract file/directory to local disk");
+        println!("      -r        recursively copy directories");
+        println!("      --depth N limit recursion depth (1=current dir, 2=one subdir level...)");
+        println!("  cd <part>[/path]           change current partition/directory");
+        println!("  pwd                        show current path");
+        println!("  tree <part>[/path] [depth] display as a tree (default depth 3)");
+        println!("  info <part>                partition details");
+        println!("  help                       help");
+        println!("  quit / exit                exit");
     }
 }
 
@@ -256,18 +262,18 @@ impl Explorer {
     where
         F: FnMut(u64, u64) -> Result<Vec<u8>, String>,
     {
-        println!("\n{}", "zyb fs_shell - super.img 浏览器".bold());
-        println!("输入 'help' 查看命令\n");
+        println!("\n{}", "zyb fs_shell - super.img browser".bold());
+        println!("Type 'help' for commands\n");
 
         loop {
             // check the Ctrl+C status
             if crate::cancel::force_requested() {
-                println!("\n强制退出 fs_shell。");
+                println!("\nForce-exiting fs_shell.");
                 crate::cancel::reset();
                 break;
             }
             if crate::cancel::requested() {
-                println!("\n(已取消，输入 help 查看命令，再次 Ctrl+C 强制退出)");
+                println!("\n(cancelled; type help for commands, press Ctrl+C again to force exit)");
                 crate::cancel::reset();
                 continue;
             }
@@ -293,19 +299,19 @@ impl Explorer {
             match std::io::stdin().read_line(&mut input) {
                 Ok(0) => {
                     // EOF / Ctrl+D
-                    println!("\n再见!");
+                    println!("\nGoodbye!");
                     break;
                 }
                 Ok(_) => {}
                 Err(_) => {
-                    println!("读取输入失败");
+                    println!("Failed to read input");
                     break;
                 }
             }
 
             // also check cancel after read_line
             if crate::cancel::force_requested() {
-                println!("\n强制退出 fs_shell。");
+                println!("\nForce-exiting fs_shell.");
                 crate::cancel::reset();
                 break;
             }
@@ -329,22 +335,22 @@ impl Explorer {
             match cmd {
                 "ls" => {
                     if let Err(e) = self.cmd_ls(read_fn, arg) {
-                        println!("{}", format!("错误: {}", e).red());
+                        println!("{}", format!("Error: {}", e).red());
                     }
                 }
                 "cat" => {
                     if let Err(e) = self.cmd_cat(read_fn, arg) {
-                        println!("{}", format!("错误: {}", e).red());
+                        println!("{}", format!("Error: {}", e).red());
                     }
                 }
                 "cp" => {
                     if let Err(e) = self.cmd_cp(read_fn, arg) {
-                        println!("{}", format!("错误: {}", e).red());
+                        println!("{}", format!("Error: {}", e).red());
                     }
                 }
                 "cd" => {
                     if let Err(e) = self.cmd_cd(read_fn, arg) {
-                        println!("{}", format!("错误: {}", e).red());
+                        println!("{}", format!("Error: {}", e).red());
                     }
                 }
                 "pwd" => {
@@ -352,25 +358,25 @@ impl Explorer {
                 }
                 "tree" => {
                     if let Err(e) = self.cmd_tree(read_fn, arg) {
-                        println!("{}", format!("错误: {}", e).red());
+                        println!("{}", format!("Error: {}", e).red());
                     }
                 }
                 "info" => {
                     if let Err(e) = self.cmd_info(read_fn, arg) {
-                        println!("{}", format!("错误: {}", e).red());
+                        println!("{}", format!("Error: {}", e).red());
                     }
                 }
                 "help" | "?" => {
                     Self::print_help();
                 }
                 "quit" | "exit" | "q" => {
-                    println!("再见!");
+                    println!("Goodbye!");
                     break;
                 }
                 _ => {
                     println!(
                         "{}",
-                        format!("未知命令: {} (输入 help 查看帮助)", cmd).red()
+                        format!("Unknown command: {} (type help for help)", cmd).red()
                     );
                 }
             }

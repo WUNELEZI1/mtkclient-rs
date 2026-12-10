@@ -81,7 +81,7 @@ pub fn print_gpt_table(
     let partitions = gpt_info.partitions();
     if let Ok(report) = gpt_info.crc_report() {
         println!();
-        println!("{}", "GPT 校验:".bright_white().bold());
+        println!("{}", "GPT verification:".bright_white().bold());
         if report.header_ok() {
             println!(
                 "  HeaderCRC: {}",
@@ -91,7 +91,7 @@ pub fn print_gpt_table(
             println!(
                 "  HeaderCRC: {}",
                 format!(
-                    "失败 原=0x{:08X} 计算=0x{:08X}",
+                    "Failure: stored=0x{:08X} computed=0x{:08X}",
                     report.stored_header_crc32, report.calculated_header_crc32
                 )
                 .yellow()
@@ -99,14 +99,14 @@ pub fn print_gpt_table(
         }
         if report.partition_entries_ok() {
             println!(
-                "  分区条目CRC: {}",
+                "  partition entry CRC: {}",
                 format!("0x{:08X} OK", report.stored_partition_entries_crc32).green()
             );
         } else {
             println!(
-                "  分区条目CRC: {}",
+                "  partition entry CRC: {}",
                 format!(
-                    "失败 原=0x{:08X} 计算=0x{:08X}",
+                    "Failure: stored=0x{:08X} computed=0x{:08X}",
                     report.stored_partition_entries_crc32,
                     report.calculated_partition_entries_crc32
                 )
@@ -137,12 +137,12 @@ pub fn print_gpt_table(
     // Note: the header contains Chinese characters, so pad_display_width must be used to compute display width
     let header_plain = format!(
         "| {} | {} | {} | {} | {} | {} |",
-        pad_display_width("编号", W_IDX, false),
-        pad_display_width("名称", W_NAME, false),
-        pad_display_width("起始地址", W_ADDR, true),
-        pad_display_width("结束地址", W_ADDR, true),
-        pad_display_width("大小", W_SIZE, true),
-        pad_display_width("字节数", W_BYTES, true),
+        pad_display_width("Index", W_IDX, false),
+        pad_display_width("Name", W_NAME, false),
+        pad_display_width("Start address", W_ADDR, true),
+        pad_display_width("End address", W_ADDR, true),
+        pad_display_width("Size", W_SIZE, true),
+        pad_display_width("Byte count", W_BYTES, true),
     );
 
     // Format one row as fixed-width plain text (without color codes)
@@ -248,7 +248,7 @@ pub fn print_gpt_table(
 
     // Bottom separator line + total
     println!("{}", sep);
-    let total_label = format!("| 共 {} 个分区", row);
+    let total_label = format!("| {} partitions total", row);
     let sep_display_width = crate::util::display_width(sep.as_str());
     let label_display_width = crate::util::display_width(total_label.as_str());
     let padding_needed = sep_display_width.saturating_sub(label_display_width + 1); // +1 for trailing " |"

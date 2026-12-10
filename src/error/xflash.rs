@@ -51,12 +51,12 @@ impl StatusCode {
 impl fmt::Display for StatusCode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            StatusCode::Success => write!(f, "成功"),
-            StatusCode::UnsupportedCommand => write!(f, "不支持的命令"),
-            StatusCode::ProtocolError => write!(f, "协议错误"),
-            StatusCode::SecurityError(c) => write!(f, "安全域错误(0x{:08X})", c),
-            StatusCode::DeviceError(c) => write!(f, "设备域错误(0x{:08X})", c),
-            StatusCode::Unknown(c) => write!(f, "未知错误(0x{:08X})", c),
+            StatusCode::Success => write!(f, "Success"),
+            StatusCode::UnsupportedCommand => write!(f, "Unsupported command"),
+            StatusCode::ProtocolError => write!(f, "Protocol error"),
+            StatusCode::SecurityError(c) => write!(f, "Security-domain error (0x{:08X})", c),
+            StatusCode::DeviceError(c) => write!(f, "Device-domain error (0x{:08X})", c),
+            StatusCode::Unknown(c) => write!(f, "Unknown error (0x{:08X})", c),
         }
     }
 }
@@ -88,7 +88,7 @@ impl XFlashError {
 
 impl fmt::Display for XFlashError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "DA 状态错误: {} (0x{:08X})", self.kind, self.code)
+        write!(f, "DA status error: {} (0x{:08X})", self.kind, self.code)
     }
 }
 

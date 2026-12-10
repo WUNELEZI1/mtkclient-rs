@@ -23,14 +23,14 @@ pub(crate) fn set_bootloader_message(da: &mut DAXFlash, mode: &str) -> Result<()
     if !cmd_str.is_empty() {
         let cmd_bytes = cmd_str.as_bytes();
         msg[..cmd_bytes.len()].copy_from_slice(cmd_bytes);
-        info!("已设置 bootloader_message command='{}'", cmd_str);
+        info!("Set bootloader_message command='{}'", cmd_str);
     }
 
     // Read the misc partition into memory
     let (misc_addr, misc_size) = match da.find_partition_addr("misc") {
         Ok(r) => r,
         Err(e) => {
-            warn!("查找 misc 分区失败 ({}），使用默认值", e);
+            warn!("Failed to find misc partition ({}); using defaults", e);
             // Partition address unavailable; allocate a minimal buffer
             let mut new_misc = vec![0u8; 0x1000];
             new_misc[..msg.len()].copy_from_slice(&msg);
@@ -41,7 +41,7 @@ pub(crate) fn set_bootloader_message(da: &mut DAXFlash, mode: &str) -> Result<()
     let mut new_misc = match da.readflash_data(misc_addr, misc_size) {
         Ok(data) => data,
         Err(e) => {
-            warn!("读取 misc 分区失败 ({})，使用默认值", e);
+            warn!("Failed to read misc partition ({}); using defaults", e);
             vec![0u8; 0x1000]
         }
     };
@@ -54,7 +54,7 @@ pub(crate) fn set_bootloader_message(da: &mut DAXFlash, mode: &str) -> Result<()
     // Write the misc partition directly from memory
     write_partition_from_memory(da, "misc", &new_misc)?;
 
-    info!("misc 分区已更新");
+    info!("misc partition updated");
     Ok(())
 }
 
@@ -76,14 +76,17 @@ pub(crate) fn set_boot_mode_via_para(da: &mut DAXFlash, mode: &str) -> Result<()
         "recovery" => 1,
         "fastbootd" => 2,
         "fastboot" => 5, // BROM download mode, equivalent to bootloader
-        _ => return Err(format!("para 不支持的启动模式: {}", mode)),
+        _ => return Err(format!("Unsupported boot mode for para: {}", mode)),
     };
 
     // Read the para partition into memory
     let (para_addr, para_size) = match da.find_partition_addr("para") {
         Ok(r) => r,
         Err(e) => {
-            warn!("查找 para 分区失败 ({})，回退到 misc", e);
+            warn!(
+                "Failed to find para partition ({}); falling back to misc",
+                e
+            );
             return set_bootloader_message(da, mode);
         }
     };
@@ -91,7 +94,10 @@ pub(crate) fn set_boot_mode_via_para(da: &mut DAXFlash, mode: &str) -> Result<()
     let mut new_para = match da.readflash_data(para_addr, para_size) {
         Ok(data) => data,
         Err(e) => {
-            warn!("读取 para 分区失败 ({})，回退到 misc", e);
+            warn!(
+                "Failed to read para partition ({}); falling back to misc",
+                e
+            );
             return set_bootloader_message(da, mode);
         }
     };
@@ -108,7 +114,7 @@ pub(crate) fn set_boot_mode_via_para(da: &mut DAXFlash, mode: &str) -> Result<()
     write_partition_from_memory(da, "para", &new_para)?;
 
     info!(
-        "para 分区已更新: boot_mode 0x{:X} -> 0x{:X} ({})",
+        "para partition updated: boot_mode 0x{:X} -> 0x{:X} ({})",
         old_mode, boot_mode, mode
     );
     Ok(())

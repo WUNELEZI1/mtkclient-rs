@@ -146,7 +146,7 @@ pub(crate) unsafe fn enum_usb_devices() -> Result<Hdevinfo, String> {
         )
     };
     if h.is_null() {
-        Err("SetupDiGetClassDevsW (USB) 失败".to_string())
+        Err("SetupDiGetClassDevsW (USB) failed".to_string())
     } else {
         Ok(h)
     }
@@ -164,7 +164,7 @@ pub(crate) unsafe fn enum_ports_devices() -> Result<Hdevinfo, String> {
         )
     };
     if h.is_null() {
-        Err("SetupDiGetClassDevsW (Ports) 失败".to_string())
+        Err("SetupDiGetClassDevsW (Ports) failed".to_string())
     } else {
         Ok(h)
     }
@@ -227,7 +227,7 @@ pub(crate) unsafe fn find_and_restart_brom_device() -> Result<(), String> {
         unsafe {
             SetupDiDestroyDeviceInfoList(h);
         }
-        return Err("未找到 BROM 设备节点 (VID_0E8D&PID_0003)".to_string());
+        return Err("BROM device node not found (VID_0E8D&PID_0003)".to_string());
     }
 
     let ret = unsafe { SetupDiRestartDevices(h, &dev_data) };
@@ -236,7 +236,7 @@ pub(crate) unsafe fn find_and_restart_brom_device() -> Result<(), String> {
     }
     if ret == 0 {
         Err(format!(
-            "SetupDiRestartDevices 失败: {}",
+            "SetupDiRestartDevices failed: {}",
             std::io::Error::last_os_error()
         ))
     } else {

@@ -28,24 +28,24 @@ pub fn cmd_fs_shell_userdata_repl(args: &[String]) -> Result<OpOutcome, String> 
             "--sector-size" => {
                 let v = it
                     .next()
-                    .ok_or_else(|| "--sector-size 缺少数值".to_string())?;
+                    .ok_or_else(|| "--sector-size is missing a value".to_string())?;
                 sector_size = v
                     .parse::<u64>()
-                    .map_err(|_| format!("无效 sector size: {}", v))?;
+                    .map_err(|_| format!("Invalid sector size: {}", v))?;
             }
             _ => rest.push(a.clone()),
         }
     }
-    let kh = key_hex.ok_or_else(|| "REPL 需要 --key <hex64>".to_string())?;
+    let kh = key_hex.ok_or_else(|| "REPL requires --key <hex64>".to_string())?;
     let key_vec = crate::util::parse_hex(kh)?;
     let key: [u8; 64] = key_vec
         .try_into()
-        .map_err(|v: Vec<u8>| format!("metadata key 必须是 64 字节，实际 {}", v.len()))?;
+        .map_err(|v: Vec<u8>| format!("metadata key must be 64 bytes, got {}", v.len()))?;
     let fbe_key: Option<[u8; 64]> = if let Some(fh) = fbe_hex {
         let v = crate::util::parse_hex(fh)?;
         Some(
             v.try_into()
-                .map_err(|v: Vec<u8>| format!("FBE key 必须 64 字节，实际 {}", v.len()))?,
+                .map_err(|v: Vec<u8>| format!("FBE key must be 64 bytes, got {}", v.len()))?,
         )
     } else {
         None
@@ -54,9 +54,11 @@ pub fn cmd_fs_shell_userdata_repl(args: &[String]) -> Result<OpOutcome, String> 
         .get(1)
         .cloned()
         .filter(|s| s != "repl")
-        .ok_or_else(|| "REPL 缺少镜像路径: fs_shell userdata repl <img> --key <hex>".to_string())?;
+        .ok_or_else(|| {
+            "REPL missing image path: fs_shell userdata repl <img> --key <hex>".to_string()
+        })?;
 
-    println!("fs_shell userdata REPL（输入 help 查看命令，exit 退出）");
+    println!("fs_shell userdata REPL (type help for commands, exit to quit)");
     let stdin = std::io::stdin();
     let mut cwd = String::from("/");
     let mut session_fbe = fbe_key;
@@ -93,7 +95,7 @@ pub fn cmd_fs_shell_userdata_repl(args: &[String]) -> Result<OpOutcome, String> 
                         cwd = normalize_path(&joined);
                         println!("  cd {}", cwd);
                     }
-                    Err(e) => println!("  cd 失败: {}", e),
+                    Err(e) => println!("  cd failed: {}", e),
                 }
             }
             "ls" => {
@@ -106,7 +108,7 @@ pub fn cmd_fs_shell_userdata_repl(args: &[String]) -> Result<OpOutcome, String> 
                     sector_size,
                     &action,
                 ) {
-                    println!("  ls 失败: {}", e);
+                    println!("  ls failed: {}", e);
                 }
             }
             "cat" | "get" => {
@@ -119,7 +121,7 @@ pub fn cmd_fs_shell_userdata_repl(args: &[String]) -> Result<OpOutcome, String> 
                     sector_size,
                     &action,
                 ) {
-                    println!("  {} 失败: {}", cmd, e);
+                    println!("  {} failed: {}", cmd, e);
                 }
             }
             "stat" => {
@@ -132,7 +134,7 @@ pub fn cmd_fs_shell_userdata_repl(args: &[String]) -> Result<OpOutcome, String> 
                     &FsAction::List(target.trim_start_matches('/').to_string()),
                 ) {
                     Ok(_) => {}
-                    Err(e) => println!("  stat 失败: {}", e),
+                    Err(e) => println!("  stat failed: {}", e),
                 }
             }
             "find" => {
@@ -145,7 +147,7 @@ pub fn cmd_fs_shell_userdata_repl(args: &[String]) -> Result<OpOutcome, String> 
                     sector_size,
                     &action,
                 ) {
-                    println!("  find 失败: {}", e);
+                    println!("  find failed: {}", e);
                 }
             }
             "verify" => match verify_structure(&image, &key, sector_size) {
@@ -159,27 +161,27 @@ pub fn cmd_fs_shell_userdata_repl(args: &[String]) -> Result<OpOutcome, String> 
                         );
                     }
                 }
-                Err(e) => println!("  verify 失败: {}", e),
+                Err(e) => println!("  verify failed: {}", e),
             },
             "verify-key" => {
                 if !arg.is_empty() {
                     match crate::util::parse_hex(&arg) {
                         Ok(v) if v.len() == 64 => session_fbe = Some(v.try_into().unwrap()),
-                        _ => println!("  verify-key: FBE key 必须是 64 字节 hex"),
+                        _ => println!("  verify-key: FBE key must be 64 bytes of hex"),
                     }
                 }
                 match verify_key_layers(&image, &key, session_fbe.as_ref(), sector_size) {
                     Ok(report) => println!("{}", report.display()),
-                    Err(e) => println!("  verify-key 失败: {}", e),
+                    Err(e) => println!("  verify-key failed: {}", e),
                 }
             }
-            other => println!("  未知命令: {}（输入 help）", other),
+            other => println!("  Unknown command: {} (type help)", other),
         }
         commands += 1;
         let _ = std::io::stdout().flush();
     }
     Ok(OpOutcome {
-        summary: format!("userdata REPL 结束（执行 {} 条命令）", commands),
+        summary: format!("userdata REPL ended ({} commands executed)", commands),
         artifacts: Vec::new(),
         facts: vec![("commands".into(), commands.to_string())],
     })
@@ -231,31 +233,31 @@ pub fn cmd_fs_shell_decrypt(args: &[String]) -> Result<crate::ops::OpOutcome, St
             "--sector-size" => {
                 let v = it
                     .next()
-                    .ok_or_else(|| "--sector-size 缺少数值".to_string())?;
+                    .ok_or_else(|| "--sector-size is missing a value".to_string())?;
                 sector_size = v
                     .parse::<u64>()
-                    .map_err(|_| format!("无效 sector size: {}", v))?;
+                    .map_err(|_| format!("Invalid sector size: {}", v))?;
             }
             _ => rest.push(a.clone()),
         }
     }
-    let kh = key_hex.ok_or_else(|| "解密浏览缺少 --key <hex64>".to_string())?;
+    let kh = key_hex.ok_or_else(|| "Decrypted browsing requires --key <hex64>".to_string())?;
     let key_vec = crate::util::parse_hex(kh)?;
     let key: [u8; 64] = key_vec
         .try_into()
-        .map_err(|v: Vec<u8>| format!("metadata key 必须是 64 字节，实际 {} 字节", v.len()))?;
+        .map_err(|v: Vec<u8>| format!("metadata key must be 64 bytes, got {} bytes", v.len()))?;
 
     let fbe_key: Option<[u8; 64]> = if let Some(fh) = fbe_hex {
         let v = crate::util::parse_hex(fh)?;
         Some(v.try_into().map_err(|v: Vec<u8>| {
-            format!("FBE master key 必须是 64 字节，实际 {} 字节", v.len())
+            format!("FBE master key must be 64 bytes, got {} bytes", v.len())
         })?)
     } else {
         None
     };
 
     if rest.first().map(|s| s.as_str()) != Some("userdata") {
-        return Err("解密浏览仅支持 userdata 目标".to_string());
+        return Err("Decrypted browsing only supports the userdata target".to_string());
     }
     let action_s = rest.get(1).map(|s| s.as_str()).unwrap_or("");
     // REPL owns its own argument parsing; delegate before requiring a path.
@@ -265,7 +267,7 @@ pub fn cmd_fs_shell_decrypt(args: &[String]) -> Result<crate::ops::OpOutcome, St
     let file = rest
         .get(2)
         .cloned()
-        .ok_or_else(|| "解密浏览缺少镜像文件路径".to_string())?;
+        .ok_or_else(|| "Decrypted browsing requires an image file path".to_string())?;
     let extra = rest.get(3).cloned().unwrap_or_default();
     match action_s {
         "ls" => browse_decrypted_userdata_ex(
@@ -310,13 +312,16 @@ pub fn cmd_fs_shell_decrypt(args: &[String]) -> Result<crate::ops::OpOutcome, St
                 );
             }
             Ok(OpOutcome {
-                summary: format!("结构一致性检查: {}", if all_ok { "通过" } else { "有问题" }),
+                summary: format!(
+                    "Structure consistency check: {}",
+                    if all_ok { "Pass" } else { "Problem" }
+                ),
                 artifacts: Vec::new(),
                 facts: vec![("all_ok".into(), all_ok.to_string())],
             })
         }
         other => Err(format!(
-            "解密浏览仅支持 info|ls|cat|verify|verify-key|repl，实际: {}",
+            "Decrypted browsing supports only info|ls|cat|verify|verify-key|repl, got: {}",
             other
         )),
     }

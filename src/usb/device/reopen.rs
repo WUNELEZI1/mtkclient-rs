@@ -52,7 +52,10 @@ impl UsbDevice {
                     self.timeout = new_device.timeout;
                     self.device_type = new_device.device_type;
                     self.closed = false;
-                    info!("USB 重连成功（耗时 {}ms）", start.elapsed().as_millis());
+                    info!(
+                        "USB reconnect succeeded (took {}ms)",
+                        start.elapsed().as_millis()
+                    );
                     return Ok(());
                 }
                 Err(e) => {
@@ -62,7 +65,7 @@ impl UsbDevice {
                         break;
                     }
                     debug!(
-                        "[USB] 设备尚未重新枚举（已等待 {}ms），继续轮询: {}",
+                        "[USB] device has not re-enumerated (waited {}ms); continuing to poll: {}",
                         elapsed_ms, e
                     );
                 }
@@ -70,7 +73,7 @@ impl UsbDevice {
         }
 
         Err(format!(
-            "USB 重连失败（{}ms 内未重新枚举到设备）: {}",
+            "USB reconnect failed (device did not re-enumerate within {}ms): {}",
             REOPEN_TIMEOUT_MS, last_err
         ))
     }

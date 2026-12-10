@@ -174,7 +174,7 @@ pub fn solve(
     if !reach.c.contains(&State::EMPTY) {
         return SolveResult::Stopped {
             code: "NO_PROPER_POLICY",
-            detail: "∅ 不在 co-reachable(goal) 中：当前可行域无到目标的严格增能力路径".into(),
+            detail: "empty not in co-coreachable(goal): the current feasible set has no strictly increasing capability path to the goal".into(),
         };
     }
 
@@ -254,7 +254,10 @@ pub fn solve(
         let Some(&(i, succ, beta)) = choice.get(&cur) else {
             return SolveResult::Stopped {
                 code: "DEAD_STATE_IN_DOMAIN",
-                detail: format!("状态 0x{:x} 无可行出口（诱导子图出口证明被违反）", cur.0),
+                detail: format!(
+                    "State 0x{:x} has no viable exit (induced-subgraph exit property violated)",
+                    cur.0
+                ),
             };
         };
         steps.push(M0Step {
@@ -269,7 +272,7 @@ pub fn solve(
     if !cur.meets_goal(goal) {
         return SolveResult::Stopped {
             code: "STEP_LIMIT",
-            detail: format!("超过步数上限 {}，目标未满足", limit + 32),
+            detail: format!("Exceeded the step limit {}; goal not met", limit + 32),
         };
     }
 
@@ -308,7 +311,7 @@ mod tests {
                 assert!(w_goal.is_finite() && w_goal >= 0.0);
                 assert_eq!(steps[0].key, "kamakiri2");
             }
-            SolveResult::Stopped { code, detail } => panic!("应可解: {code} {detail}"),
+            SolveResult::Stopped { code, detail } => panic!("Should be solvable: {code} {detail}"),
         }
     }
 
@@ -318,7 +321,7 @@ mod tests {
         let state = DeviceState::default();
         match solve(&prims, CapabilitySet::EMPTY, Mode::Auto, &state, &probes) {
             SolveResult::Solved { steps, .. } => assert!(steps.is_empty()),
-            _ => panic!("goal=∅ 应平凡达成"),
+            _ => panic!("goal=empty should be trivially met"),
         }
     }
 
@@ -330,7 +333,7 @@ mod tests {
         let state = DeviceState::default();
         match solve(&prims, goal, Mode::Auto, &state, &probes) {
             SolveResult::Stopped { code, .. } => assert_eq!(code, "NO_PROPER_POLICY"),
-            SolveResult::Solved { .. } => panic!("不可达目标应报停"),
+            SolveResult::Solved { .. } => panic!("An unreachable goal should halt with a report"),
         }
     }
 

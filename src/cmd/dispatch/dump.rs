@@ -32,7 +32,7 @@ pub(super) fn dispatch_dump(
                         v.parse::<usize>()
                     };
                     let size = n.map_err(|_| {
-                        crate::error::AppError::Protocol(format!("无效长度: {}", v))
+                        crate::error::AppError::Protocol(format!("Invalid length: {}", v))
                     })?;
                     da.preloader.dump_brom_with_size(size)
                 }
@@ -40,16 +40,17 @@ pub(super) fn dispatch_dump(
             match result {
                 Ok((data, name)) => {
                     let path = if args.is_empty() { name } else { out };
-                    std::fs::write(&path, &data)
-                        .map_err(|e| crate::error::AppError::Protocol(format!("写出失败: {e}")))?;
+                    std::fs::write(&path, &data).map_err(|e| {
+                        crate::error::AppError::Protocol(format!("Write-out failed: {e}"))
+                    })?;
                     info!(
                         "{}",
-                        format!("BROM 已提取: {} ({} 字节)", path, data.len()).green()
+                        format!("BROM extracted: {} ({} bytes)", path, data.len()).green()
                     );
                 }
                 Err(e) => {
                     return Err(crate::error::AppError::Protocol(format!(
-                        "BROM 提取失败: {e}"
+                        "BROM extraction failed: {e}"
                     )));
                 }
             }

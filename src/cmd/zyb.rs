@@ -15,7 +15,7 @@ pub(crate) fn handle_zyb_command(
     log_level: u8,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if args.is_empty() {
-        return Err("用法: mtkclient zyb <subcmd> [args]".into());
+        return Err("Usage: mtkclient zyb <subcmd> [args]".into());
     }
 
     let subcmd = args[0].as_str();
@@ -24,9 +24,9 @@ pub(crate) fn handle_zyb_command(
     match subcmd {
         "vbmeta" => {
             if sub_args.is_empty() {
-                return Err("用法: mtkclient zyb vbmeta <mode> (0/1/2/3)".into());
+                return Err("Usage: mtkclient zyb vbmeta <mode> (0/1/2/3)".into());
             }
-            let mode = sub_args[0].parse::<u32>().map_err(|_| "无效模式")?;
+            let mode = sub_args[0].parse::<u32>().map_err(|_| "Invalid mode")?;
             // Capability-driven path (slot-aware; abort when undecidable), same implementation as `--sim vbmeta`
             super::dispatch::run_op(
                 da,
@@ -37,7 +37,7 @@ pub(crate) fn handle_zyb_command(
         }
         "seccfg" => {
             if sub_args.is_empty() {
-                return Err("用法: mtkclient zyb seccfg unlock|lock|info [文件]".into());
+                return Err("Usage: mtkclient zyb seccfg unlock|lock|info [file]".into());
             }
             match sub_args[0].as_str() {
                 "unlock" => {
@@ -49,7 +49,7 @@ pub(crate) fn handle_zyb_command(
                         app_config,
                         log_level,
                     )?;
-                    info!("{}", "Bootloader 已解锁".green());
+                    info!("{}", "Bootloader unlocked".green());
                 }
                 "lock" => {
                     super::dispatch::run_op(
@@ -60,23 +60,23 @@ pub(crate) fn handle_zyb_command(
                         app_config,
                         log_level,
                     )?;
-                    info!("{}", "Bootloader 已锁定".green());
+                    info!("{}", "Bootloader locked".green());
                 }
                 "info" => {
                     match sub_args.get(1) {
                         // If a file is given, parse offline without connecting to the device
                         Some(path) => crate::security::seccfg::seccfg_info_file(path)?,
                         None => crate::security::seccfg::seccfg_info(da)
-                            .map_err(|e| format!("seccfg 分析失败: {}", e))?,
+                            .map_err(|e| format!("seccfg analysis failed: {}", e))?,
                     }
                 }
-                _ => return Err("用法: mtkclient zyb seccfg unlock|lock|info [文件]".into()),
+                _ => return Err("Usage: mtkclient zyb seccfg unlock|lock|info [file]".into()),
             }
         }
         "format" => {
             // Explicitly format the given partition as f2fs / ext4 (capability-driven, requires danger confirmation)
             if sub_args.len() < 2 {
-                return Err("用法: mtkclient zyb format <partition> <f2fs|ext4>".into());
+                return Err("Usage: mtkclient zyb format <partition> <f2fs|ext4>".into());
             }
             let part = sub_args[0].clone();
             let fs = sub_args[1].clone();
@@ -89,20 +89,20 @@ pub(crate) fn handle_zyb_command(
         }
         "oem" => {
             if sub_args.is_empty() {
-                return Err("用法: mtkclient zyb oem unlock/lock".into());
+                return Err("Usage: mtkclient zyb oem unlock/lock".into());
             }
             match sub_args[0].as_str() {
                 "unlock" => {
                     crate::security::frp::frp_unlock(da)
-                        .map_err(|e| format!("FRP OEM 解锁失败: {}", e))?;
-                    info!("{}", "FRP OEM 已解锁".green());
+                        .map_err(|e| format!("FRP OEM unlock failed: {}", e))?;
+                    info!("{}", "FRP OEM unlocked".green());
                 }
                 "lock" => {
                     crate::security::frp::frp_lock(da)
-                        .map_err(|e| format!("FRP OEM 锁定失败: {}", e))?;
-                    info!("{}", "FRP OEM 已锁定".green());
+                        .map_err(|e| format!("FRP OEM lock failed: {}", e))?;
+                    info!("{}", "FRP OEM locked".green());
                 }
-                _ => return Err("用法: mtkclient zyb oem unlock/lock".into()),
+                _ => return Err("Usage: mtkclient zyb oem unlock/lock".into()),
             }
         }
         "get_build_prop" => {
@@ -111,7 +111,7 @@ pub(crate) fn handle_zyb_command(
         "erase_data" => {
             super::io::cmd_erase_data(da)?;
         }
-        _ => return Err(format!("未知 zyb 子命令: {}", subcmd).into()),
+        _ => return Err(format!("Unknown zyb subcommand: {}", subcmd).into()),
     }
 
     Ok(())

@@ -14,21 +14,25 @@ fn out_ep_addr(device: &UsbDevice) -> u8 {
 impl UsbDevice {
     pub fn write(&mut self, data: &[u8]) -> Result<usize, String> {
         let timeout = self.timeout;
-        let ep_out = self.out_endpoint_mut().ok_or("输出端点未初始化")?;
+        let ep_out = self
+            .out_endpoint_mut()
+            .ok_or("Output endpoint not initialized")?;
 
         if data.is_empty() {
             // ZLP (Zero Length Packet)
-            usb_trace("TX", "USB设备::写入 ZLP", &[]);
+            usb_trace("TX", "UsbDevice::write ZLP", &[]);
             let buf: nusb::transfer::Buffer = Vec::<u8>::new().into();
             ep_out.submit(buf);
-            let result = ep_out.wait_next_complete(timeout).ok_or("ZLP 写入超时")?;
+            let result = ep_out
+                .wait_next_complete(timeout)
+                .ok_or("ZLP write timeout")?;
             result
                 .status
                 .map_err(|e| format!("write ZLP err: {:?}", e))?;
             return Ok(0);
         }
 
-        usb_trace("TX", "USB设备::写入", data);
+        usb_trace("TX", "UsbDevice::write", data);
 
         let buf: nusb::transfer::Buffer = data.to_vec().into();
         ep_out.submit(buf);
@@ -44,7 +48,7 @@ impl UsbDevice {
                 // later submits are appended to the queue while WinUSB still waits on the first
                 // (already failed) transfer
                 Self::drain_out_pending(ep_out);
-                return Err("写入超时".to_string());
+                return Err("Write timeout".to_string());
             }
         };
         if let Err(ref e) = result.status {
@@ -58,7 +62,10 @@ impl UsbDevice {
     fn drain_out_pending(ep_out: &mut nusb::Endpoint<nusb::transfer::Bulk, nusb::transfer::Out>) {
         let pending = ep_out.pending();
         if pending > 0 {
-            trace!("[USB] drain_out_pending: 取消 {} 个挂起 OUT 传输", pending);
+            trace!(
+                "[USB] drain_out_pending: cancelled {} pending OUT transfers",
+                pending
+            );
             ep_out.cancel_all();
             for _ in 0..pending {
                 let _ = ep_out.wait_next_complete(Duration::from_millis(100));
@@ -69,7 +76,7 @@ impl UsbDevice {
     pub fn clear_halt_out(&mut self) -> Result<(), String> {
         let ep_addr = out_ep_addr(self);
         trace!("[USB] clear_halt_out ep=0x{:02X}", ep_addr);
-        let interface = self.interface_mut().ok_or("设备未初始化")?;
+        let interface = self.interface_mut().ok_or("Device not initialized")?;
         let control = nusb::transfer::ControlOut {
             control_type: ControlType::Standard,
             recipient: Recipient::Endpoint,

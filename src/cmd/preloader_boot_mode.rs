@@ -71,7 +71,7 @@ fn read_packet(device: &mut dyn BromTransport, timeout: Duration) -> Result<Vec<
 
     loop {
         if crate::cancel::requested() || crate::cancel::force_requested() {
-            return Err("用户取消".to_string());
+            return Err("User cancelled".to_string());
         }
         let remaining = timeout.saturating_sub(deadline.elapsed());
         if remaining.is_zero() {
@@ -116,7 +116,7 @@ pub fn send_boot_pattern(device: &mut dyn BromTransport, mode: BootMode) -> Resu
 
     loop {
         if crate::cancel::requested() || crate::cancel::force_requested() {
-            return Err("用户取消".to_string());
+            return Err("User cancelled".to_string());
         }
         if deadline.elapsed() > max_wait {
             break;
@@ -134,13 +134,16 @@ pub fn send_boot_pattern(device: &mut dyn BromTransport, mode: BootMode) -> Resu
             // Send the mode identifier as soon as READY arrives (matching Python: ep_out(metamode, len(metamode)))
             let send_id = mode.send_id();
             info!(
-                "[BootAs] 发送模式标识: {} ({})",
+                "[BootAs] sending mode marker: {} ({})",
                 mode.name(),
                 hex_str(send_id)
             );
             // The device may reboot right after the identifier (COM port drops); treat a write failure as success
             if let Err(e) = device.write(send_id) {
-                warn!("[BootAs] 发送模式标识后设备可能已重启: {}", e);
+                warn!(
+                    "[BootAs] device may have rebooted after sending the mode marker: {}",
+                    e
+                );
                 device.set_timeout(orig_timeout);
                 return Ok(());
             }
@@ -151,20 +154,20 @@ pub fn send_boot_pattern(device: &mut dyn BromTransport, mode: BootMode) -> Resu
             continue;
         }
 
-        log::trace!("[BootAs] 收到数据（非 READY）: {}", hex_str(&resp));
+        log::trace!("[BootAs] received data (not READY): {}", hex_str(&resp));
     }
 
     if !ready_received {
-        warn!("[BootAs] 未收到 READY，设备可能已处于就绪状态");
+        warn!("[BootAs] no READY received; device may already be ready");
         // Try sending even if READY was never received
         let send_id = mode.send_id();
         info!(
-            "[BootAs] 尝试发送模式标识: {} ({})",
+            "[BootAs] trying to send mode marker: {} ({})",
             mode.name(),
             hex_str(send_id)
         );
         if let Err(e) = device.write(send_id) {
-            warn!("[BootAs] 发送失败: {}", e);
+            warn!("[BootAs] send failed: {}", e);
             device.set_timeout(orig_timeout);
             return Ok(());
         }
@@ -183,16 +186,16 @@ pub fn send_boot_pattern(device: &mut dyn BromTransport, mode: BootMode) -> Resu
 
     loop {
         if crate::cancel::requested() || crate::cancel::force_requested() {
-            return Err("用户取消".to_string());
+            return Err("User cancelled".to_string());
         }
         if resp_deadline.elapsed() > resp_max_wait {
-            info!("[BootAs] 等待回传确认超时，设备可能已重启");
+            info!("[BootAs] timed out waiting for echo confirmation; device may have rebooted");
             break;
         }
         let chunk = match read_packet(device, Duration::from_millis(1000)) {
             Ok(r) => r,
             Err(_) => {
-                info!("[BootAs] 读取中断（设备可能已重启）");
+                info!("[BootAs] read interrupted (device may have rebooted)");
                 break;
             }
         };
@@ -209,7 +212,10 @@ pub fn send_boot_pattern(device: &mut dyn BromTransport, mode: BootMode) -> Resu
             .any(|id| acc.windows(id.len()).any(|w| w == *id));
 
         if matched {
-            info!("[BootAs] 收到回传确认: {} ✓", String::from_utf8_lossy(&acc));
+            info!(
+                "[BootAs] echo confirmation received: {} ✓",
+                String::from_utf8_lossy(&acc)
+            );
 
             // ATEMATEM flow (substring match on the accumulated buffer to avoid split-chunk misses)
             if acc.windows(8).any(|w| w == b"ATEM0001") {
@@ -226,17 +232,17 @@ pub fn send_boot_pattern(device: &mut dyn BromTransport, mode: BootMode) -> Resu
                     ])
                     .ok();
             } else if acc.windows(8).any(|w| w == b"ATEMATEX") {
-                info!("[BootAs] ATEMATEM 握手完成");
+                info!("[BootAs] ATEMATEM handshake complete");
             }
             break;
         }
 
         // Only trace on mismatch to avoid noisy logs from split fragments (common after a device reboot)
-        log::trace!("[BootAs] 累积缓冲（未匹配）: {}", hex_str(&acc));
+        log::trace!("[BootAs] accumulated buffer (unmatched): {}", hex_str(&acc));
     }
 
     // Step 4: Send DISCONNECT (the device may already have rebooted; ignore failures)
-    info!("[BootAs] 发送 DISCONNECT");
+    info!("[BootAs] sending DISCONNECT");
     let _ = device.write(DISCONNECT_CMD);
 
     device.set_timeout(orig_timeout);
@@ -285,17 +291,17 @@ pub(crate) fn try_preloader_pattern(boot_mode: BootMode) -> Result<(), String> {
     use crate::preloader::SerialPortTransport;
     use std::time::Duration;
 
-    info!("等待 Preloader COM 口出现（最多 15 秒）...");
+    info!("Waiting for Preloader COM port (up to 15 seconds)...");
 
     let deadline = std::time::Instant::now();
     let max_wait = Duration::from_secs(15);
 
     loop {
         if crate::cancel::requested() || crate::cancel::force_requested() {
-            return Err("用户取消".to_string());
+            return Err("User cancelled".to_string());
         }
         if deadline.elapsed() > max_wait {
-            return Err("未在 15 秒内找到可用的 Preloader COM 口".into());
+            return Err("No usable Preloader COM port found within 15 seconds".into());
         }
 
         // Enumerate all current Preloader VCOMs (may include ghost ports left in the Windows registry).
@@ -307,13 +313,13 @@ pub(crate) fn try_preloader_pattern(boot_mode: BootMode) -> Result<(), String> {
                 Ok(t) => t,
                 Err(e) => {
                     debug!(
-                        "串口 {} 打开失败（可能为注册表残留或设备未就绪），跳过: {}",
+                        "Failed to open serial port {} (possibly a stale registry entry or device not ready); skipping: {}",
                         port_name, e
                     );
                     continue;
                 }
             };
-            debug!("发现并打开 Preloader COM 口: {}", port_name);
+            debug!("Found and opened Preloader COM port: {}", port_name);
             // Opened successfully → run the pattern protocol (it already handles write/read failures
             // caused by a device reboot). Return the result as-is; ghost ports no longer end the loop early.
             transport.set_timeout(Duration::from_millis(2000));

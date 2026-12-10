@@ -75,7 +75,7 @@ pub fn inspect_userdata(data: &[u8]) -> Result<LayoutInfo, FsError> {
     check_size("userdata sb sample", data.len() as u64, MAX_SB_SAMPLE)?;
     if data.len() < MIN_MAGIC_BYTES {
         return Err(FsError::InvalidInput(format!(
-            "userdata 样本不足: 需要 >= {} 字节，实际 {}",
+            "insufficient userdata sample: need >= {} bytes, got {}",
             MIN_MAGIC_BYTES,
             data.len()
         )));
@@ -86,7 +86,7 @@ pub fn inspect_userdata(data: &[u8]) -> Result<LayoutInfo, FsError> {
         && magic == EXT4_MAGIC
     {
         let feat = read_u32_le(data, EXT4_SB_OFFSET + EXT4_FEATURE_INCOMPAT_OFF)
-            .ok_or_else(|| FsError::InvalidInput("ext4 feature 字段越界".into()))?;
+            .ok_or_else(|| FsError::InvalidInput("ext4 feature fields out of bounds".into()))?;
         return Ok(LayoutInfo {
             kind: FsKind::Ext4,
             fscrypt_feature: (feat & EXT4_INCOMPAT_ENCRYPT) != 0,
@@ -100,7 +100,7 @@ pub fn inspect_userdata(data: &[u8]) -> Result<LayoutInfo, FsError> {
         && magic == F2FS_MAGIC
     {
         let feat = read_u32_le(data, F2FS_SB_OFFSET + F2FS_FEATURE_OFF)
-            .ok_or_else(|| FsError::InvalidInput("f2fs feature 字段越界".into()))?;
+            .ok_or_else(|| FsError::InvalidInput("f2fs feature fields out of bounds".into()))?;
         return Ok(LayoutInfo {
             kind: FsKind::F2fs,
             fscrypt_feature: (feat & F2FS_FEATURE_ENCRYPT) != 0,
@@ -115,6 +115,6 @@ pub fn inspect_userdata(data: &[u8]) -> Result<LayoutInfo, FsError> {
         kind: FsKind::Unknown,
         fscrypt_feature: false,
         magic: hint,
-        note: "未识别的 superblock（可能被 dm-default-key 整块加密，或非常规布局）".into(),
+        note: "Unrecognized superblock (possibly fully encrypted by dm-default-key, or an unconventional layout)".into(),
     })
 }

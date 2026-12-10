@@ -19,17 +19,17 @@
 /// Keywords for deciding "is this a DA/USB transport failure" (case-insensitive).
 /// Only a fallback for Protocol/Io errors; Usb/Parse/Security use exact branches.
 const TRANSPORT_KEYWORDS: &[&str] = &[
-    "usb 错误",
-    "超时",
+    "usb error",
+    "Timeout",
     "timeout",
-    "断开",
+    "Disconnect",
     "disconnect",
     "read err",
     "write err",
     "libusb",
-    "端点",
+    "Endpoint",
     "endpoint",
-    "设备未找到",
+    "Device not found",
     "device not found",
 ];
 

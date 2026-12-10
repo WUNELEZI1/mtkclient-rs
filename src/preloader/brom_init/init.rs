@@ -18,7 +18,7 @@ impl Preloader {
     /// Python: echo(0xDB) → rbyte(2)
     pub fn get_hw_subcode(&mut self) -> Result<u16, String> {
         if !self.sendcmd(0xDB)? {
-            return Err("获取 HW subcode 失败: echo 0xDB 不匹配".into());
+            return Err("Failed to get the HW subcode: echo 0xDB mismatch".into());
         }
         let mut buf = [0u8; 2];
         self.device
@@ -81,7 +81,10 @@ impl Preloader {
                 }
             }
             if i == max_iters - 1 {
-                trace!("[FLUSH_POLL] 轮询 {} 次, 丢弃 {} bytes", max_iters, total);
+                trace!(
+                    "[FLUSH_POLL] polled {} times, discarded {} bytes",
+                    max_iters, total
+                );
             }
         }
         self.device

@@ -30,7 +30,11 @@ fn runtime_parameter_has_named_adv_section() {
     // Default section first, `adv` section after
     let arg_pos = xml.find("<arg>").unwrap();
     let adv_pos = xml.find("<adv>").unwrap();
-    assert!(arg_pos < adv_pos, "arg 段应先于 adv 段: {}", xml);
+    assert!(
+        arg_pos < adv_pos,
+        "the arg section should precede the adv section: {}",
+        xml
+    );
     assert!(xml.contains("<version>1.1</version>"));
     assert!(xml.contains("<initialize_dram>YES</initialize_dram>"));
     assert!(xml.contains("<da_log_level>INFO</da_log_level>"));

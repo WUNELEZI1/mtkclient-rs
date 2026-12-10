@@ -84,7 +84,7 @@ pub fn cmd_reboot(
             }
             _ => {
                 return Err(format!(
-                    "未知重启参数: {}。用法: reboot [system|fastboot|recovery|fastbootd|meta] [--via misc|para|da|xml|preloader]",
+                    "Unknown reboot argument: {}. Usage: reboot [system|fastboot|recovery|fastbootd|meta] [--via misc|para|da|xml|preloader]",
                     args[i]
                 )
                 .into());
@@ -100,32 +100,32 @@ pub fn cmd_reboot(
     if !pending.is_empty() {
         warn!(
             "{}",
-            "检测到未完成的读取任务，已跳过重启以保持 DA 会话"
+            "Unfinished read task detected; reboot skipped to keep the DA session"
                 .yellow()
                 .bold()
         );
         for p in &pending {
             let pct = if p.size > 0 {
                 format!(
-                    "（{:.1}% 已完成）",
+                    "({:.1}% complete)",
                     p.written as f64 / p.size as f64 * 100.0
                 )
             } else {
                 String::new()
             };
             warn!(
-                "  - {}：已读取 {}/{} 字节 {}",
+                "  - {}: read {}/{} bytes {}",
                 p.output, p.written, p.size, pct
             );
         }
         warn!(
             "{}",
-            "请先完成分区读取（重新运行对应的 r <分区> <文件> 命令，会自动从断点续传）后再重启。"
+            "Complete the partition read first (re-run the corresponding r <partition> <file> command to resume) before rebooting."
                 .yellow()
         );
         warn!(
             "{}",
-            "若确定要放弃读取并强制重启，请先删除对应的 .img 与 .resume 文件后重试。".dimmed()
+            "To abandon the read and force a reboot, delete the corresponding .img and .resume files first, then retry.".dimmed()
         );
         return Ok(());
     }
@@ -140,14 +140,14 @@ pub fn cmd_reboot(
                 warn!(
                     "{}",
                     format!(
-                        "设备处于 DA 模式，--via preloader 的 Pattern 协议不可用；--mode 仍为 {mode}，已降级为经 DA 重启（写 para/misc + DA SHUTDOWN）"
+                        "Device is in DA mode; the --via preloader Pattern protocol is unavailable; --mode is still {mode}; falling back to reboot via DA (write para/misc + DA SHUTDOWN)"
                     )
                     .yellow()
                 );
             }
             RebootNotice::PreloaderViaUnsupported { via } => {
                 warn!(
-                    "Preloader 模式下 via={} 不支持（仅支持 misc/para/preloader），已回退到 para",
+                    "via={} is unsupported in Preloader mode (only misc/para/preloader), falling back to para",
                     via
                 );
             }
@@ -166,10 +166,10 @@ pub fn cmd_reboot(
             //
             // daext=true (DA loaded, either just uploaded or a reused session): DA SHUTDOWN directly.
             // daext=false (extreme: DA failed to load): degrade to raw watchdog hard reset with a clear warning.
-            info!("通过 DA SHUTDOWN 触发重启到系统（bootmode=HOME_SCREEN）...");
+            info!("Triggering reboot to system via DA SHUTDOWN (bootmode=HOME_SCREEN)...");
             match da.reset_device() {
                 Ok(_) => {
-                    info!("{}", "设备正在重启进入系统...".green());
+                    info!("{}", "Device is rebooting into the system...".green());
                     // Critical: DA SHUTDOWN is a soft jump. After DA jumps back to preloader,
                     // if the host still holds USB/serial (and the boot reason is download mode)
                     // the device stalls in download mode, appearing as "no effect".
@@ -182,7 +182,11 @@ pub fn cmd_reboot(
                     // the OS keeps a stale handle and the device stalls in download mode (log shows success but no reboot).
                     std::thread::sleep(Duration::from_millis(2000));
                     crate::connection::reset_session();
-                    info!("{}", "请保持或断开 USB，等待设备启动到系统".cyan());
+                    info!(
+                        "{}",
+                        "Keep or disconnect USB and wait for the device to boot into the system"
+                            .cyan()
+                    );
                 }
                 Err(e) => {
                     // The raw watchdog is unusable in DA mode: the BROM echo protocol is gone once DA
@@ -190,11 +194,11 @@ pub fn cmd_reboot(
                     // watchdog only produces misleading logs. Report the failure and reset the session so the
                     // user can rerun this command: the manager will re-handshake with Preloader and reload DA,
                     // which restores normal reboot in most cases.
-                    warn!("DA SHUTDOWN 失败: {}", e);
+                    warn!("DA SHUTDOWN failed: {}", e);
                     crate::connection::reset_session();
                     info!(
                         "{}",
-                        "DA 重启失败，请重新运行本 reboot 命令（将重新握手并加载 DA 后再试）"
+                        "DA reboot failed; re-run this reboot command (it will re-handshake and reload DA before retrying)"
                             .yellow()
                     );
                 }
@@ -203,17 +207,17 @@ pub fn cmd_reboot(
         RebootAction::SystemWatchdog => {
             warn!(
                 "{}",
-                "DA 未加载，退化为裸看门狗硬复位（USB 连接下设备可能重新进入下载模式）"
+                "DA not loaded; falling back to a raw watchdog hard reset (with USB connected the device may re-enter download mode)"
                     .yellow()
                     .bold()
             );
             watchdog_reboot(da)?;
         }
         RebootAction::FastbootXml => {
-            info!("通过 XML DA 协议重启到 fastboot...");
+            info!("Rebooting to fastboot via the XML DA protocol...");
             da.da_xml_reboot_fastboot()
-                .map_err(|e| format!("XML DA fastboot 失败: {}", e))?;
-            info!("{}", "设备已通过 XML DA 重启到 fastboot".green());
+                .map_err(|e| format!("XML DA fastboot failed: {}", e))?;
+            info!("{}", "Device rebooted to fastboot via XML DA".green());
             // Close the device port (matching close at the end of mtkclient shutdown)
             let _ = da.preloader.device.close_device();
             std::thread::sleep(Duration::from_millis(2000));
@@ -229,35 +233,38 @@ pub fn cmd_reboot(
             do_reboot(da, mode)?;
         }
         RebootAction::RecoveryPara => {
-            info!("准备重启到 {} 模式 (via {})...", mode, plan.via);
+            info!("Preparing to reboot to {} mode (via {})...", mode, plan.via);
             set_boot_mode_via_para(da, mode)?;
             do_reboot(da, mode)?;
         }
         RebootAction::RecoveryMisc => {
-            info!("准备重启到 {} 模式 (via {})...", mode, plan.via);
+            info!("Preparing to reboot to {} mode (via {})...", mode, plan.via);
             set_bootloader_message(da, mode)?;
             do_reboot(da, mode)?;
         }
         RebootAction::RecoveryXmlFallback => {
-            info!("准备重启到 {} 模式 (via {})...", mode, plan.via);
-            warn!("XML DA 不支持 {} 模式，回退到 misc", mode);
+            info!("Preparing to reboot to {} mode (via {})...", mode, plan.via);
+            warn!(
+                "XML DA does not support {} mode; falling back to misc",
+                mode
+            );
             set_bootloader_message(da, mode)?;
             do_reboot(da, mode)?;
         }
         RebootAction::MetaDa => {
-            info!("准备重启到 meta 模式 (via {})...", plan.via);
-            info!("通过 DA SET_META_BOOT_MODE 重启到 meta...");
+            info!("Preparing to reboot to meta mode (via {})...", plan.via);
+            info!("Rebooting to meta via DA SET_META_BOOT_MODE...");
             if let Err(e) = da.set_meta_boot_mode(1) {
-                warn!("SET_META_BOOT_MODE 失败: {}，回退到 misc", e);
+                warn!("SET_META_BOOT_MODE failed: {}; falling back to misc", e);
                 set_bootloader_message(da, mode)?;
             }
             do_reboot(da, mode)?;
         }
         RebootAction::MetaXml => {
-            info!("准备重启到 meta 模式 (via {})...", plan.via);
+            info!("Preparing to reboot to meta mode (via {})...", plan.via);
             da.da_xml_reboot_meta()
-                .map_err(|e| format!("XML DA meta 失败: {}", e))?;
-            info!("{}", "设备已通过 XML DA 重启到 meta".green());
+                .map_err(|e| format!("XML DA meta failed: {}", e))?;
+            info!("{}", "Device rebooted to meta via XML DA".green());
             // Close the device port (matching close at the end of mtkclient shutdown)
             let _ = da.preloader.device.close_device();
             std::thread::sleep(Duration::from_millis(500));
@@ -265,17 +272,17 @@ pub fn cmd_reboot(
             return Ok(());
         }
         RebootAction::MetaPara => {
-            info!("准备重启到 meta 模式 (via {})...", plan.via);
+            info!("Preparing to reboot to meta mode (via {})...", plan.via);
             set_boot_mode_via_para(da, mode)?;
             do_reboot(da, mode)?;
         }
         RebootAction::MetaMisc => {
-            info!("准备重启到 meta 模式 (via {})...", plan.via);
+            info!("Preparing to reboot to meta mode (via {})...", plan.via);
             set_bootloader_message(da, mode)?;
             do_reboot(da, mode)?;
         }
         RebootAction::UnsupportedMode => {
-            return Err(format!("不支持的重启模式: {}", mode).into());
+            return Err(format!("Unsupported reboot mode: {}", mode).into());
         }
     }
 
@@ -308,30 +315,36 @@ fn cmd_reboot_via_preloader(
         _ => {
             // recovery/fastbootd/system do not support Pattern; fall back to para
             warn!(
-                "{} 模式不支持 --via preloader（Pattern 协议无对应标识），回退到 --via para",
+                "{} mode does not support --via preloader (no Pattern ID); falling back to --via para",
                 mode
             );
             match mode {
                 "system" => {
                     // system mode: always use the hardware watchdog hard reset (same as default reboot system)
-                    info!("通过看门狗硬复位重启到系统...");
+                    info!("Rebooting to system via watchdog hard reset...");
                     if da.preloader.chip.is_none()
                         && let Err(e) = da.preloader.get_hw_code()
                     {
-                        warn!("获取芯片信息失败（{}），无法触发看门狗", e);
+                        warn!(
+                            "Failed to get chip info ({}); cannot trigger the watchdog",
+                            e
+                        );
                         crate::connection::reset_session();
-                        info!("{}", "请手动重启设备".yellow());
+                        info!("{}", "Please reboot the device manually".yellow());
                         return Ok(());
                     }
                     match da.preloader.trigger_meta_reboot() {
                         Ok(_) => {
-                            info!("{}", "看门狗已触发，设备正在硬件复位...".green());
+                            info!(
+                                "{}",
+                                "Watchdog triggered; device is resetting in hardware...".green()
+                            );
                             crate::connection::reset_session();
                         }
                         Err(e) => {
-                            warn!("看门狗触发失败: {}", e);
+                            warn!("Watchdog trigger failed: {}", e);
                             crate::connection::reset_session();
-                            info!("{}", "请手动重启设备".yellow());
+                            info!("{}", "Please reboot the device manually".yellow());
                         }
                     }
                 }
@@ -347,13 +360,19 @@ fn cmd_reboot_via_preloader(
 
     let mode_name = boot_mode.name();
     let tag = if is_brom { "BROM" } else { "Preloader" };
-    info!("通过 Preloader Pattern 协议重启到 {}...", mode_name);
+    info!(
+        "Rebooting to {} via the Preloader Pattern protocol...",
+        mode_name
+    );
 
     // Step 1: trigger_meta_reboot triggers a watchdog reboot
-    info!("  [{}] 步骤 1/2: 触发看门狗重启...", tag);
+    info!("  [{}] step 1/2: triggering watchdog reboot...", tag);
     match da.preloader.trigger_meta_reboot() {
-        Ok(_) => info!("  看门狗已触发，设备正在重启..."),
-        Err(e) => warn!("  看门狗触发失败: {}，继续等待设备重枚举", e),
+        Ok(_) => info!("  watchdog triggered; device is rebooting..."),
+        Err(e) => warn!(
+            "  watchdog trigger failed: {}; continuing to wait for device re-enumeration",
+            e
+        ),
     }
     let _ = da.preloader.device.close_device();
     crate::connection::reset_session();
@@ -361,21 +380,24 @@ fn cmd_reboot_via_preloader(
 
     // Step 2: wait for Preloader VCOM → Pattern protocol
     info!(
-        "  [{}] 步骤 2/2: 等待 Preloader VCOM → Pattern 协议...",
+        "  [{}] step 2/2: waiting for Preloader VCOM -> Pattern protocol...",
         tag
     );
     match preloader_boot_mode::try_preloader_pattern(boot_mode) {
         Ok(_) => {
             info!(
                 "{}",
-                format!("  设备已通过 Pattern 重启到 {}", mode_name)
+                format!("  device rebooted to {} via Pattern", mode_name)
                     .green()
                     .bold()
             );
             Ok(())
         }
         Err(e) => {
-            warn!("  Pattern 发送失败: {}，设备可能已进入目标模式", e);
+            warn!(
+                "  Pattern send failed: {}; device may already be in the target mode",
+                e
+            );
             Ok(())
         }
     }
@@ -390,29 +412,36 @@ fn watchdog_reboot(da: &mut DAXFlash) -> Result<(), Box<dyn std::error::Error>> 
     if da.preloader.chip.is_none()
         && let Err(e) = da.preloader.get_hw_code()
     {
-        warn!("获取芯片信息失败（{}），无法触发看门狗", e);
+        warn!(
+            "Failed to get chip info ({}); cannot trigger the watchdog",
+            e
+        );
         crate::connection::reset_session();
         info!(
             "{}",
-            "请手动重启设备（断开 USB 重新连接或按电源键）".yellow()
+            "Please reboot the device manually (disconnect/reconnect USB or press power)".yellow()
         );
         return Ok(());
     }
     match da.preloader.trigger_meta_reboot() {
         Ok(_) => {
-            info!("{}", "看门狗已触发，设备正在硬件复位...".green());
+            info!(
+                "{}",
+                "Watchdog triggered; device is resetting in hardware...".green()
+            );
             crate::connection::reset_session();
             info!(
                 "{}",
-                "若设备仍停在下载模式（VCOM/Preloader），请手动重启或断开 USB 后重连".cyan()
+                "If the device is still in download mode (VCOM/Preloader), reboot it manually or disconnect/reconnect USB".cyan()
             );
         }
         Err(e) => {
-            warn!("看门狗触发失败: {}", e);
+            warn!("Watchdog trigger failed: {}", e);
             crate::connection::reset_session();
             info!(
                 "{}",
-                "请手动重启设备（断开 USB 重新连接或按电源键）".yellow()
+                "Please reboot the device manually (disconnect/reconnect USB or press power)"
+                    .yellow()
             );
         }
     }
@@ -424,21 +453,24 @@ fn watchdog_reboot(da: &mut DAXFlash) -> Result<(), Box<dyn std::error::Error>> 
 fn do_reboot(da: &mut DAXFlash, mode: &str) -> Result<(), Box<dyn std::error::Error>> {
     match da.reset_device() {
         Ok(()) => {
-            info!("{}", format!("设备已重启到 {} 模式", mode).green());
+            info!("{}", format!("Device rebooted to {} mode", mode).green());
             // Same as reboot system: DA SHUTDOWN is a soft jump, so the device port must be closed
             // to release the handle; otherwise the device stalls in download mode (host still holds USB),
             // appearing as "no effect". Matching mtkclient close.
             let _ = da.preloader.device.close_device();
             std::thread::sleep(Duration::from_millis(500));
-            info!("{}", "请断开 USB 连接，等待设备自动重启".cyan());
+            info!(
+                "{}",
+                "Disconnect USB and wait for the device to reboot automatically".cyan()
+            );
             crate::connection::reset_session();
             Ok(())
         }
         Err(e) => {
-            warn!("重启失败: {}", e);
+            warn!("Reboot failed: {}", e);
             crate::connection::reset_session();
             info!("{}", format!(
-                "misc/para 分区已写入，请手动重启设备（断开 USB 重新连接或按电源键重启），设备将启动到 {} 模式",
+                "misc/para partition written. Please reboot the device manually (disconnect/reconnect USB or press power); it will boot into {} mode",
                 mode
             ).yellow());
             Ok(())

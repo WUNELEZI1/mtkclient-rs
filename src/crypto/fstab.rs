@@ -149,7 +149,7 @@ fn option_value<'a>(options: &'a str, key: &str) -> Option<&'a str> {
 pub fn parse_fstab(data: &[u8]) -> Result<Triage, FsError> {
     check_size("fstab", data.len() as u64, MAX_FSTAB_BYTES)?;
     let text = std::str::from_utf8(data)
-        .map_err(|e| FsError::InvalidInput(format!("fstab 非 UTF-8: {e}")))?;
+        .map_err(|e| FsError::InvalidInput(format!("fstab not UTF-8: {e}")))?;
 
     let mut entries = Vec::new();
     for line in text.lines() {

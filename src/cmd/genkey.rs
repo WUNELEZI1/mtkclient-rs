@@ -57,23 +57,23 @@ pub fn parse_genkey_args(args: &[String]) -> Result<(usize, Option<u64>), String
     let mut i = 0;
     while i < args.len() {
         if args[i] == "--seed" {
-            let v = args.get(i + 1).ok_or("--seed 缺少数值")?;
+            let v = args.get(i + 1).ok_or("--seed is missing a value")?;
             seed = Some(
                 v.parse::<u64>()
-                    .map_err(|_| format!("无效的 seed: {}", v))?,
+                    .map_err(|_| format!("Invalid seed: {}", v))?,
             );
             i += 2;
             continue;
         }
         if args[i].starts_with('-') {
-            return Err(format!("未知选项: {}", args[i]));
+            return Err(format!("Unknown option: {}", args[i]));
         }
         if count.is_none() {
             let n: usize = args[i]
                 .parse()
-                .map_err(|_| format!("无效的数量: {}", args[i]))?;
+                .map_err(|_| format!("Invalid count: {}", args[i]))?;
             if n == 0 || n > 16 {
-                return Err(format!("数量必须在 1-16 之间，实际 {}", n));
+                return Err(format!("Count must be between 1 and 16; got {}", n));
             }
             count = Some(n);
         }
@@ -91,7 +91,9 @@ pub fn cmd_genkey(args: &[String]) -> Result<(), String> {
     };
     print!("{}", format_keys(&keys));
     if seed.is_some() {
-        eprintln!("[genkey] 使用 --seed，密钥可复现，仅用于测试/脚本，请勿用于生产。");
+        eprintln!(
+            "[genkey] with --seed the key is reproducible; for testing/scripts only, not for production."
+        );
     }
     Ok(())
 }

@@ -138,7 +138,7 @@ pub(super) fn dispatch_fs_shell(
         })?;
     let super_addr = super_entry.start_addr;
 
-    info!("super 分区地址: 0x{:08X}", super_addr);
+    info!("super partition address: 0x{:08X}", super_addr);
 
     // Build the read_fn closure
     let da_ref = &mut *da;

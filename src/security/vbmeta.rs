@@ -52,9 +52,9 @@ pub(crate) fn decide_action(name: &str, slot: SlotState) -> VbAction {
     };
     match (suffix, slot) {
         (None, _) => VbAction::Patch,
-        (Some(_), SlotState::NotAb) => VbAction::Skip("设备无 A/B 槽位"),
+        (Some(_), SlotState::NotAb) => VbAction::Skip("Device has no A/B slots"),
         (Some(s), SlotState::Known(active)) if s == active => VbAction::Patch,
-        (Some(_), SlotState::Known(_)) => VbAction::Skip("非活动槽"),
+        (Some(_), SlotState::Known(_)) => VbAction::Skip("Inactive slot"),
     }
 }
 
@@ -77,16 +77,16 @@ pub(crate) fn resolve_slot(da: &mut DAXFlash) -> Result<SlotState, String> {
 
     match (has_a, has_b) {
         (true, true) => Err(
-            "无法确定活动 A/B 槽位（bootctrl 读取失败，且 GPT 中 _a/_b 同时存在）；\
-             请检查 misc 分区后重试，或先执行 slot show"
+            "Cannot determine the active A/B slot (bootctrl read failed and both _a/_b exist in GPT); \
+             Check the misc partition and retry, or run slot show first"
                 .to_string(),
         ),
         (true, false) => {
-            info!("bootctrl 不可用，按 GPT 元数据判定为 A 槽");
+            info!("bootctrl unavailable; judging slot A from GPT metadata");
             Ok(SlotState::Known('a'))
         }
         (false, true) => {
-            info!("bootctrl 不可用，按 GPT 元数据判定为 B 槽");
+            info!("bootctrl unavailable; judging slot B from GPT metadata");
             Ok(SlotState::Known('b'))
         }
         (false, false) => Ok(SlotState::NotAb),
@@ -110,7 +110,7 @@ mod tests {
     fn inactive_slot_is_skipped_with_reason() {
         assert_eq!(
             decide_action("vbmeta_system_b", SlotState::Known('a')),
-            VbAction::Skip("非活动槽")
+            VbAction::Skip("Inactive slot")
         );
         assert_eq!(
             decide_action("vbmeta_a", SlotState::Known('a')),
@@ -126,7 +126,7 @@ mod tests {
     fn ab_suffix_on_non_ab_device_is_skipped() {
         assert_eq!(
             decide_action("vbmeta_vendor_a", SlotState::NotAb),
-            VbAction::Skip("设备无 A/B 槽位")
+            VbAction::Skip("Device has no A/B slots")
         );
     }
 
@@ -138,7 +138,7 @@ mod tests {
         assert_eq!(decide_action("vbmeta_system_b", slot), VbAction::Patch);
         assert_eq!(
             decide_action("vbmeta_system_a", slot),
-            VbAction::Skip("非活动槽")
+            VbAction::Skip("Inactive slot")
         );
     }
 

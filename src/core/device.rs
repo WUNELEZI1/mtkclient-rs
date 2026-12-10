@@ -184,7 +184,10 @@ mod tests {
         assert!(!s.brom_reachable());
 
         s.protocol = ProtocolVersion::V5;
-        assert!(!s.is_v6(), "DA 头为 V5 时以 DA 为准，覆盖名单预判");
+        assert!(
+            !s.is_v6(),
+            "When the DA header is V5, the DA takes precedence over the allowlist prediction"
+        );
         assert!(s.brom_reachable());
     }
 

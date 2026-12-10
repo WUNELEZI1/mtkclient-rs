@@ -26,7 +26,7 @@ impl ConnectionManager {
         let start = Instant::now();
 
         info!(
-            "[RECONNECT] scanning for stage={:?} (最多等待 {}s)...",
+            "[RECONNECT] scanning for stage={:?} (max wait {}s)...",
             target_stage, RECONNECT_TOTAL_WAIT_SECS
         );
 
@@ -42,13 +42,13 @@ impl ConnectionManager {
 
             // Ctrl+C check: leave the wait when the user cancels
             if crate::cancel::requested() {
-                return Err("用户取消等待".to_string());
+                return Err("User cancelled while waiting".to_string());
             }
 
             // Overall wait timeout: avoid hanging in port scanning if the device never re-enumerates
             if start.elapsed().as_secs() >= RECONNECT_TOTAL_WAIT_SECS {
                 return Err(format!(
-                    "[RECONNECT] 等待设备重连超时 ({}s)：未检测到 {:?}。请确认设备已回到目标模式后重试。",
+                    "[RECONNECT] timed out waiting for device reconnect ({}s): {:?} not detected. Confirm the device is back in the target mode, then retry.",
                     RECONNECT_TOTAL_WAIT_SECS, target_stage
                 ));
             }
@@ -64,7 +64,7 @@ impl ConnectionManager {
                     }
                     Err(e) => {
                         trace!(
-                            "[RECONNECT] open_by_vid_pid failed for PID=0x{:04X}: {}（诊断: {}）",
+                            "[RECONNECT] open_by_vid_pid failed for PID=0x{:04X}: {} (diagnostic: {})",
                             pid,
                             e,
                             crate::usb::diag::classify_libusb_error(&e)
@@ -76,11 +76,14 @@ impl ConnectionManager {
             // After a driver switch, the old libusb context may fail to enumerate new devices;
             // every 50 retries (~10s) try opening with a fresh context
             if retry % 50 == 0 && !context_refreshed {
-                trace!("[RECONNECT] 尝试刷新 libusb context...");
+                trace!("[RECONNECT] trying to refresh the libusb context...");
                 if let Ok(new_ctx) = UsbContext::new() {
                     for &pid in &pids {
                         if let Ok(device) = usb::UsbDevice::open_by_vid_pid(&new_ctx, 0x0E8D, pid) {
-                            info!("[RECONNECT] 使用新 context 成功连接 (attempt {})", retry);
+                            info!(
+                                "[RECONNECT] connected successfully with a new context (attempt {})",
+                                retry
+                            );
                             return Ok(device);
                         }
                     }
@@ -114,7 +117,9 @@ impl ConnectionManager {
         context: &UsbContext,
         allow_brom_fallback: bool,
     ) -> Result<(Preloader, DeviceMode), String> {
-        info!("等待 Preloader VCOM 设备连接 (PID=0x2000)，无需按任何按键...");
+        info!(
+            "Waiting for a Preloader VCOM device to connect (PID=0x2000); no key press needed..."
+        );
 
         // 0. DA session reuse is disabled in Preloader mode (no longer attempted).
         //
@@ -151,7 +156,7 @@ impl ConnectionManager {
 
             // Ctrl+C check: leave the wait when the user cancels
             if crate::cancel::requested() {
-                return Err("用户取消等待".to_string());
+                return Err("User cancelled while waiting".to_string());
             }
             // Note: Preloader mode has no overall wait cap (matching the brom path); wait indefinitely when no port is detected.
 
@@ -164,12 +169,12 @@ impl ConnectionManager {
                     {
                         if reported_ports.insert(p.port_name.clone()) {
                             info!(
-                                "[PRELOADER] 发现 Preloader COM 口: {} (VID={:04X} PID={:04X})",
+                                "[PRELOADER] found Preloader COM port: {} (VID={:04X} PID={:04X})",
                                 p.port_name, info.vid, info.pid
                             );
                         } else {
                             trace!(
-                                "[PRELOADER] 发现 Preloader COM 口: {} (VID={:04X} PID={:04X})",
+                                "[PRELOADER] found Preloader COM port: {} (VID={:04X} PID={:04X})",
                                 p.port_name, info.vid, info.pid
                             );
                         }
@@ -181,7 +186,7 @@ impl ConnectionManager {
                                 return Ok((preloader, DeviceMode::Preloader));
                             }
                             Err(e) => {
-                                warn!("[PRELOADER] {} 握手失败: {}", p.port_name, e);
+                                warn!("[PRELOADER] {} handshake failed: {}", p.port_name, e);
                                 // Port present but handshake keeps failing: the device is likely in DA mode
                                 // (not Preloader handshake); endless retries will not recover it, so give
                                 // clear guidance once the window expires (bug #3 fix: avoid "stuck after the port appears").
@@ -192,7 +197,7 @@ impl ConnectionManager {
                                             >= PRELOADER_HANDSHAKE_FAIL_WINDOW_SECS =>
                                     {
                                         return Err(format!(
-                                            "已检测到 Preloader 端口 {} 但握手持续失败 ({}s)：设备可能处于 DA 模式而非 Preloader 握手态，或串口被其他程序占用。请断开重连设备（使其回到 Preloader 握手态），或改用 --mode brom。",
+                                            "Preloader port {} detected but handshake keeps failing ({}s): the device may be in DA mode rather than the Preloader handshake state, or the serial port is held by another program. Replug the device (to return it to the Preloader handshake state), or use --mode brom.",
                                             p.port_name, PRELOADER_HANDSHAKE_FAIL_WINDOW_SECS
                                         ));
                                     }
@@ -207,7 +212,7 @@ impl ConnectionManager {
             // 2. Serial port not found; try WinUSB (PID=0x2000)
             if let Ok(usb_device) = usb::UsbDevice::open_by_vid_pid(context, 0x0E8D, 0x2000) {
                 info!(
-                    "[PRELOADER] WinUSB 设备已连接: VID={:04X} PID={:04X}",
+                    "[PRELOADER] WinUSB device connected: VID={:04X} PID={:04X}",
                     usb_device.vid, usb_device.pid
                 );
                 let mut preloader = Preloader::new(Box::new(usb_device));
@@ -218,10 +223,10 @@ impl ConnectionManager {
                         return Ok((preloader, DeviceMode::Preloader));
                     }
                     Ok(false) => {
-                        warn!("[PRELOADER] init 未成功，继续等待...");
+                        warn!("[PRELOADER] init not successful; continuing to wait...");
                     }
                     Err(e) => {
-                        warn!("[PRELOADER] init 失败: {}，继续等待...", e);
+                        warn!("[PRELOADER] init failed: {}; continuing to wait...", e);
                         // Port present but init keeps failing: same as serial handshake failure; give clear guidance after the window.
                         match handshake_fail_start {
                             None => handshake_fail_start = Some(Instant::now()),
@@ -230,7 +235,7 @@ impl ConnectionManager {
                                     >= PRELOADER_HANDSHAKE_FAIL_WINDOW_SECS =>
                             {
                                 return Err(format!(
-                                    "已检测到 Preloader WinUSB 设备 (PID=0x2000) 但 init 持续失败 ({}s)：设备可能处于 DA 模式而非 Preloader 握手态。请断开重连设备，或改用 --mode brom。",
+                                    "Preloader WinUSB device detected (PID=0x2000) but init keeps failing ({}s): the device may be in DA mode rather than the Preloader handshake state. Replug the device, or use --mode brom.",
                                     PRELOADER_HANDSHAKE_FAIL_WINDOW_SECS
                                 ));
                             }
@@ -244,7 +249,7 @@ impl ConnectionManager {
             if retry_count >= PRELOADER_MAX_RETRY {
                 if allow_brom_fallback {
                     trace!(
-                        "[PRELOADER] 等待 {} 次 (约 {} 秒) 未找到 Preloader 设备，尝试检测 BROM 设备...",
+                        "[PRELOADER] {} waits (~{}s) with no Preloader device found; trying to detect a BROM device...",
                         retry_count,
                         (retry_count * 200) / 1000
                     );
@@ -257,7 +262,7 @@ impl ConnectionManager {
                                 && info.pid == 0x0003
                             {
                                 warn!(
-                                    "[PRELOADER] 检测到 BROM COM 口: {}，自动切换到 BROM 模式",
+                                    "[PRELOADER] BROM COM port detected: {}; auto-switching to BROM mode",
                                     p.port_name
                                 );
                                 return self
@@ -271,15 +276,17 @@ impl ConnectionManager {
                         usb::UsbDevice::open_by_vid_pid(context, 0x0E8D, 0x0003)
                     {
                         warn!(
-                            "[PRELOADER] 检测到 BROM WinUSB 设备 (PID=0x0003)，自动切换到 BROM 模式"
+                            "[PRELOADER] BROM WinUSB device detected (PID=0x0003); auto-switching to BROM mode"
                         );
                         return self.smart_init(context, crate::system::config::WorkMode::Brom);
                     }
 
-                    trace!("[PRELOADER] 未检测到 BROM 设备，继续等待 Preloader 设备...");
+                    trace!(
+                        "[PRELOADER] no BROM device detected; continuing to wait for a Preloader device..."
+                    );
                 } else {
                     trace!(
-                        "[PRELOADER] 等待 {} 次 (约 {} 秒) 未找到 Preloader 设备，继续等待...",
+                        "[PRELOADER] {} waits (~{}s) with no Preloader device found; continuing to wait...",
                         retry_count,
                         (retry_count * 200) / 1000
                     );
@@ -305,13 +312,15 @@ impl ConnectionManager {
         let mut preloader = Preloader::new(Box::new(transport));
         if !preloader
             .init_preloader()
-            .map_err(|e| format!("串口 init_preloader 失败: {}", e))?
+            .map_err(|e| format!("Serial init_preloader failed: {}", e))?
         {
-            return Err("串口 Preloader 握手失败".to_string());
+            return Err("Serial Preloader handshake failed".to_string());
         }
         debug!(
             "{}",
-            format!("[PRELOADER] {} 握手成功", port_name).green().bold()
+            format!("[PRELOADER] {} handshake succeeded", port_name)
+                .green()
+                .bold()
         );
         Ok(preloader)
     }

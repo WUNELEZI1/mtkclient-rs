@@ -48,35 +48,35 @@ fn parse_args(args: &[String]) -> Result<(Vec<String>, bool, bool, usize), Strin
             "--header-bytes" => {
                 let v = args
                     .get(i + 1)
-                    .ok_or("--header-bytes 缺少数值")?
+                    .ok_or("--header-bytes is missing a value")?
                     .parse::<usize>()
-                    .map_err(|_| "--header-bytes 必须是正整数".to_string())?;
+                    .map_err(|_| "--header-bytes must be a positive integer".to_string())?;
                 if v == 0 || v > MAX_HEADER_BYTES {
-                    return Err(format!("--header-bytes 必须在 1..={MAX_HEADER_BYTES} 之间"));
+                    return Err(format!("--header-bytes must be in 1..={MAX_HEADER_BYTES}"));
                 }
                 header_bytes = v;
                 i += 1;
             }
-            a if a.starts_with('-') => return Err(format!("未知选项: {a}")),
+            a if a.starts_with('-') => return Err(format!("Unknown option: {a}")),
             a => files.push(a.to_string()),
         }
         i += 1;
     }
     if files.is_empty() {
-        return Err("用法: imgcheck <file>... [--json] [--hash] [--header-bytes N]".into());
+        return Err("Usage: imgcheck <file>... [--json] [--hash] [--header-bytes N]".into());
     }
     Ok((files, json, hash, header_bytes))
 }
 
 fn sha256_file(path: &Path) -> Result<String, String> {
-    let mut file =
-        std::fs::File::open(path).map_err(|e| format!("打开 {} 失败: {}", path.display(), e))?;
+    let mut file = std::fs::File::open(path)
+        .map_err(|e| format!("Failed to open {}: {}", path.display(), e))?;
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 64 * 1024];
     loop {
         let n = file
             .read(&mut buf)
-            .map_err(|e| format!("读取 {} 失败: {}", path.display(), e))?;
+            .map_err(|e| format!("Failed to read {}: {}", path.display(), e))?;
         if n == 0 {
             break;
         }
@@ -97,24 +97,24 @@ fn hex(bytes: &[u8]) -> String {
 
 fn check_file(path_str: &str, header_bytes: usize, hash: bool) -> Result<Report, String> {
     let path = Path::new(path_str);
-    let meta =
-        std::fs::metadata(path).map_err(|e| format!("读取 {} 元数据失败: {}", path_str, e))?;
+    let meta = std::fs::metadata(path)
+        .map_err(|e| format!("Failed to read {} metadata: {}", path_str, e))?;
     if !meta.is_file() {
-        return Err(format!("{path_str} 不是普通文件"));
+        return Err(format!("{path_str} is not a regular file"));
     }
     if meta.len() > MAX_FILE_BYTES {
         return Err(format!(
-            "{path_str} 超过 {} 字节上限，拒绝检查",
+            "{path_str} exceeds the {} byte limit; refusing to inspect",
             MAX_FILE_BYTES
         ));
     }
 
     let mut file =
-        std::fs::File::open(path).map_err(|e| format!("打开 {} 失败: {}", path_str, e))?;
+        std::fs::File::open(path).map_err(|e| format!("Failed to open {}: {}", path_str, e))?;
     let want = header_bytes.min(meta.len() as usize);
     let mut header = vec![0u8; want];
     file.read_exact(&mut header)
-        .map_err(|e| format!("读取 {} 头部失败: {}", path_str, e))?;
+        .map_err(|e| format!("Failed to read {} header: {}", path_str, e))?;
 
     let check = check_header(&header);
     let sha256 = if hash { Some(sha256_file(path)?) } else { None };
@@ -129,26 +129,32 @@ fn check_file(path_str: &str, header_bytes: usize, hash: bool) -> Result<Report,
 /// Render a human-readable report. Pure function over the reports.
 fn format_report(reports: &[Report]) -> String {
     let mut out = String::new();
-    out.push_str("═══ 镜像预检 ═══\n");
+    out.push_str("═══ image pre-check ═══\n");
     for r in reports {
-        out.push_str(&format!("\n文件: {}\n", r.path));
-        out.push_str(&format!("  大小    : {} 字节\n", r.size));
-        out.push_str(&format!("  类型    : {}\n", r.check.kind.as_str()));
-        out.push_str(&format!("  头校验  : {}\n", render_header_status(&r.check)));
-        out.push_str(&format!("  详情    : {}\n", r.check.detail));
+        out.push_str(&format!("\nfile: {}\n", r.path));
+        out.push_str(&format!("  size    : {} bytes\n", r.size));
+        out.push_str(&format!("  type    : {}\n", r.check.kind.as_str()));
+        out.push_str(&format!(
+            "  header check : {}\n",
+            render_header_status(&r.check)
+        ));
+        out.push_str(&format!("  details : {}\n", r.check.detail));
         if let Some(h) = &r.sha256 {
             out.push_str(&format!("  SHA256  : {h}\n"));
         }
     }
-    out.push_str("\n── 结论 ──\n");
+    out.push_str("\n-- verdict --\n");
     let bad: Vec<&Report> = reports
         .iter()
         .filter(|r| r.check.header_error.is_some())
         .collect();
     if bad.is_empty() {
-        out.push_str("全部镜像头结构正常（未识别的按 raw 处理，未做猜测）。\n");
+        out.push_str("All image headers are well-formed (unrecognized ones are treated as raw; no guessing).\n");
     } else {
-        out.push_str(&format!("{} 个镜像存在头部异常，禁止刷写：\n", bad.len()));
+        out.push_str(&format!(
+            "{} image(s) have abnormal headers; flashing is blocked:\n",
+            bad.len()
+        ));
         for r in bad {
             out.push_str(&format!(
                 "  - {}: {}\n",
@@ -162,9 +168,9 @@ fn format_report(reports: &[Report]) -> String {
 
 fn render_header_status(c: &ImageCheck) -> &'static str {
     match (&c.header_error, c.kind.has_checked_header()) {
-        (Some(_), _) => "异常",
-        (None, true) => "正常",
-        (None, false) => "无结构头",
+        (Some(_), _) => "Error",
+        (None, true) => "Normal",
+        (None, false) => "No structure header",
     }
 }
 
@@ -234,7 +240,7 @@ pub fn cmd_imgcheck(args: &[String]) -> Result<(), String> {
     // cannot proceed to a destructive flash on a malformed image.
     if let Some(bad) = reports.iter().find(|r| r.check.header_error.is_some()) {
         return Err(format!(
-            "镜像 {} 头部异常: {}",
+            "Image {} header abnormal: {}",
             bad.path,
             bad.check.header_error.as_deref().unwrap_or("")
         ));
@@ -295,10 +301,10 @@ mod tests {
     fn report_marks_bad_header() {
         use crate::core::imgcheck::ImageKind;
         let good = format_report(&[report(ImageKind::Sparse, None, None)]);
-        assert!(good.contains("正常"));
+        assert!(good.contains("Normal"));
         let bad = format_report(&[report(ImageKind::Sparse, Some("bad magic"), None)]);
-        assert!(bad.contains("异常"));
-        assert!(bad.contains("禁止刷写"));
+        assert!(bad.contains("Error"));
+        assert!(bad.contains("flashing is blocked"));
     }
 
     #[test]
@@ -315,15 +321,15 @@ mod tests {
         use crate::core::imgcheck::ImageKind;
         assert_eq!(
             render_header_status(&report(ImageKind::Sparse, None, None).check),
-            "正常"
+            "Normal"
         );
         assert_eq!(
             render_header_status(&report(ImageKind::Raw, None, None).check),
-            "无结构头"
+            "No structure header"
         );
         assert_eq!(
             render_header_status(&report(ImageKind::Raw, Some("x"), None).check),
-            "异常"
+            "Error"
         );
     }
 

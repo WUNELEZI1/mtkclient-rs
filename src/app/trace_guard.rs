@@ -14,11 +14,11 @@ impl Drop for TraceDumpGuard {
         let jsonl = crate::app::log_ring::to_jsonl();
         match std::fs::write(path, jsonl.as_bytes()) {
             Ok(()) => eprintln!(
-                "[trace] 环形日志已导出: {}（{} 条）",
+                "[trace] ring-log exported: {} ({} entries)",
                 path.display(),
                 jsonl.lines().count()
             ),
-            Err(e) => eprintln!("[trace] 环形日志导出失败: {}", e),
+            Err(e) => eprintln!("[trace] ring-log export failed: {}", e),
         }
     }
 }

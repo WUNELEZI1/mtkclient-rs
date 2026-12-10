@@ -26,7 +26,7 @@ impl VirtualDevice {
                 }
                 2 => {
                     // data packet: extension image / DA2 bytes -> device returns one status2 (SYNC) after jumping
-                    self.ev(format!("BOOT_TO data: {} 字节", payload.len()));
+                    self.ev(format!("BOOT_TO data: {} bytes", payload.len()));
                     self.push_status(wire::XFLASH_SYNC_SIGNAL);
                     self.boot_to_stage = 0;
                 }
@@ -57,7 +57,7 @@ impl VirtualDevice {
             self.pending_cmd = None;
         }
         if payload.len() != 4 {
-            self.ev(format!("DA: 未知负载 len={}", payload.len()));
+            self.ev(format!("DA: unknown payload len={}", payload.len()));
             self.push_status(0);
             return Ok(());
         }
@@ -104,7 +104,7 @@ impl VirtualDevice {
                     );
                     self.push_status(0);
                 } else {
-                    self.ev("CUSTOM_ACK: 设备拒绝 DA extensions");
+                    self.ev("CUSTOM_ACK: device rejected DA extensions");
                     self.push_status(wire::XFLASH_STATUS_UNSUPPORTED);
                 }
             }
@@ -124,7 +124,7 @@ impl VirtualDevice {
                 self.push_status(0);
             }
             other => {
-                self.ev(format!("DA: 不支持命令 0x{:06X}", other));
+                self.ev(format!("DA: unsupported command 0x{:06X}", other));
                 self.push_status(wire::XFLASH_STATUS_UNSUPPORTED);
             }
         }
@@ -197,7 +197,10 @@ impl VirtualDevice {
                 self.format_stage = 1;
             }
             other => {
-                self.ev(format!("DA: 命令 0x{:06X} 不接受参数", other));
+                self.ev(format!(
+                    "DA: command 0x{:06X} does not accept parameters",
+                    other
+                ));
                 self.push_status(wire::XFLASH_STATUS_UNSUPPORTED);
             }
         }

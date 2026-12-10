@@ -61,11 +61,13 @@ impl OpCtx<'_> {
         match self.confirm.require(action, danger, &ctx) {
             Ok(()) => Ok(()),
             Err(ConfirmError::NeedConfirmation) => Err(format!(
-                "{} 需要确认（{}操作）：请在交互式终端回答 y，或加 --yes 跳过交互",
+                "{} needs confirmation ({} operation): answer y in the interactive terminal, or pass --yes to skip",
                 action,
                 danger.label()
             )),
-            Err(ConfirmError::Declined) => Err(format!("{} 未确认: 操作已被取消", action)),
+            Err(ConfirmError::Declined) => {
+                Err(format!("{} not confirmed: operation was cancelled", action))
+            }
         }
     }
 }
@@ -288,7 +290,7 @@ mod tests {
         assert!(r.contains(Capability::GptParsed));
         assert!(
             !r.contains(Capability::StorageWrite),
-            "printgpt 不应要求写能力"
+            "printgpt should not require write capability"
         );
     }
 
@@ -300,7 +302,7 @@ mod tests {
             assert_eq!(
                 is_critical_partition(name),
                 expect,
-                "{} 的重点分区判定不对",
+                "{} critical-partition verdict is wrong",
                 name
             );
         }
@@ -329,8 +331,16 @@ mod tests {
             "protect2",
             "frp",
         ] {
-            assert!(is_critical_partition(name), "{} 应是重点分区", name);
-            assert!(is_irreversible_partition(name), "{} 应不可恢复", name);
+            assert!(
+                is_critical_partition(name),
+                "{} should be a critical partition",
+                name
+            );
+            assert!(
+                is_irreversible_partition(name),
+                "{} should be unrecoverable",
+                name
+            );
             assert_eq!(danger_for_partition(name), Danger::Irreversible);
         }
         // boot is critical but recoverable (just flash it back)
@@ -399,8 +409,13 @@ mod tests {
             ),
         ];
         for (name, want) in ops {
-            let got = required_caps(name).unwrap_or_else(|| panic!("{} 未登记能力", name));
-            assert_eq!(got, want, "{} 的能力表与 Op 实现不一致", name);
+            let got = required_caps(name)
+                .unwrap_or_else(|| panic!("{} has no registered capability", name));
+            assert_eq!(
+                got, want,
+                "{} capability table does not match the Op implementation",
+                name
+            );
             assert_eq!(op_static_name(name), name);
         }
     }

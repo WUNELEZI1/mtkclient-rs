@@ -27,11 +27,11 @@ extern "system" fn ctrl_handler(ctrl_type: u32) -> i32 {
         if CANCEL_REQUESTED.swap(true, Ordering::SeqCst) {
             // Second Ctrl+C: force cancel — terminate the process with no cleanup wait
             FORCE_REQUESTED.store(true, Ordering::SeqCst);
-            eprintln!("再次收到 Ctrl+C，正在强制退出...");
+            eprintln!("Ctrl+C received again; force-exiting...");
             process::exit(130);
         } else {
             // First Ctrl+C: request cancellation
-            eprintln!("\n收到 Ctrl+C，正在取消...");
+            eprintln!("\nCtrl+C received; cancelling...");
         }
         1
     } else {

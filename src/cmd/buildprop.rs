@@ -17,41 +17,41 @@ use crate::partition::explorer;
 /// Key properties to extract and their display names
 const BUILDPROP_KEYS: &[(&str, &str)] = &[
     // Treble system properties (preferred; Android 10+ system partition standard)
-    ("ro.product.system.model", "产品型号"),
-    ("ro.product.system.brand", "品牌"),
-    ("ro.product.system.name", "产品名称"),
-    ("ro.product.system.device", "设备代号"),
-    ("ro.product.system.manufacturer", "制造商"),
+    ("ro.product.system.model", "Product model"),
+    ("ro.product.system.brand", "Brand"),
+    ("ro.product.system.name", "Product name"),
+    ("ro.product.system.device", "Device codename"),
+    ("ro.product.system.manufacturer", "Manufacturer"),
     // Generic properties (runtime merged values)
-    ("ro.product.model", "产品型号(合并)"),
-    ("ro.product.brand", "品牌(合并)"),
-    ("ro.product.name", "产品名称(合并)"),
-    ("ro.product.device", "设备代号(合并)"),
-    ("ro.product.manufacturer", "制造商(合并)"),
+    ("ro.product.model", "Product model (merged)"),
+    ("ro.product.brand", "Brand (merged)"),
+    ("ro.product.name", "Product name (merged)"),
+    ("ro.product.device", "Device codename (merged)"),
+    ("ro.product.manufacturer", "Manufacturer (merged)"),
     // System version
-    ("ro.build.version.release", "Android 版本"),
-    ("ro.build.version.os", "系统版本"),
-    ("ro.build.version.sdk", "SDK 版本"),
-    ("ro.build.version.incremental", "构建号"),
-    ("ro.build.version.security_patch", "安全补丁"),
-    ("ro.build.display.id", "显示版本"),
-    ("ro.build.fingerprint", "构建指纹"),
-    ("ro.system.build.fingerprint", "System 构建指纹"),
-    ("ro.build.type", "构建类型"),
-    ("ro.build.tags", "构建标签"),
-    ("ro.build.date", "构建日期"),
-    ("ro.system.build.date", "System 构建日期"),
-    ("ro.hardware", "硬件平台"),
-    ("ro.board.platform", "SoC 平台"),
-    ("ro.product.property_source_order", "属性优先级"),
-    ("ro.product.first_api_level", "首次 API 级别"),
+    ("ro.build.version.release", "Android version"),
+    ("ro.build.version.os", "System version"),
+    ("ro.build.version.sdk", "SDK version"),
+    ("ro.build.version.incremental", "Build ID"),
+    ("ro.build.version.security_patch", "Security patch"),
+    ("ro.build.display.id", "Display version"),
+    ("ro.build.fingerprint", "Build fingerprint"),
+    ("ro.system.build.fingerprint", "System build fingerprint"),
+    ("ro.build.type", "Build type"),
+    ("ro.build.tags", "Build tags"),
+    ("ro.build.date", "Build date"),
+    ("ro.system.build.date", "System build date"),
+    ("ro.hardware", "Hardware platform"),
+    ("ro.board.platform", "SoC platform"),
+    ("ro.product.property_source_order", "Property priority"),
+    ("ro.product.first_api_level", "First API level"),
     // Treble and security
-    ("ro.treble.enabled", "Treble 启用"),
-    ("ro.secure", "安全模式"),
-    ("ro.adb.secure", "ADB 安全"),
-    ("ro.debuggable", "可调试"),
-    ("ro.allow.mock.location", "允许模拟位置"),
-    ("security.perf_harden", "安全加固"),
+    ("ro.treble.enabled", "Treble enabled"),
+    ("ro.secure", "Security mode"),
+    ("ro.adb.secure", "ADB secure"),
+    ("ro.debuggable", "Debuggable"),
+    ("ro.allow.mock.location", "Allow mock location"),
+    ("security.perf_harden", "Security hardening"),
 ];
 
 /// Extract build.prop properties from the data
@@ -101,8 +101,11 @@ pub fn extract_buildprop(data: &[u8]) -> HashMap<String, String> {
 fn save_buildprop_file(data: &[u8]) {
     let output_path = "build.prop";
     match std::fs::write(output_path, data) {
-        Ok(_) => info!("build.prop 已保存到当前目录 ({} 字节)", data.len()),
-        Err(e) => warn!("保存 build.prop 失败: {}", e),
+        Ok(_) => info!(
+            "build.prop saved to the current directory ({} bytes)",
+            data.len()
+        ),
+        Err(e) => warn!("Failed to save build.prop: {}", e),
     }
 }
 
@@ -143,17 +146,23 @@ pub fn print_buildprop(props: &HashMap<String, String>, source: &str) {
     }
 
     if found == 0 {
-        println!("  {}  {}", "│".dimmed(), "(未找到属性数据)".dimmed());
+        println!(
+            "  {}  {}",
+            "│".dimmed(),
+            "(no property data found)".dimmed()
+        );
     }
 
     println!("  {}", "─".repeat(max_label_width + 40).dimmed());
     println!();
 
     if found > 0 {
-        info!("成功提取 {} 个属性（数据来源: {}）", found, source);
+        info!("Extracted {} properties (source: {})", found, source);
     } else {
-        warn!("未找到任何 build.prop 属性（数据来源: {}）", source);
-        warn!("可能原因: 分区不是 ext4 格式、数据不完整或属性位置超出搜索范围");
+        warn!("No build.prop properties found (source: {})", source);
+        warn!(
+            "Possible causes: partition is not ext4, data is incomplete, or the property lies outside the search range"
+        );
     }
 }
 
@@ -173,25 +182,26 @@ pub fn cmd_buildprop(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn s
 
     // Local file mode
     if std::path::Path::new(target_part).exists() && !target_part.starts_with('-') {
-        info!("从文件读取: {}", target_part);
-        let file_data = std::fs::read(target_part).map_err(|e| format!("读取文件失败: {}", e))?;
+        info!("Read from file: {}", target_part);
+        let file_data =
+            std::fs::read(target_part).map_err(|e| format!("Failed to read file: {}", e))?;
 
         let props = extract_buildprop(&file_data);
-        print_buildprop(&props, &format!("文件 {}", target_part));
+        print_buildprop(&props, &format!("File {}", target_part));
         // Do not save again in local file mode
         return Ok(());
     }
 
     // === Determine the target logical partition name ===
     let logical_name = resolve_logical_name(da, target_part)?;
-    info!("目标逻辑分区: {}", logical_name);
+    info!("Target logical partition: {}", logical_name);
 
     // === Strategy 1: read from super via the LP translator (matching fs_shell) ===
-    info!("通过 LP translator 从 super 分区读取...");
+    info!("Reading from super partition via LP translator...");
     if let Ok((super_addr, _super_size)) = da.find_partition_addr("super") {
         let mut super_read_fn = |offset: u64, len: u64| -> Result<Vec<u8>, String> {
             da.readflash_data(super_addr + offset, len)
-                .map_err(|e| format!("DA 读取 super 失败: {}", e))
+                .map_err(|e| format!("DA read of super failed: {}", e))
         };
 
         // Try several common paths (ext4-internal paths, without leading /)
@@ -204,7 +214,7 @@ pub fn cmd_buildprop(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn s
             match explorer::read_file_via_lp(&mut super_read_fn, &logical_name, prop_path) {
                 Ok(bp_data) => {
                     info!(
-                        "LP ext4 读取成功: {}/{} ({} 字节)",
+                        "LP ext4 read succeeded: {}/{} ({} bytes)",
                         logical_name,
                         prop_path,
                         bp_data.len()
@@ -219,34 +229,37 @@ pub fn cmd_buildprop(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn s
                         );
                         return Ok(());
                     }
-                    info!("LP ext4 {} 未包含有效属性，尝试下一个路径", prop_path);
+                    info!(
+                        "LP ext4 {} contains no valid properties; trying the next path",
+                        prop_path
+                    );
                 }
                 Err(e) => {
-                    info!("LP ext4 读取 {}/{} 失败: {}", logical_name, prop_path, e);
+                    info!("LP ext4 read {}/{} failed: {}", logical_name, prop_path, e);
                 }
             }
         }
     } else {
-        warn!("未找到 super 分区，跳过 LP translator 方式");
+        warn!("super partition not found; skipping the LP translator method");
     }
 
     // === Strategy 2: fall back to the legacy path (identity translator + direct read) ===
-    info!("LP translator 方式失败，回退到直接读取...");
+    info!("LP translator method failed; falling back to direct read...");
     let (addr, size, actual_name) = find_partition_with_smart(da, target_part)?;
     info!(
-        "分区 {} (实际: {}): 0x{:08X}, {} 字节",
+        "Partition {} (actual: {}): 0x{:08X}, {} bytes",
         target_part, actual_name, addr, size
     );
 
     let mut read_fn = |offset: u64, len: u64| -> Result<Vec<u8>, String> {
         if offset + len > size {
             return Err(format!(
-                "读取超出分区范围: offset=0x{:X}, len={}, size={}",
+                "Read beyond partition range: offset=0x{:X}, len={}, size={}",
                 offset, len, size
             ));
         }
         da.readflash_data(addr + offset, len)
-            .map_err(|e| format!("DA 读取失败: {}", e))
+            .map_err(|e| format!("DA read failed: {}", e))
     };
 
     let prop_paths_full = [
@@ -256,7 +269,11 @@ pub fn cmd_buildprop(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn s
     ];
     for prop_path in &prop_paths_full {
         if let Ok(bp_data) = explorer::read_file_by_path(&mut read_fn, size, prop_path) {
-            info!("ext4 读取成功: {} ({} 字节)", prop_path, bp_data.len());
+            info!(
+                "ext4 read succeeded: {} ({} bytes)",
+                prop_path,
+                bp_data.len()
+            );
             let props = extract_buildprop(&bp_data);
             if !props.is_empty() {
                 save_buildprop_file(&bp_data);
@@ -267,11 +284,11 @@ pub fn cmd_buildprop(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn s
     }
 
     // === Strategy 3: raw data search ===
-    info!("ext4 解析失败，fallback 到原始搜索...");
+    info!("ext4 parse failed; falling back to a raw scan...");
     let read_size = std::cmp::min(size, 64 * 1024 * 1024);
     let base_data = da
         .readflash_data(addr, read_size)
-        .map_err(|e| format!("读取失败: {}", e))?;
+        .map_err(|e| format!("Read failed: {}", e))?;
 
     let props = extract_buildprop(&base_data);
     if !props.is_empty() {
@@ -336,7 +353,7 @@ fn find_partition_with_smart(
     }
 
     da.ensure_super_metadata()
-        .map_err(|e| format!("加载 super 元数据失败: {}", e))?;
+        .map_err(|e| format!("Failed to load super metadata: {}", e))?;
 
     if let Some(ref meta) = da.super_metadata
         && let Some((slot_name, offset, size)) = meta.find_partition_smart(name)
@@ -345,5 +362,9 @@ fn find_partition_with_smart(
         return Ok((super_addr + offset, size, slot_name));
     }
 
-    Err(format!("未找到分区 {}（尝试了精确匹配、A/B 槽位和动态分区）", name).into())
+    Err(format!(
+        "Partition {} not found (tried exact match, A/B slots and dynamic partitions)",
+        name
+    )
+    .into())
 }

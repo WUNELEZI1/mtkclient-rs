@@ -67,11 +67,13 @@ pub enum EngineError {
 impl std::fmt::Display for EngineError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            EngineError::Port(e) => write!(f, "端口错误: {}", e),
-            EngineError::Protocol(m) => write!(f, "协议错误: {}", m),
-            EngineError::SlaRequired => write!(f, "DA 被 SLA 拒绝（需先绕过安全启动）"),
+            EngineError::Port(e) => write!(f, "Port error: {}", e),
+            EngineError::Protocol(m) => write!(f, "Protocol error: {}", m),
+            EngineError::SlaRequired => {
+                write!(f, "DA rejected by SLA (secure boot must be bypassed first)")
+            }
             EngineError::OutOfOrder { phase, want } => {
-                write!(f, "阶段错误: 当前 {:?}，需要 {}", phase, want)
+                write!(f, "Stage error: current {:?}, needs {}", phase, want)
             }
         }
     }

@@ -48,8 +48,8 @@ pub(super) fn dispatch_read(
                 // Dynamic super partition reads need super metadata parsing, so use the existing implementation
                 io::cmd_read(da, args)?;
             } else {
-                let part = args.first().ok_or("用法: mtkclient r <part> <file>")?;
-                let out = args.get(1).ok_or("用法: mtkclient r <part> <file>")?;
+                let part = args.first().ok_or("Usage: mtkclient r <part> <file>")?;
+                let out = args.get(1).ok_or("Usage: mtkclient r <part> <file>")?;
                 run_op(
                     da,
                     &crate::ops::read::ReadOp {
@@ -88,8 +88,8 @@ pub(super) fn dispatch_write(
                 let file = args.get(1).ok_or(crate::i18n::t("usage_w_gpt"))?;
                 partition_table::cmd_write_gpt(da, file)?;
             } else {
-                let part = args.first().ok_or("用法: mtkclient w <part> <file>")?;
-                let file = args.get(1).ok_or("用法: mtkclient w <part> <file>")?;
+                let part = args.first().ok_or("Usage: mtkclient w <part> <file>")?;
+                let file = args.get(1).ok_or("Usage: mtkclient w <part> <file>")?;
                 run_op(
                     da,
                     &crate::ops::write::WriteOp {
@@ -103,7 +103,7 @@ pub(super) fn dispatch_write(
             }
         }
         "e" => {
-            let part = args.first().ok_or("用法: mtkclient e <part>")?;
+            let part = args.first().ok_or("Usage: mtkclient e <part>")?;
             run_op(
                 da,
                 &crate::ops::erase::EraseOp {

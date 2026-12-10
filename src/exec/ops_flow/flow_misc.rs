@@ -14,12 +14,15 @@ fn erase_is_idempotent_and_blanks_partition() {
                 false,
                 0,
             )
-            .unwrap_or_else(|e| panic!("第 {} 次擦除失败: {}", round, e));
-        assert!(r.outcome.summary.contains("已擦除"));
+            .unwrap_or_else(|e| panic!("Erase attempt {} failed: {}", round, e));
+        assert!(r.outcome.summary.contains("Erased"));
     }
     let span = s.find_partition("userdata").unwrap();
     let head = s.read_flash(span.addr, 4096).unwrap();
-    assert!(head.iter().all(|b| *b == 0xFF), "擦除后应为 0xFF");
+    assert!(
+        head.iter().all(|b| *b == 0xFF),
+        "Should be 0xFF after erase"
+    );
 }
 
 #[test]
@@ -49,7 +52,7 @@ fn seccfg_unlock_writes_dm_verity_zero() {
     assert_eq!(
         u32::from_le_bytes(data[0x10..0x14].try_into().unwrap()),
         0,
-        "偏移 0x10 必须是 0（否则 dm-verity error）"
+        "Offset 0x10 must be 0 (otherwise a dm-verity error)"
     );
     // Idempotent: unlocking again neither errors nor rewrites
     let again = exec_yes()
@@ -62,7 +65,7 @@ fn seccfg_unlock_writes_dm_verity_zero() {
             0,
         )
         .unwrap();
-    assert!(again.outcome.summary.contains("无需修改"));
+    assert!(again.outcome.summary.contains("no change needed"));
 }
 
 #[test]
@@ -97,7 +100,7 @@ fn format_partition_writes_ext4_and_f2fs_magic() {
         assert_eq!(
             &back[magic_off..magic_off + magic_bytes.len()],
             magic_bytes.as_slice(),
-            "{} magic 应正确落盘",
+            "{} magic should be written correctly",
             fs
         );
     }
@@ -145,7 +148,7 @@ fn seccfg_v3_unlock_and_lock_roundtrip() {
             0,
         )
         .unwrap();
-    assert!(again.outcome.summary.contains("无需修改"));
+    assert!(again.outcome.summary.contains("no change needed"));
 
     // Lock again to return to ATTR_DEFAULT
     exec_yes()
@@ -186,12 +189,20 @@ fn vbmeta_patches_only_active_slot() {
         .find(|(k, _)| k == "skipped")
         .map(|(_, v)| v.clone())
         .unwrap();
-    assert!(patched.contains("vbmeta_a"), "实际: {}", patched);
-    assert!(!patched.contains("vbmeta_b"), "不应改非活动槽: {}", patched);
-    assert!(skipped.contains("vbmeta_b"), "应记录 SKIP: {}", skipped);
+    assert!(patched.contains("vbmeta_a"), "actual: {}", patched);
+    assert!(
+        !patched.contains("vbmeta_b"),
+        "Inactive slot should not be changed: {}",
+        patched
+    );
+    assert!(
+        skipped.contains("vbmeta_b"),
+        "Should record SKIP: {}",
+        skipped
+    );
     assert!(
         skipped.contains("vbmeta_system_b"),
-        "应记录 SKIP: {}",
+        "Should record SKIP: {}",
         skipped
     );
 
@@ -211,14 +222,18 @@ fn vbmeta_aborts_without_writing_when_slot_unknown() {
         .execute(&VbmetaOp { mode: 3 }, &mut s, false, 0)
         .unwrap_err()
         .to_string();
-    assert!(err.contains("无法确定活动 A/B 槽位"), "实际: {}", err);
+    assert!(
+        err.contains("Cannot determine the active A/B slot"),
+        "actual: {}",
+        err
+    );
     // No partition was written
     let a = s.find_partition("vbmeta_a").unwrap();
     let data = s.read_flash(a.addr, 0x100).unwrap();
     assert_eq!(
         u32::from_be_bytes(data[0x78..0x7C].try_into().unwrap()),
         0,
-        "槽位未知时一个字节都不该改"
+        "No byte should be changed when the slot is unknown"
     );
 }
 
@@ -228,7 +243,7 @@ fn unlock_chain_does_seccfg_then_vbmeta() {
     let r = exec_yes().execute(&UnlockOp, &mut s, false, 0).unwrap();
     assert!(
         r.outcome.summary.contains("lock_state=3"),
-        "实际: {}",
+        "actual: {}",
         r.outcome.summary
     );
     // seccfg unlocked

@@ -25,7 +25,7 @@ pub fn cmd_plan(args: &[String], da_path: Option<&str>, cli_mode: &str) -> Resul
     // --da takes precedence over the global --loader
     let da_file = arg_value(args, "--da").or_else(|| da_path.map(|s| s.to_string()));
     let da = match da_file {
-        Some(p) => Some(std::fs::read(&p).map_err(|e| format!("读取 {} 失败: {}", p, e))?),
+        Some(p) => Some(std::fs::read(&p).map_err(|e| format!("Failed to read {}: {}", p, e))?),
         None => None,
     };
     let da_ref = da.as_deref();
@@ -62,7 +62,7 @@ pub fn cmd_plan(args: &[String], da_path: Option<&str>, cli_mode: &str) -> Resul
     // Surface the search budget so the decision is auditable (depth / candidates / risk band).
     let budget = planner.config();
     println!(
-        "[plan] 搜索预算: max_depth={} max_solutions={} risk_tie_band={}",
+        "[plan] search budget: max_depth={} max_solutions={} risk_tie_band={}",
         budget.max_depth, budget.max_solutions, budget.risk_tie_band
     );
     let orch = Orchestrator::new(planner);

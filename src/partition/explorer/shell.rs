@@ -34,7 +34,7 @@ impl Explorer {
                 }
             }
         }
-        Err(format!("未找到分区: {}", name))
+        Err(format!("Partition not found: {}", name))
     }
 
     /// Build an LpTranslator for the given partition
@@ -90,7 +90,7 @@ impl Explorer {
                 target[first_slash.unwrap() + 1..].to_string(),
             ))
         } else {
-            Err(format!("未找到分区: {}", first_seg))
+            Err(format!("Partition not found: {}", first_seg))
         }
     }
 }
@@ -98,7 +98,7 @@ impl Explorer {
 impl Explorer {
     /// ls super — list all LP partitions
     fn cmd_ls_super(&self) {
-        println!("{:<20} {:>12} {:>12}  标记", "分区", "偏移", "大小");
+        println!("{:<20} {:>12} {:>12}  flags", "Partition", "Offset", "Size");
         println!("{}", "-".repeat(60));
         for part in &self.partitions {
             let (mut total_size, mut first_offset) = (0u64, 0u64);
@@ -296,7 +296,7 @@ impl Explorer {
         }
 
         println!(
-            "\n共 {} 项 ({} 目录, {} 文件)",
+            "\n{} entries total ({} dirs, {} files)",
             dirs.len() + files.len(),
             dirs.len(),
             files.len()
@@ -311,7 +311,7 @@ impl Explorer {
     {
         let (part_name, sub_path) = self.split_target(target)?;
         if part_name.is_empty() || sub_path.is_empty() {
-            return Err("用法: cat <partition>/<path>".into());
+            return Err("Usage: cat <partition>/<path>".into());
         }
 
         let part_idx = self.find_partition(&part_name)?;
@@ -327,7 +327,7 @@ impl Explorer {
             // Directory → list entries
             let dir_data = read_inode_data(read_fn, &lp, &sb, &inode_data)?;
             let entries = parse_dir(&dir_data);
-            println!("(目录) {} 条目:", entries.len());
+            println!("(directory) {} entries:", entries.len());
             for e in &entries {
                 if e.inode != 0 {
                     let ino_data = read_inode(read_fn, &lp, &sb, e.inode)?;

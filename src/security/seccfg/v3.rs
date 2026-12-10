@@ -60,7 +60,7 @@ pub(crate) fn synthetic_v3_image(locked: bool) -> Vec<u8> {
     plain.extend_from_slice(&attr.to_le_bytes());
     plain.extend(std::iter::repeat_n(0xA5u8, plain::EXT_LEN));
 
-    let enc = sej_sec_cfg_sw_encrypt(&plain).expect("SW 加密不应失败");
+    let enc = sej_sec_cfg_sw_encrypt(&plain).expect("SW encryption should not fail");
     let size = 0x2C + enc.len() + 4;
     let mut out = Vec::new();
     out.extend_from_slice(b"AND_SECCFG_v\0\0\0\0");
@@ -89,12 +89,12 @@ impl SecCfgV3 {
 
     pub(crate) fn parse(data: &[u8]) -> Result<SecCfgV3, String> {
         if data.len() < 44 {
-            return Err("seccfg V3 数据太小".to_string());
+            return Err("seccfg V3 data too small".to_string());
         }
 
         let info_header: [u8; 16] = data[0..16].try_into().unwrap();
         if &info_header != b"AND_SECCFG_v\x00\x00\x00\x00" {
-            return Err("非 V3 seccfg 结构".to_string());
+            return Err("Not a V3 seccfg structure".to_string());
         }
 
         let magic = u32::from_le_bytes(data[16..20].try_into().unwrap());
@@ -108,7 +108,7 @@ impl SecCfgV3 {
         let pg_count = u32::from_le_bytes(data[40..44].try_into().unwrap());
 
         if magic != Self::MAGIC {
-            return Err("seccfg V3 magic 不匹配".to_string());
+            return Err("seccfg V3 magic mismatch".to_string());
         }
 
         // The encrypted segment follows the 44-byte header; length = seccfg_size - header(0x2C) - endflag(4)
@@ -116,11 +116,11 @@ impl SecCfgV3 {
         const HEAD_LEN: usize = 0x2C;
         let body_len = (size as usize)
             .checked_sub(HEAD_LEN + 4)
-            .ok_or_else(|| format!("seccfg V3 size 字段非法: {}", size))?;
+            .ok_or_else(|| format!("seccfg V3 size field invalid: {}", size))?;
         let body_end = HEAD_LEN + body_len;
         if body_len == 0 || body_end + 4 > data.len() {
             return Err(format!(
-                "seccfg V3 加密数据段超出范围: size={}, 数据长度={}",
+                "seccfg V3 encrypted data segment out of range: size={}, data length={}",
                 size,
                 data.len()
             ));
@@ -129,7 +129,7 @@ impl SecCfgV3 {
 
         let endflag = u32::from_le_bytes(data[body_end..body_end + 4].try_into().unwrap());
         if endflag != Self::ENDFLAG {
-            return Err("seccfg V3 endflag 不匹配".to_string());
+            return Err("seccfg V3 endflag mismatch".to_string());
         }
 
         // Try all four ciphers, score each resulting plaintext structure, and take the best score,
@@ -149,11 +149,11 @@ impl SecCfgV3 {
         }
 
         let (hwtype, plain) = plain::best_plain(candidates, MIN_PLAIN_SCORE).ok_or_else(|| {
-            "无法识别 seccfg V3 加密类型（四种解密结果均不像有效明文）".to_string()
+            "Cannot identify the seccfg V3 encryption type (none of the four decryption results looks like valid plaintext)".to_string()
         })?;
 
         debug!(
-            "seccfg V3 明文细分: hwtype={}, marker={}, score={}, names={:?}",
+            "seccfg V3 plaintext breakdown: hwtype={}, marker={}, score={}, names={:?}",
             hwtype,
             plain.marker.label(),
             plain.score,
@@ -167,11 +167,11 @@ impl SecCfgV3 {
         // seccfg_ext must be preserved verbatim; otherwise write-back truncates the extension area (the old implementation wrote an empty Vec → device anomaly)
         let mut ext = plain.ext.clone();
         if plain.marker_offset != 0 {
-            warn!("seccfg V3 使用 0x850 特殊布局，仅支持查看，禁止改写");
+            warn!("seccfg V3 uses the special 0x850 layout; view-only, writes are forbidden");
         }
 
         info!(
-            "seccfg V3 解析成功: hwtype={}, attr=0x{:08X}, status=0x{:08X}",
+            "seccfg V3 parsed: hwtype={}, attr=0x{:08X}, status=0x{:08X}",
             hwtype, seccfg_attr, seccfg_status
         );
 
@@ -201,7 +201,7 @@ impl SecCfgV3 {
     pub(crate) fn create(&self, lockflag: &str, partition_size: usize) -> Result<Vec<u8>, String> {
         if self.alt_layout {
             return Err(
-                "该设备 seccfg 使用 0x850 特殊布局，暂不支持自动改写（请用 'zyb seccfg info' 查看）"
+                "This device's seccfg uses the special 0x850 layout; automatic rewriting is not yet supported (use 'zyb seccfg info' to inspect)"
                     .to_string(),
             );
         }
@@ -212,16 +212,16 @@ impl SecCfgV3 {
                 && self.seccfg_attr != 0x6001
                 && self.seccfg_attr != 0x6000
             {
-                return Err("无法找到解锁状态".to_string());
+                return Err("Cannot find the unlocked state".to_string());
             }
             Self::ATTR_UNLOCK
         } else if lockflag == "lock" {
             if self.seccfg_attr != Self::ATTR_UNLOCK {
-                return Err("无法找到上锁状态".to_string());
+                return Err("Cannot find the locked state".to_string());
             }
             Self::ATTR_DEFAULT
         } else {
-            return Err("无效 lockflag".to_string());
+            return Err("Invalid lockflag".to_string());
         };
 
         let new_enc_len: u32 = if lockflag == "unlock" {
@@ -244,7 +244,7 @@ impl SecCfgV3 {
             "V2" => sej_sec_cfg_hw_encrypt(&inner)?,
             "V3" => sej_sec_cfg_hw_v3_encrypt(&inner, false)?,
             "V4" => sej_sec_cfg_hw_v3_encrypt(&inner, true)?,
-            _ => return Err(format!("不支持的 hwtype: {}", self.hwtype)),
+            _ => return Err(format!("Unsupported hwtype: {}", self.hwtype)),
         };
 
         let mut result = Vec::new();
@@ -271,7 +271,7 @@ impl SecCfgV3 {
         }
 
         info!(
-            "seccfg V3 修改成功: attr=0x{:08X} -> 0x{:08X}, enc_len=0x{:08X} -> 0x{:08X}",
+            "seccfg V3 modified: attr=0x{:08X} -> 0x{:08X}, enc_len=0x{:08X} -> 0x{:08X}",
             self.seccfg_attr, new_attr, self.seccfg_enc_len, new_enc_len
         );
         Ok(result)
@@ -322,7 +322,7 @@ mod tests {
     #[test]
     fn parse_sw_plain_subdivision() {
         let img = synth_v3(0x3333_3333, &["preloader", "boot", "system"], 0x1004);
-        let v3 = SecCfgV3::parse(&img).expect("解析应成功");
+        let v3 = SecCfgV3::parse(&img).expect("Should parse successfully");
         assert_eq!(v3.hwtype, "SW");
         assert!(v3.seccfg_attr == 0x3333_3333);
         assert!(!v3.alt_layout);
@@ -342,7 +342,7 @@ mod tests {
         let v3 = SecCfgV3::parse(&img).unwrap();
         let out = v3.create("unlock", img.len()).unwrap();
 
-        let v3b = SecCfgV3::parse(&out).expect("回写结果应可再次解析");
+        let v3b = SecCfgV3::parse(&out).expect("A written-back result should be parseable again");
         assert_eq!(v3b.seccfg_attr, SecCfgV3::ATTR_UNLOCK);
         assert_eq!(v3b.hwtype, "SW");
         // Extension area must not be truncated (the old implementation always wrote an empty Vec)
@@ -359,7 +359,7 @@ mod tests {
         let v3 = SecCfgV3::parse(&img).unwrap();
         assert!(
             v3.create("lock", img.len()).is_err(),
-            "已锁定时不应重复上锁"
+            "Should not re-lock when already locked"
         );
     }
 
@@ -368,7 +368,7 @@ mod tests {
         let img = synth_v3(0x4444_4444, &["boot", "system", "vendor"], 0x1004);
         let text = crate::security::seccfg::info::seccfg_report(&img).unwrap();
         assert!(text.contains("V3"));
-        assert!(text.contains("已解锁"));
+        assert!(text.contains("Unlocked"));
         assert!(text.contains("system"));
         assert!(text.contains("/100"));
     }

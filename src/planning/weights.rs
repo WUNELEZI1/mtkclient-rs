@@ -109,7 +109,7 @@ mod tests {
         let greedy = TriWeights::new(25, 85, 100);
         assert!(
             stable.stability_score(0) > greedy.stability_score(0),
-            "稳定性优先必须压过结果增益"
+            "Stability priority must outweigh the result gain"
         );
     }
 

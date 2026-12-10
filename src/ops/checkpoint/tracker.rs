@@ -81,9 +81,10 @@ impl CrcTracker {
         if to <= from {
             return Ok(());
         }
-        let mut f = std::fs::File::open(path).map_err(|e| format!("读取源文件失败: {}", e))?;
+        let mut f =
+            std::fs::File::open(path).map_err(|e| format!("Failed to read source file: {}", e))?;
         f.seek(std::io::SeekFrom::Start(from))
-            .map_err(|e| format!("seek 源文件失败: {}", e))?;
+            .map_err(|e| format!("source file seek failed: {}", e))?;
         let mut left = to - from;
         let mut buf = vec![0u8; 0x10_0000];
         while left > 0 {
@@ -92,7 +93,7 @@ impl CrcTracker {
             while n < want {
                 let r = f
                     .read(&mut buf[n..want])
-                    .map_err(|e| format!("读取源文件失败: {}", e))?;
+                    .map_err(|e| format!("Failed to read source file: {}", e))?;
                 if r == 0 {
                     break;
                 }

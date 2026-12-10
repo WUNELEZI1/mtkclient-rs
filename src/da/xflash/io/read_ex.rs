@@ -24,7 +24,7 @@ impl<'a> DAXFlash<'a> {
         const MAX_IN_MEMORY_READ: u64 = 256 * 1024 * 1024; // 256 MiB
         if size > MAX_IN_MEMORY_READ {
             return Err(format!(
-                "分区过大 ({:.2} GiB)，无法整块读入内存。请使用流式读取：r <分区> <文件> 或 rl <目录>",
+                "Partition too large ({:.2} GiB) to read whole into memory. Use a streaming read: r <partition> <file> or rl <directory>",
                 size as f64 / 1024.0 / 1024.0 / 1024.0
             ));
         }
@@ -41,7 +41,10 @@ impl<'a> DAXFlash<'a> {
         if let Ok(data) = self.send_devctrl(GET_PKT_LEN, None)
             && let Some(read_plen) = parse_packet_length(&data)
         {
-            trace!("[readflash_data_ex] DA 读包长度 {} 字节", read_plen);
+            trace!(
+                "[readflash_data_ex] DA read packet length {} bytes",
+                read_plen
+            );
         }
 
         // 2. Send the READ_DATA command and its parameters
@@ -87,7 +90,7 @@ impl<'a> DAXFlash<'a> {
                         break;
                     }
                     if tiny.iter().all(|&b| b == 0) {
-                        trace!("[readflash_data] 心跳包，跳过");
+                        trace!("[readflash_data] heartbeat packet, skipping");
                         continue;
                     }
                     buffer.extend_from_slice(&tiny);
@@ -95,7 +98,7 @@ impl<'a> DAXFlash<'a> {
                 } else if slength == 0 {
                     // Zero-length data/terminator packet: mtkclient ends the read when length==0; do the
                     // same here so a non-advancing `remaining` cannot loop forever.
-                    trace!("[readflash_data] 零长数据包，结束读取");
+                    trace!("[readflash_data] zero-length data packet; ending read");
                     break;
                 } else {
                     // Normal data: read straight into the buffer tail, eliminating a per-packet vec! allocation
@@ -133,7 +136,7 @@ impl<'a> DAXFlash<'a> {
                     break;
                 }
                 if remaining == 0 {
-                    trace!("[readflash_data] 最后一包 ACK 已发送，等待最终状态");
+                    trace!("[readflash_data] final-packet ACK sent, waiting for the final status");
                     break;
                 }
             }
@@ -147,7 +150,7 @@ impl<'a> DAXFlash<'a> {
             // extreme case), truncate to size to avoid dirty data.
             if buffer.len() < size as usize {
                 return Err(format!(
-                    "读取数据不完整: 期望 {} 字节，实际仅收到 {} 字节（设备提前结束数据传输）",
+                    "Incomplete data read: expected {} bytes, only received {} bytes (the device ended the transfer early)",
                     size,
                     buffer.len()
                 ));

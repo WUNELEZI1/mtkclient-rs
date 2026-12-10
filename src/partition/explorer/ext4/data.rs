@@ -33,7 +33,7 @@ where
     // The i_block area needs at least 2 bytes to read the extent header magic (offset 40..42)
     if inode_data.len() < 42 {
         return Err(format!(
-            "短读：inode 数据不足 42 字节，实际 {}",
+            "Short read: inode data shorter than 42 bytes, got {}",
             inode_data.len()
         ));
     }
@@ -47,7 +47,7 @@ where
 
     // Non-symlink without extents: legacy block map (indirect blocks), not supported yet
     if (flags & EXT4_INODE_FLAG_EXTENTS) == 0 {
-        return Err("inode 不使用 extents（不支持旧版 ext 格式）".into());
+        return Err("inode does not use extents (legacy ext format unsupported)".into());
     }
 
     // i_block @ offset 40, 60 bytes
@@ -90,10 +90,10 @@ where
 {
     let flags = get_inode_flags(inode_data);
     if flags & EXT4_INODE_FLAG_EXTENTS == 0 {
-        return Err("inode 不使用 extents（不支持旧版 ext 格式）".into());
+        return Err("inode does not use extents (legacy ext format unsupported)".into());
     }
     if inode_data.len() < 42 {
-        return Err("inode 数据不足 42 字节".into());
+        return Err("inode data shorter than 42 bytes".into());
     }
     let i_block = &inode_data[40..100.min(inode_data.len())];
     if u16::from_le_bytes(i_block[0..2].try_into().unwrap()) != EXTENT_HEADER_MAGIC {

@@ -36,13 +36,13 @@ pub(crate) fn validate_command(
         "printgpt" | "dumppreloader" | "adb" | "fs_shell" | "frp" | "boot" | "proinfo" => {}
         "rpmb" => {
             if args.is_empty() {
-                return Err("用法: mtkclient rpmb info|init|set-key|read|write".into());
+                return Err("Usage: mtkclient rpmb info|init|set-key|read|write".into());
             }
             match args[0].as_str() {
                 "info" | "init" => {}
                 "set-key" | "setkey" => {
                     if args.len() < 2 {
-                        return Err("用法: rpmb set-key <32字节hex|random> --yes".into());
+                        return Err("Usage: rpmb set-key <32-byte hex|random> --yes".into());
                     }
                     if args[1] != "random" {
                         // Validate the key up front so format errors surface before DA is loaded
@@ -51,12 +51,12 @@ pub(crate) fn validate_command(
                 }
                 "read" | "r" | "write" | "w" => {
                     if args.len() < 2 {
-                        return Err("用法: rpmb read|write <file> [--sector N] [--yes]".into());
+                        return Err("Usage: rpmb read|write <file> [--sector N] [--yes]".into());
                     }
                 }
                 other => {
                     return Err(format!(
-                        "未知 rpmb 子命令: {}（可用: info/init/set-key/read/write）",
+                        "Unknown rpmb subcommand: {} (available: info/init/set-key/read/write)",
                         other
                     )
                     .into());
@@ -65,57 +65,57 @@ pub(crate) fn validate_command(
         }
         "peek" => {
             if args.is_empty() {
-                return Err("用法: peek <addr> [size]".into());
+                return Err("Usage: peek <addr> [size]".into());
             }
             // Validate addr and size up front so argument errors surface before DA is loaded
             let _addr = io::parse_addr(&args[0])?;
             if args.len() >= 2 {
                 let size = io::parse_size(&args[1])?;
                 if size == 0 {
-                    return Err("size 不能为 0".into());
+                    return Err("size cannot be 0".into());
                 }
                 if size > 0x100000 {
-                    return Err("size 不能超过 1MB（peek 适用于小范围内存读取）".into());
+                    return Err("size cannot exceed 1 MB (peek is for small memory reads)".into());
                 }
             }
         }
         "poke" => {
             if args.len() < 2 {
-                return Err("用法: poke <addr> <hex_data>".into());
+                return Err("Usage: poke <addr> <hex_data>".into());
             }
             let _addr = io::parse_addr(&args[0])?;
-            let _data =
-                crate::util::parse_hex(&args[1]).map_err(|e| format!("hex 数据解析失败: {}", e))?;
+            let _data = crate::util::parse_hex(&args[1])
+                .map_err(|e| format!("hex data parse failed: {}", e))?;
         }
         "r" => {
             if args.is_empty() {
-                return Err("用法: mtkclient r <分区名> <文件>".into());
+                return Err("Usage: mtkclient r <partition> <file>".into());
             }
         }
         "rl" => {
             if args.is_empty() {
-                return Err("用法: mtkclient rl <目录>".into());
+                return Err("Usage: mtkclient rl <directory>".into());
             }
         }
         "w" => {
             if args.len() < 2 {
-                return Err("用法: mtkclient w <分区名> <文件>".into());
+                return Err("Usage: mtkclient w <partition> <file>".into());
             }
         }
         "wl" => {
             if args.is_empty() {
-                return Err("用法: mtkclient wl <目录>".into());
+                return Err("Usage: mtkclient wl <directory>".into());
             }
         }
         "e" => {
             if args.is_empty() {
-                return Err("用法: mtkclient e <分区名>".into());
+                return Err("Usage: mtkclient e <partition>".into());
             }
         }
         "reboot" => {}
         "slot" => {
             if args.is_empty() {
-                return Err("用法: mtkclient slot show|a|b".into());
+                return Err("Usage: mtkclient slot show|a|b".into());
             }
             // Validate the slot sub-operation up front: on a typo, return usage hints directly
             // without loading DA or resetting the session (as the user expects: a bad command just reports usage)
@@ -123,7 +123,7 @@ pub(crate) fn validate_command(
                 "show" | "a" | "b" => {}
                 other => {
                     return Err(format!(
-                        "用法: mtkclient slot show|a|b（未知槽位操作: {}）",
+                        "Usage: mtkclient slot show|a|b (unknown slot operation: {})",
                         other
                     )
                     .into());
@@ -132,28 +132,28 @@ pub(crate) fn validate_command(
         }
         "zyb" => {
             if args.is_empty() {
-                return Err("用法: mtkclient zyb <subcmd> [args]".into());
+                return Err("Usage: mtkclient zyb <subcmd> [args]".into());
             }
             match args[0].as_str() {
                 "seccfg" => {
                     if args.len() < 2 || !matches!(args[1].as_str(), "unlock" | "lock" | "info") {
-                        return Err("用法: mtkclient zyb seccfg unlock|lock|info [文件]".into());
+                        return Err("Usage: mtkclient zyb seccfg unlock|lock|info [file]".into());
                     }
                 }
                 "oem" => {
                     if args.len() < 2 || !matches!(args[1].as_str(), "unlock" | "lock") {
-                        return Err("用法: mtkclient zyb oem unlock|lock".into());
+                        return Err("Usage: mtkclient zyb oem unlock|lock".into());
                     }
                 }
                 "vbmeta" => {
                     if args.len() < 2 {
-                        return Err("用法: mtkclient zyb vbmeta <0-3>".into());
+                        return Err("Usage: mtkclient zyb vbmeta <0-3>".into());
                     }
                 }
                 "erase_data" | "get_build_prop" => {}
                 _ => {
                     return Err(format!(
-                        "未知 zyb 子命令: {}（可用: seccfg/oem/vbmeta/erase_data/get_build_prop）",
+                        "Unknown zyb subcommand: {} (available: seccfg/oem/vbmeta/erase_data/get_build_prop)",
                         args[0]
                     )
                     .into());
@@ -163,25 +163,25 @@ pub(crate) fn validate_command(
         "xml" => {
             if args.is_empty() {
                 return Err(
-                    "用法: mtkclient xml <init|hw-info|prop|efuse-read|efuse-write|boot|flash-update|security|r|w|e|rb|wb|eb|reboot|boot-mode> ..."
+                    "Usage: mtkclient xml <init|hw-info|prop|efuse-read|efuse-write|boot|flash-update|security|r|w|e|rb|wb|eb|reboot|boot-mode> ..."
                         .into(),
                 );
             }
         }
         "multi" => {
             if args.is_empty() {
-                return Err("用法: mtkclient multi \"<cmd1>;<cmd2>\"".into());
+                return Err("Usage: mtkclient multi \"<cmd1>;<cmd2>\"".into());
             }
         }
         "run" => {
             if args.is_empty() {
-                return Err("用法: mtkclient run <script.json>".into());
+                return Err("Usage: mtkclient run <script.json>".into());
             }
         }
         _ => {
-            error!("{}", format!("未知命令: {}", cmd).red());
+            error!("{}", format!("Unknown command: {}", cmd).red());
             print_help();
-            return Err(format!("未知命令: {}", cmd).into());
+            return Err(format!("Unknown command: {}", cmd).into());
         }
     }
     Ok(())
@@ -210,7 +210,7 @@ mod tests {
                 // error is a usage error rather than "unknown command"
                 || {
                     let e = validate_command(name, &[]).unwrap_err().to_string();
-                    !e.contains("未知命令")
+                    !e.contains("Unknown command")
                 };
             assert!(
                 reachable,

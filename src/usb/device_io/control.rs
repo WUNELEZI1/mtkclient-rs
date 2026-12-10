@@ -16,7 +16,9 @@ impl UsbDevice {
 
         let timeout = self.timeout;
         let index = control_index_for_recipient(rt, i, self.control_iface_num);
-        let interface = self.control_iface().ok_or("控制接口未初始化")?;
+        let interface = self
+            .control_iface()
+            .ok_or("Control interface not initialized")?;
 
         let control = ControlIn {
             control_type: Self::convert_ctrl_type(rt),
@@ -32,7 +34,7 @@ impl UsbDevice {
             .wait()
             .map_err(|e| format!("{}: {:?}", UsbError::CtrlTransferFailed, e))?;
 
-        usb_trace("RX", "USB设备::控制传输输入", &result);
+        usb_trace("RX", "UsbDevice::control transfer IN", &result);
         Ok(result)
     }
 
@@ -52,11 +54,13 @@ impl UsbDevice {
             i,
             data.len()
         );
-        usb_trace("TX", "USB设备::控制传输输出", data);
+        usb_trace("TX", "UsbDevice::control transfer OUT", data);
 
         let timeout = self.timeout;
         let index = control_index_for_recipient(rt, i, self.control_iface_num);
-        let interface = self.control_iface().ok_or("控制接口未初始化")?;
+        let interface = self
+            .control_iface()
+            .ok_or("Control interface not initialized")?;
 
         let control = ControlOut {
             control_type: Self::convert_ctrl_type(rt),

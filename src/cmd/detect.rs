@@ -77,13 +77,13 @@ fn describe_cmd(byte: u8) -> String {
             return format!("0x{:02X} ({})", byte, name);
         }
     }
-    format!("0x{:02X} (未知)", byte)
+    format!("0x{:02X} (unknown)", byte)
 }
 
 /// Sniffing mode: wait for the Preloader COM port and capture all serial data
 pub fn cmd_detect() -> Result<(), Box<dyn std::error::Error>> {
-    info!("=== Preloader 串口探测模式 ===");
-    info!("等待 MTK Preloader 设备 (VID=0E8D, PID=2000)...");
+    info!("=== Preloader serial probe mode ===");
+    info!("Waiting for MTK Preloader device (VID=0E8D, PID=2000)...");
 
     let port_result = loop {
         match SerialPortTransport::find_brom_port() {
@@ -97,26 +97,28 @@ pub fn cmd_detect() -> Result<(), Box<dyn std::error::Error>> {
     let port_name = match port_result {
         BromPortResult::SerialPort(name) => name,
         BromPortResult::WinUsbDevice => {
-            return Err("检测到 WinUSB 设备，detect 需要 Preloader 串口模式".into());
+            return Err("WinUSB device detected; detect requires Preloader serial mode".into());
         }
     };
 
-    info!("找到 Preloader 设备: {}", port_name);
-    info!("波特率: 115200, 8N1, 无流控");
+    info!("Found Preloader device: {}", port_name);
+    info!("Baud rate: 115200, 8N1, no flow control");
     info!("");
-    info!("=== 开始抓取串口数据 (Ctrl+C 退出) ===");
-    info!("接收数据: << HEX | ASCII");
+    info!("=== Capturing serial data (Ctrl+C to exit) ===");
+    info!("Receiving data: << HEX | ASCII");
     info!("");
-    info!("交互按键:");
-    info!("  Enter     = 发送 Preloader 握手 (0xA0,0x0A,0x50,0x05)");
-    info!("  h         = 发送 0xD6 (JUMP_BL)");
-    info!("  f         = 发送 0xD6 (JUMP_BL) — 同 h");
-    info!("  d         = 发送 0xD5 (JUMP_DA)");
-    info!("  b         = 发送 0xD7 (SEND_DA)");
-    info!("  8         = 发送 0xC8 (EXT_CMD_GATE)");
-    info!("  q / Ctrl+C = 退出");
-    info!("提示: 你可以用 MTK Bypass Tool 发送命令，观察协议帧");
-    info!("      但注意串口独占，MABT 和本工具不能同时打开同一 COM 口");
+    info!("Interactive keys:");
+    info!("  Enter     = send Preloader handshake (0xA0,0x0A,0x50,0x05)");
+    info!("  h         = send 0xD6 (JUMP_BL)");
+    info!("  f         = send 0xD6 (JUMP_BL) - same as h");
+    info!("  d         = send 0xD5 (JUMP_DA)");
+    info!("  b         = send 0xD7 (SEND_DA)");
+    info!("  8         = send 0xC8 (EXT_CMD_GATE)");
+    info!("  q / Ctrl+C = exit");
+    info!("Tip: you can use MTK Bypass Tool to send commands and observe protocol frames");
+    info!(
+        "      Note: the serial port is exclusive; MABT and this tool cannot open the same COM port at once"
+    );
 
     let mut port = serialport::new(&port_name, 115200)
         .timeout(Duration::from_millis(50))
@@ -125,7 +127,7 @@ pub fn cmd_detect() -> Result<(), Box<dyn std::error::Error>> {
         .parity(serialport::Parity::None)
         .flow_control(serialport::FlowControl::None)
         .open()
-        .map_err(|e| format!("无法打开串口 {}: {}", port_name, e))?;
+        .map_err(|e| format!("Cannot open serial port {}: {}", port_name, e))?;
 
     let mut read_buf = [0u8; 4096];
     let exit_flag = Arc::new(AtomicBool::new(false));
@@ -172,7 +174,7 @@ pub fn cmd_detect() -> Result<(), Box<dyn std::error::Error>> {
                 eprintln!("<< [{}] {} | {}", n, hex.join(" "), ascii);
                 // Try to parse a known command
                 if n == 1 {
-                    eprintln!("   解析: {}", describe_cmd(data[0]));
+                    eprintln!("   parse: {}", describe_cmd(data[0]));
                 }
             }
             _ => {}
@@ -185,7 +187,7 @@ pub fn cmd_detect() -> Result<(), Box<dyn std::error::Error>> {
                 b'\r' | b'\n' => {
                     let handshake = [0xA0u8, 0x0A, 0x50, 0x05];
                     eprintln!(
-                        ">> 发送 Preloader 握手: {}",
+                        ">> send Preloader handshake: {}",
                         handshake
                             .iter()
                             .map(|b| format!("{:02X}", b))
@@ -196,39 +198,42 @@ pub fn cmd_detect() -> Result<(), Box<dyn std::error::Error>> {
                     let _ = port.flush();
                 }
                 b'h' | b'f' => {
-                    eprintln!(">> 发送 0xD6 (JUMP_BL)");
+                    eprintln!(">> send 0xD6 (JUMP_BL)");
                     let _ = port.write_all(&[0xD6]);
                     let _ = port.flush();
                 }
                 b'd' => {
-                    eprintln!(">> 发送 0xD5 (JUMP_DA)");
+                    eprintln!(">> send 0xD5 (JUMP_DA)");
                     let _ = port.write_all(&[0xD5]);
                     let _ = port.flush();
                 }
                 b'b' => {
-                    eprintln!(">> 发送 0xD7 (SEND_DA)");
+                    eprintln!(">> send 0xD7 (SEND_DA)");
                     let _ = port.write_all(&[0xD7]);
                     let _ = port.flush();
                 }
                 b'8' => {
-                    eprintln!(">> 发送 0xC8 (EXT_CMD_GATE)");
+                    eprintln!(">> send 0xC8 (EXT_CMD_GATE)");
                     let _ = port.write_all(&[0xC8]);
                     let _ = port.flush();
                 }
                 b'q' => {
-                    eprintln!("\n退出探测模式");
+                    eprintln!("\nexiting probe mode");
                     break;
                 }
                 other => {
                     // User types an arbitrary hex byte pair, e.g. "DC" sends 0xDC
-                    eprintln!("   未知按键 0x{:02X} ('{}')，忽略", other, other as char);
+                    eprintln!(
+                        "   Unknown key 0x{:02X} ('{}'); ignoring",
+                        other, other as char
+                    );
                 }
             }
         }
 
         // Ctrl+C detection
         if crate::cancel::requested() {
-            eprintln!("\n检测到 Ctrl+C，退出探测模式");
+            eprintln!("\nCtrl+C detected; exiting probe mode");
             break;
         }
 

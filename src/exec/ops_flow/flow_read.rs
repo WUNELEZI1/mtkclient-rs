@@ -19,7 +19,10 @@ fn read_partition_to_file() {
     assert_eq!(r.outcome.facts[0].1, (32u64 * 1024 * 1024).to_string());
     let data = std::fs::read(&out).unwrap();
     // vdev writes recognizable initial content to each partition (seed + increment); the first byte is non-zero
-    assert!(data.iter().take(4096).any(|b| *b != 0), "内容不应全零");
+    assert!(
+        data.iter().take(4096).any(|b| *b != 0),
+        "Content should not be all zeros"
+    );
     // No .part should remain for the target file
     assert!(!dir.join("boot_a.img.part").exists());
 }

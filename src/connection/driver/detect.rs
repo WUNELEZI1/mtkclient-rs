@@ -116,7 +116,7 @@ pub fn enumerate_all_com_ports() -> Vec<String> {
     match serialport::available_ports() {
         Ok(ports) => ports.into_iter().map(|p| p.port_name).collect(),
         Err(e) => {
-            log::warn!("[COM] 枚举 COM 口失败: {}", e);
+            log::warn!("[COM] COM port enumeration failed: {}", e);
             Vec::new()
         }
     }
@@ -131,7 +131,7 @@ pub fn check_brom_driver_type() -> Result<BromDriverType, String> {
             format!("USB\\VID_{:04X}&PID_{:04X}", MTK_VID, MTK_BROM_PID).to_uppercase();
 
         let mut dev_info = SpDevinfoData::new();
-        let mut result = Err("未找到 BROM 设备".to_string());
+        let mut result = Err("BROM device not found".to_string());
 
         for index in 0..256 {
             if setupapi::SetupDiEnumDeviceInfo(device_info_set, index, &mut dev_info) == 0 {
@@ -201,7 +201,7 @@ pub fn detect_brom_driver_from_usb_bus() -> UsbBusDetectionResult {
                     .unwrap_or_default();
 
                 trace!(
-                    "[USB_BUS] 找到 BROM 设备: desc='{}', mfg='{}', service='{}'",
+                    "[USB_BUS] found BROM device: desc='{}', mfg='{}', service='{}'",
                     device_desc, driver_mfg, service
                 );
 
@@ -325,7 +325,7 @@ mod tests {
     #[test]
     fn unknown_driver_must_not_skip_switch() {
         assert!(!should_skip_switch_for_driver(&BromDriverType::Unknown(
-            "未知驱动".to_string()
+            "Unknown driver".to_string()
         )));
     }
 }

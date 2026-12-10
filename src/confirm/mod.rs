@@ -20,8 +20,10 @@ pub enum ConfirmError {
 impl std::fmt::Display for ConfirmError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ConfirmError::Declined => write!(f, "操作已被取消"),
-            ConfirmError::NeedConfirmation => write!(f, "需要交互式确认或 --yes"),
+            ConfirmError::Declined => write!(f, "Operation cancelled"),
+            ConfirmError::NeedConfirmation => {
+                write!(f, "Interactive confirmation or --yes is required")
+            }
         }
     }
 }
@@ -41,8 +43,8 @@ impl Danger {
     /// Level word used in the warning text.
     pub fn label(&self) -> &'static str {
         match self {
-            Danger::Irreversible => "不可逆",
-            Danger::High => "高风险",
+            Danger::Irreversible => "Irreversible",
+            Danger::High => "High risk",
         }
     }
 }
@@ -122,14 +124,14 @@ impl DangerConfirm {
         }
 
         eprintln!(
-            "警告: {} 为{}操作，可能损坏设备。{}",
+            "Warning: {} is a {} operation and may damage the device. {}",
             action,
             danger.label(),
             ctx.audit_line(action)
         );
 
         if self.interactive {
-            eprint!("继续执行？[y/N] ");
+            eprint!("Continue? [y/N] ");
             let mut line = String::new();
             let read = match &mut self.injected {
                 Some(r) => r.read_line(&mut line),

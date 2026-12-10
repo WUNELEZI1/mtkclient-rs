@@ -24,12 +24,12 @@ impl<'a> DAXFlash<'a> {
         for (param_idx, payload) in params.iter().enumerate() {
             if crate::cancel::force_requested() || crate::cancel::requested() {
                 self.preloader.device.cancel_pending_transfers();
-                return Err(format!("{} 已取消", label));
+                return Err(format!("{} cancelled", label));
             }
 
             let param_pkt = pack3(CMD_MAGIC, 0x01, payload.len() as u32);
             trace!(
-                "[send_param_list] 发送 param {} header len={}",
+                "[send_param_list] sending param {} header len={}",
                 param_idx,
                 payload.len()
             );
@@ -50,7 +50,7 @@ impl<'a> DAXFlash<'a> {
         }
         // Writing occasionally yields status=0x00010004, requiring resync + re-read
         if status == 0x00010004 {
-            warn!("{} status=0x00010004，尝试 resync 后重读", label);
+            warn!("{} status=0x00010004; trying resync then reread", label);
             std::thread::sleep(std::time::Duration::from_millis(50));
             status = self.status()?;
             if status == 0 {
@@ -106,7 +106,7 @@ impl<'a> DAXFlash<'a> {
             .unwrap()
             .progress_chars("█▓░"),
         );
-        bar.set_message(format!("写入: 0x{:08X}", addr));
+        bar.set_message(format!("Writing: 0x{:08X}", addr));
         if start_offset > 0 {
             bar.set_position(start_offset);
         }
@@ -119,7 +119,7 @@ impl<'a> DAXFlash<'a> {
         while pos < total {
             if crate::cancel::force_requested() || crate::cancel::requested() {
                 self.preloader.device.cancel_pending_transfers();
-                bar.abandon_with_message("写入已取消");
+                bar.abandon_with_message("Write cancelled");
                 return self.build_cancel_error(
                     start_offset,
                     pos,
@@ -132,10 +132,10 @@ impl<'a> DAXFlash<'a> {
             let to_read = std::cmp::min(write_packet_size as u64, total - pos) as usize;
             let n = reader
                 .read(&mut chunk_buf[..to_read])
-                .map_err(|e| format!("读取文件失败: {}", e))?;
+                .map_err(|e| format!("Failed to read file: {}", e))?;
             if n == 0 {
                 return Err(format!(
-                    "文件提前结束: 期望 {} 字节，实际 {} 字节",
+                    "File ended early: expected {} bytes, got {}",
                     total, pos
                 ));
             }
@@ -156,7 +156,7 @@ impl<'a> DAXFlash<'a> {
             {
                 if crate::cancel::force_requested() || crate::cancel::requested() {
                     self.preloader.device.cancel_pending_transfers();
-                    bar.abandon_with_message("写入已取消");
+                    bar.abandon_with_message("Write cancelled");
                     return self.build_cancel_error(
                         start_offset,
                         pos,
@@ -187,7 +187,7 @@ impl<'a> DAXFlash<'a> {
 
         let st = self.read_write_final_status()?;
         if st != 0 {
-            bar.abandon_with_message(format!("写入失败: status=0x{:08X}", st));
+            bar.abandon_with_message(format!("Write failed: status=0x{:08X}", st));
             return Err(format_write_status_error("writeflash final", st));
         }
 
@@ -197,9 +197,9 @@ impl<'a> DAXFlash<'a> {
         } else {
             0.0
         };
-        bar.finish_with_message(format!("写入完成: {:.2} MB/s", speed));
+        bar.finish_with_message(format!("Write complete: {:.2} MB/s", speed));
         info!(
-            "  写入完成: {} 字节, 耗时 {:.2}s, 速度 {:.2} MB/s",
+            "  Write complete: {} bytes, {:.2}s elapsed, {:.2} MB/s",
             total, elapsed, speed
         );
         Ok(())
@@ -227,7 +227,7 @@ impl<'a> DAXFlash<'a> {
         }
         // status 0x00010004: resync then retry
         if st == 0x00010004 {
-            warn!("writeflash final status=0x00010004，尝试 resync");
+            warn!("writeflash final status=0x00010004, trying resync");
             std::thread::sleep(std::time::Duration::from_millis(100));
             st = self.status()?;
             if st == 0 {
@@ -264,11 +264,11 @@ impl<'a> DAXFlash<'a> {
                 0.0
             };
             Err(format!(
-                "写入已取消，已写入 {}/{} 字节 ({:.1}%)。重新执行相同命令将从断点继续。",
+                "Write cancelled; {}/{} bytes written ({:.1}%). Re-running the same command will resume from the checkpoint.",
                 total_written_now, original_total, pct
             ))
         } else {
-            Err("写入已取消".to_string())
+            Err("Write cancelled".to_string())
         }
     }
 }

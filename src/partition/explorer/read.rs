@@ -13,7 +13,7 @@ where
     // The banner is printed in run_interactive, so it is not repeated here
 
     let (partitions, extents) = read_lp_metadata(read_fn)?;
-    println!("解析到 {} 个逻辑分区:", partitions.len());
+    println!("Parsed {} logical partitions:", partitions.len());
     for p in &partitions {
         println!("  {}", p.name);
     }
@@ -60,18 +60,18 @@ where
     );
 
     let inode_num = resolve_path(read_fn, &lp, &sb, super::ext4::ROOT_INODE, path)?;
-    log::info!("[explorer] 找到 {} -> inode={}", path, inode_num);
+    log::info!("[explorer] found {} -> inode={}", path, inode_num);
 
     let inode_data = read_inode(read_fn, &lp, &sb, inode_num)?;
     let mode = get_inode_mode(&inode_data);
     let size = get_inode_size(&inode_data);
 
     if is_dir_mode(mode) {
-        return Err(format!("{} 是目录，不是文件", path));
+        return Err(format!("{} is a directory, not a file", path));
     }
 
     log::info!(
-        "[explorer] 读取 {} ({} bytes, mode=0x{:04X})",
+        "[explorer] read {} ({} bytes, mode=0x{:04X})",
         path,
         size,
         mode
@@ -111,7 +111,7 @@ where
     let lp_part = partitions
         .iter()
         .find(|p| p.name == target_partition)
-        .ok_or_else(|| format!("LP 中未找到分区: {}", target_partition))?;
+        .ok_or_else(|| format!("Partition {} not found in LP", target_partition))?;
 
     // Collect this partition's extents from all_extents
     let start = lp_part.first_extent_index as usize;
@@ -120,7 +120,7 @@ where
         _all_extents[start..start + count].to_vec()
     } else {
         return Err(format!(
-            "LP 分区 {} extents 索引越界: index={}, count={}, total={}",
+            "LP partition {} extents index out of bounds: index={}, count={}, total={}",
             target_partition,
             start,
             count,
@@ -130,7 +130,7 @@ where
     let part_size: u64 = part_extents.iter().map(|e| e.size).sum();
 
     log::info!(
-        "[explorer] LP 分区 {}: {} extents, size=0x{:X}",
+        "[explorer] LP partition {}: {} extents, size=0x{:X}",
         target_partition,
         part_extents.len(),
         part_size
@@ -166,11 +166,11 @@ where
     let size = get_inode_size(&inode_data);
 
     if is_dir_mode(mode) {
-        return Err(format!("{} 是目录，不是文件", file_path));
+        return Err(format!("{} is a directory, not a file", file_path));
     }
 
     log::info!(
-        "[explorer] 找到 {}/{} -> inode={}, size={}",
+        "[explorer] found {}/{} -> inode={}, size={}",
         target_partition,
         file_path,
         inode_num,

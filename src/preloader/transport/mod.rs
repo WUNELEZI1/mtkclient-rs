@@ -46,7 +46,7 @@ pub fn trace_io(dir: &str, data: &[u8]) {
         );
     } else {
         log::trace!(
-            "[io] {} {} {}B (首 64B: {} ...)",
+            "[io] {} {} {}B (first 64B: {} ...)",
             ts,
             dir,
             data.len(),

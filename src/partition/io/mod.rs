@@ -30,7 +30,7 @@ mod tests {
         let err = DAXFlash::load_gpt_cache_from_file(path.to_str().unwrap()).unwrap_err();
         let _ = std::fs::remove_file(&path);
 
-        assert!(err.contains("GPT 缓存无效"));
+        assert!(err.contains("GPT cache invalid"));
     }
 
     #[test]
@@ -39,7 +39,7 @@ mod tests {
             std::env::temp_dir().join(format!("invalid_save_gpt_cache_{}.bin", std::process::id()));
         let err = DAXFlash::save_gpt_cache_file(path.to_str().unwrap(), b"not a gpt").unwrap_err();
 
-        assert!(err.contains("GPT 缓存数据无效"));
+        assert!(err.contains("GPT cache data invalid"));
         assert!(!path.exists());
     }
 

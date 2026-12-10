@@ -52,7 +52,7 @@ impl VerifyKeyReport {
                 l.detail
             ));
         }
-        s.push_str(&format!("  => 结论: {}", self.verdict));
+        s.push_str(&format!("  => verdict: {}", self.verdict));
         s
     }
 }
@@ -82,7 +82,7 @@ pub(crate) fn verify_key_layers(
 
     let p = std::path::Path::new(path);
     let size = std::fs::metadata(p)
-        .map_err(|e| format!("打开 {} 失败: {}", path, e))?
+        .map_err(|e| format!("Failed to open {}: {}", path, e))?
         .len();
     let mut raw = |off, len| read_image_at(p, size, off, len);
     let mut reader =
@@ -96,13 +96,13 @@ pub(crate) fn verify_key_layers(
         Ok(sb) => sb,
         Err(e) => {
             layers.push(VerifyLayer {
-                name: "块层 key",
+                name: "Block-layer key",
                 ok: false,
-                detail: format!("解密后无有效 ext4 超级块: {}（块层 key 错或数据损坏）", e),
+                detail: format!("No valid ext4 superblock after decryption: {} (wrong block-layer key or corrupt data)", e),
             });
             return Ok(VerifyKeyReport {
                 layers,
-                verdict: "块层 key 错（或镜像非 ext4）".into(),
+                verdict: "Wrong block-layer key (or image is not ext4)".into(),
             });
         }
     };
@@ -122,12 +122,12 @@ pub(crate) fn verify_key_layers(
     let computed_csum = crc32c(&dec_sb[..csum_off.min(dec_sb.len())]);
     let csum_match = stored_csum == computed_csum;
     layers.push(VerifyLayer {
-        name: "块层 key",
+        name: "Block-layer key",
         ok: true,
         detail: format!(
-            "ext4 magic=0xEF53, s_uuid={}, superblock CRC32C={}（存储 0x{:08X}/计算 0x{:08X}，信息性）",
-            if uuid_nonzero { "非零" } else { "全零（可疑）" },
-            if csum_match { "一致" } else { "不一致（可能 seed 差异，不作硬判据）" },
+            "ext4 magic=0xEF53, s_uuid={}, superblock CRC32C={} (stored 0x{:08X}/computed 0x{:08X}, informational)",
+            if uuid_nonzero { "Non-zero" } else { "All zeros (suspicious)" },
+            if csum_match { "Consistent" } else { "Inconsistent (possibly a differing seed; not a hard criterion)" },
             stored_csum,
             computed_csum
         ),
@@ -149,10 +149,10 @@ pub(crate) fn verify_key_layers(
     let dirent_checkable = !root_data.is_empty();
     let l2_ok = mode_ok && (!dirent_checkable || dirent_ok);
     layers.push(VerifyLayer {
-        name: "根目录结构",
+        name: "Root directory structure",
         ok: l2_ok,
         detail: format!(
-            "i_mode=0x{:04X}(目录={}), 首个 dirent={:?}(期望 .->ino2={}){}",
+            "i_mode=0x{:04X} (dir={}), first dirent={:?} (expected .->ino2={}){}",
             get_inode_mode(&root),
             mode_ok,
             first.as_ref().map(|e| (e.name.as_str(), e.inode)),
@@ -160,14 +160,14 @@ pub(crate) fn verify_key_layers(
             if dirent_checkable {
                 ""
             } else {
-                "（legacy inode，dirent 不可读，跳过）"
+                "(legacy inode, dirent unreadable; skipped)"
             }
         ),
     });
     if !l2_ok {
         return Ok(VerifyKeyReport {
             layers,
-            verdict: "数据本身损坏（根 inode/dirent 异常）".into(),
+            verdict: "Data itself is corrupt (root inode/dirent abnormal)".into(),
         });
     }
 
@@ -225,11 +225,11 @@ pub(crate) fn verify_key_layers(
         layers.push(VerifyLayer {
             name: "policy flags",
             ok: false,
-            detail: "存在不支持的 policy flags（DIRECT_KEY/Adiantum/HCTR2 等）".into(),
+            detail: "Unsupported policy flags present (DIRECT_KEY/Adiantum/HCTR2, etc.)".into(),
         });
         return Ok(VerifyKeyReport {
             layers,
-            verdict: "policy flags 不支持".into(),
+            verdict: "policy flags unsupported".into(),
         });
     }
 
@@ -237,16 +237,16 @@ pub(crate) fn verify_key_layers(
         layers.push(VerifyLayer {
             name: "FBE policy",
             ok: true,
-            detail: "抽查的 inode 未携带 fscrypt policy（目录未加密或已明文）".into(),
+            detail: "Sampled inodes carry no fscrypt policy (directory unencrypted or already plaintext)".into(),
         });
         layers.push(VerifyLayer {
-            name: "文件名",
+            name: "Filename",
             ok: true,
-            detail: "无需解密（未加密）".into(),
+            detail: "No decryption needed (not encrypted)".into(),
         });
         return Ok(VerifyKeyReport {
             layers,
-            verdict: "OK（块层正确，未检出 FBE 加密）".into(),
+            verdict: "OK (block layer correct, no FBE encryption detected)".into(),
         });
     }
 
@@ -255,29 +255,29 @@ pub(crate) fn verify_key_layers(
         name: "FBE key",
         ok: l3_ok,
         detail: format!(
-            "检出 {} 个 policy；key identifier 命中={}（{}）",
+            "Detected {} policies; key-identifier matches={} ({})",
             policy_count,
             id_hit,
             if fbe_key.is_some() {
-                "已提供 FBE key"
+                "FBE key supplied"
             } else {
-                "未提供 FBE key"
+                "No FBE key supplied"
             }
         ),
     });
     let l4_ok = names_checked == 0 || printable > 0;
     layers.push(VerifyLayer {
-        name: "文件名可打印率",
+        name: "Filename printable ratio",
         ok: l4_ok,
-        detail: format!("解密可打印名字 {}/{}", printable, names_checked),
+        detail: format!("Decrypted printable names {}/{}", printable, names_checked),
     });
 
     let verdict = if !l3_ok {
-        "FBE key 错（未提供或不匹配 policy identifier）"
+        "Wrong FBE key (not supplied or does not match the policy identifier)"
     } else if !l4_ok {
-        "FBE key 错（文件名解密不可打印）"
+        "Wrong FBE key (decrypted filenames are not printable)"
     } else {
-        "OK（块层 + FBE key + 文件名均通过）"
+        "OK (block layer + FBE key + filenames all passed)"
     }
     .to_string();
     Ok(VerifyKeyReport { layers, verdict })
@@ -298,7 +298,7 @@ pub(crate) fn verify_structure(
 
     let p = std::path::Path::new(path);
     let size = std::fs::metadata(p)
-        .map_err(|e| format!("打开 {} 失败: {}", path, e))?
+        .map_err(|e| format!("Failed to open {}: {}", path, e))?
         .len();
     let mut raw = |off, len| read_image_at(p, size, off, len);
     let mut reader =
@@ -320,7 +320,7 @@ pub(crate) fn verify_structure(
     let root = read_inode(&mut dec, &lp, &sb, ROOT_INODE)?;
     let dir_ok = (get_inode_mode(&root) & 0xf000) == 0x4000;
     out.push(VerifyLayer {
-        name: "根目录",
+        name: "Root directory",
         ok: dir_ok,
         detail: format!("i_mode=0x{:04X}", get_inode_mode(&root)),
     });
@@ -342,9 +342,13 @@ pub(crate) fn verify_structure(
         offset += rec_len;
     }
     out.push(VerifyLayer {
-        name: "dirent 链",
+        name: "dirent chain",
         ok: chain_ok,
-        detail: format!("解析 {} 项，边界连续={}", entries.len(), chain_ok),
+        detail: format!(
+            "Parsed {} entries, boundaries contiguous={}",
+            entries.len(),
+            chain_ok
+        ),
     });
 
     // extent boundaries: every extent's physical range must be within image size.
@@ -367,9 +371,12 @@ pub(crate) fn verify_structure(
         }
     }
     out.push(VerifyLayer {
-        name: "extent 边界",
+        name: "extent boundary",
         ok: extent_ok,
-        detail: format!("抽查 {} 个 inode，读取越界={}", extent_checked, !extent_ok),
+        detail: format!(
+            "Sampled {} inodes, out-of-bounds reads={}",
+            extent_checked, !extent_ok
+        ),
     });
 
     Ok(out)
