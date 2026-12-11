@@ -87,7 +87,10 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 | `jni 0.21` | Kotlin ↔ Rust | fd、日志回调、命令入口 |
 | `android_log-sys 0.3` | logcat | 不依赖 `log` crate，直接接项目自研日志门面 |
 | `nusb 0.2` | USB | Android 上通过 `Device::from_fd` 打开 Kotlin 传入的 fd；BROM/Preloader 是 vendor bulk 设备，不是串口 |
+| `flate2 1` | gzip/DEFLATE | 替代自研 `src/compress/deflate.rs`（`mature-compress` 默认开启） |
+| `lzma-rs 0.3` | XZ/LZMA2 | 替代自研 `src/compress/xz.rs`，同一组 gzip/xz 固定向量测试通过 |
 
+自研压缩实现仍保留：`cargo build --no-default-features` 可切回，便于对拍。
 评估过 `android-usb-serial`：它面向 FTDI/CH340/CDC 等**USB 串口芯片**，MTK BROM 是 vendor-specific bulk 端点，接入它会破坏 BROM 握手，故未采用。
 
 ## 七、已知限制

@@ -17,10 +17,12 @@ non_snake_case = "allow"
 
 [features]
 # Enable automatic WinUSB driver installation by default.
-default = ["winusb-driver"]
+default = ["winusb-driver", "mature-compress"]
 # Automatic WinUSB driver installation. When disabled the Windows target still builds,
 # but `switch_to_winusb` becomes a stub; useful for cross-compilation or CI without libwdi.
 winusb-driver = ["dep:wdi-rs"]
+# gzip via flate2 (miniz_oxide) and XZ via lzma-rs instead of src/compress/*.
+mature-compress = ["dep:flate2", "dep:lzma-rs"]
 
 [dependencies]
 # Logging facade is in-house (src/logging.rs) — zero dependency.
@@ -37,7 +39,11 @@ cts = "0.7"               # AES-256-CTS / CBC-CS3 (fscrypt filenames)
 sha2 = "0.11"
 hkdf = "0.13"
 aes-gcm = "0.11"
-# Ramdisk decompression (gzip/xz/lz4) is in-house (src/compress/) — zero dependency.
+# Ramdisk decompression. The in-house gzip/xz port is kept for reference and
+# selected with `--no-default-features`; the default (mature-compress) uses
+# audited crates, which is what the Android build ships.
+flate2 = { version = "1", optional = true }
+lzma-rs = { version = "0.3", optional = true }
 # USB transport: pure-Rust nusb with the WinUSB backend; synchronous I/O only.
 nusb = { version = "0.2.5", default-features = false }
 siphasher = "1"

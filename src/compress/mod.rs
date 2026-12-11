@@ -5,12 +5,38 @@
 //! decompression. Only the decompress paths are kept — the upstream compressors
 //! were trimmed so there is no dead code.
 
+#[cfg(not(feature = "mature-compress"))]
 pub mod deflate;
+#[cfg(not(feature = "mature-compress"))]
 pub mod lzma;
+#[cfg(not(feature = "mature-compress"))]
 pub mod xz;
 
+#[cfg(not(feature = "mature-compress"))]
 pub use deflate::gzip_decompress;
+#[cfg(not(feature = "mature-compress"))]
 pub use xz::decompress as xz_decompress;
+
+/// gzip/DEFLATE via `flate2` (miniz_oxide backend).
+#[cfg(feature = "mature-compress")]
+pub fn gzip_decompress(data: &[u8]) -> Result<Vec<u8>> {
+    use std::io::Read;
+    let mut out = Vec::new();
+    flate2::read::GzDecoder::new(data)
+        .read_to_end(&mut out)
+        .map_err(|e| Error::msg(format!("gzip: {e}")))?;
+    Ok(out)
+}
+
+/// XZ/LZMA2 via `lzma-rs`.
+#[cfg(feature = "mature-compress")]
+pub fn xz_decompress(data: &[u8]) -> Result<Vec<u8>> {
+    let mut input = std::io::Cursor::new(data);
+    let mut out = Vec::new();
+    lzma_rs::xz_decompress(&mut input, &mut out)
+        .map_err(|e| Error::msg(format!("xz: {e:?}")))?;
+    Ok(out)
+}
 
 /// Minimal error type matching the `Error::msg(...)` surface used by the
 /// ported modules. No OS-code variant is needed for decompression.
@@ -36,16 +62,19 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// Standard reflected CRC-32 (IEEE 802.3, poly 0xEDB88320) used by gzip/xz.
+#[cfg(not(feature = "mature-compress"))]
 pub struct Crc32 {
     state: u32,
 }
 
+#[cfg(not(feature = "mature-compress"))]
 impl Default for Crc32 {
     fn default() -> Self {
         Self::new()
     }
 }
 
+#[cfg(not(feature = "mature-compress"))]
 impl Crc32 {
     pub fn new() -> Self {
         Crc32 { state: 0xFFFF_FFFF }
@@ -66,8 +95,10 @@ impl Crc32 {
     }
 }
 
+#[cfg(not(feature = "mature-compress"))]
 const CRC_TABLE: [u32; 256] = build_crc_table();
 
+#[cfg(not(feature = "mature-compress"))]
 const fn build_crc_table() -> [u32; 256] {
     let mut table = [0u32; 256];
     let mut i = 0;
@@ -92,6 +123,7 @@ const fn build_crc_table() -> [u32; 256] {
 mod tests {
     use super::*;
 
+    #[cfg(not(feature = "mature-compress"))]
     #[test]
     fn crc32_known_vectors() {
         let mut c = Crc32::new();
@@ -99,11 +131,13 @@ mod tests {
         assert_eq!(c.finalize(), 0xCBF4_3926); // standard CRC-32 check value
     }
 
+    #[cfg(not(feature = "mature-compress"))]
     #[test]
     fn crc32_empty() {
         assert_eq!(Crc32::new().finalize(), 0);
     }
 
+    #[cfg(not(feature = "mature-compress"))]
     #[test]
     fn crc32_streaming_matches_oneshot() {
         let data = b"the quick brown fox jumps over the lazy dog";
