@@ -53,6 +53,7 @@ class MainActivity : AppCompatActivity() {
     private var connection: UsbDeviceConnection? = null
     private var device: UsbDevice? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var receiverRegistered = false
 
     private val permissionAction = "com.wunelezi.mtkclient.USB_PERMISSION"
 
@@ -107,6 +108,7 @@ class MainActivity : AppCompatActivity() {
             text = getString(R.string.action_cancel)
             setOnClickListener {
                 NativeBridge.cancel()
+                FlashService.stop(this@MainActivity)
                 setStatus(getString(R.string.cancel_requested))
             }
         })
@@ -120,6 +122,7 @@ class MainActivity : AppCompatActivity() {
         setStatus(getString(R.string.status_version, NativeBridge.version()))
 
         NativeBridge.setLogCallback(logSink)
+        requestNotificationPermission()
         val workDir = getExternalFilesDir(null) ?: filesDir
         if (NativeBridge.setWorkingDir(workDir.absolutePath)) {
             appendLogLine(getString(R.string.work_dir, workDir.absolutePath))
@@ -131,6 +134,7 @@ class MainActivity : AppCompatActivity() {
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
         }
         register(filter)
+        receiverRegistered = true
 
         // App was launched by plugging the cable in.
         if (intent?.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) requestUsbPermission()
@@ -143,7 +147,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         NativeBridge.setLogCallback(null)
-        unregisterReceiver(usbReceiver)
+        FlashService.stop(this)
+        if (receiverRegistered) {
+            unregisterReceiver(usbReceiver)
+            receiverRegistered = false
+        }
         releaseDevice()
         super.onDestroy()
     }
@@ -220,10 +228,20 @@ class MainActivity : AppCompatActivity() {
         }
         val args = line.split(Regex("\\s+")).toTypedArray()
         if (NativeBridge.run(args)) {
+            FlashService.start(this)
             setStatus(getString(R.string.command_started, line))
         } else {
             setStatus(getString(R.string.command_rejected))
         }
+    }
+
+    /** Android 13+: without this the foreground-service notification is hidden. */
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return
+        requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
     }
 
     /**

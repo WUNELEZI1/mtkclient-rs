@@ -24,4 +24,8 @@
     <string name="command_rejected">Command rejected (no device or busy)</string>
     <string name="battery_exemption_asked">Allow battery optimization exemption for long operations</string>
     <string name="battery_exemption_manual">Enable "Unrestricted" for this app in battery settings</string>
+    <string name="notification_channel">Flashing</string>
+    <string name="notification_channel_desc">Keeps the USB session alive</string>
+    <string name="notification_title">MTKClient-RS is working</string>
+    <string name="notification_text">Do not unplug the USB cable</string>
 </resources>

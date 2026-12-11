@@ -162,6 +162,20 @@ pub fn get_exe_relative_path(rel_path: &str) -> PathBuf {
 /// exe_dir/tmp/usb_debug.log
 /// ```
 pub fn get_tmp_path(file_name: &str) -> PathBuf {
+    // Android: `current_exe()` points at /system/bin/app_process*, which is not
+    // writable. Kotlin sets the process cwd to app-private storage before any
+    // command runs, so resolve relative to cwd (or /data/local/tmp as a last
+    // resort for adb-shell launches).
+    #[cfg(target_os = "android")]
+    let tmp_dir = if let Some(data_dir) = DATA_DIR.get() {
+        data_dir.join("tmp")
+    } else {
+        std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("/data/local/tmp"))
+            .join("mtkclient-tmp")
+    };
+
+    #[cfg(not(target_os = "android"))]
     let tmp_dir = if let Some(data_dir) = DATA_DIR.get() {
         data_dir.join("tmp")
     } else if let Ok(current_exe) = env::current_exe()

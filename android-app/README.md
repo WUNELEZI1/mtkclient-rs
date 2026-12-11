@@ -73,9 +73,11 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 | 掉线/拔线 | detach 广播触发 `clearUsbFd()` + 关闭连接 + 释放 WakeLock |
 | 长时间刷写 | 持有 `PARTIAL_WAKE_LOCK`（1 小时），避免息屏后 CPU 休眠导致超时 |
 | Doze/厂商省电 | 连接设备后检查 `isIgnoringBatteryOptimizations`，未加白则弹 `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`；MIUI/EMUI 无此页时退回电池优化列表 |
+| 后台保活 | 命令开始时启动 `FlashService`（`foregroundServiceType="connectedDevice"`），轮询 `isRunning()`，结束自动停止；Android 14 需 `FOREGROUND_SERVICE_CONNECTED_DEVICE`，已声明 |
+| 旋转/分屏 | Activity 声明 `configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density"`，避免重建导致 `UsbDeviceConnection` 失效 |
 | panic 处理 | `[profile.release] panic = "unwind"`：Rust 线程 panic 只终止该线程，不会 abort 整个 App |
 | 日志 | Rust 同时写 logcat（`adb logcat -s mtkclient`）和 App 内日志视图（JNI 回调 `appendLog`），不再写 stdout |
-| 工作目录 | 启动时把进程 cwd 设为 App 私有目录（`getExternalFilesDir`），相对路径的 dump 在 Android 10+ 作用域存储下可写 |
+| 工作目录 | 启动时把进程 cwd 设为 App 私有目录（`getExternalFilesDir`），相对路径的 dump 在 Android 10+ 作用域存储下可写；Rust 的临时文件（`get_tmp_path`）在 Android 上改为相对 cwd，不再尝试写 `/system/bin` |
 | 并发命令 | `run()` 内部用 `RUNNING` 原子标志串行化，正在执行时返回 `false`，另一个命令不会同时抢设备 |
 | 取消 | 界面 Cancel 调 `cancel()`（优雅）；双击/再次调用 `forceCancel()` 立即中止 |
 | 错误处理 | Android 上参数解析失败、`help` 子命令失败、`--sim` 失败都返回 `Err`，不再 `process::exit` 杀掉 App |
