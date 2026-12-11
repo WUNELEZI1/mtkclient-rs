@@ -16,6 +16,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.annotation.Keep
 import androidx.appcompat.app.AppCompatActivity
 
 /**
@@ -36,6 +37,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private lateinit var command: EditText
     private lateinit var logView: TextView
+
+    private val logLines = ArrayDeque<String>()
+    private val logSink = object {
+        /** Called from Rust worker threads; must stay in sync with `emit_to_ui`. */
+        @Keep
+        fun appendLog(level: Int, message: String) {
+            runOnUiThread { appendLogLine("${levelTag(level)} $message") }
+        }
+    }
 
     private var connection: UsbDeviceConnection? = null
     private var device: UsbDevice? = null
@@ -106,6 +116,12 @@ class MainActivity : AppCompatActivity() {
 
         setStatus(getString(R.string.status_version, NativeBridge.version()))
 
+        NativeBridge.setLogCallback(logSink)
+        val workDir = getExternalFilesDir(null) ?: filesDir
+        if (NativeBridge.setWorkingDir(workDir.absolutePath)) {
+            appendLogLine(getString(R.string.work_dir, workDir.absolutePath))
+        }
+
         val filter = IntentFilter().apply {
             addAction(permissionAction)
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
@@ -123,6 +139,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        NativeBridge.setLogCallback(null)
         unregisterReceiver(usbReceiver)
         releaseDevice()
         super.onDestroy()
@@ -193,9 +210,16 @@ class MainActivity : AppCompatActivity() {
             setStatus(getString(R.string.usb_not_connected))
             return
         }
+        if (NativeBridge.isRunning()) {
+            setStatus(getString(R.string.command_busy))
+            return
+        }
         val args = line.split(Regex("\\s+")).toTypedArray()
-        NativeBridge.run(args)
-        setStatus(getString(R.string.command_started, line))
+        if (NativeBridge.run(args)) {
+            setStatus(getString(R.string.command_started, line))
+        } else {
+            setStatus(getString(R.string.command_rejected))
+        }
     }
 
     // --------------------------------------------------------------- misc ---
@@ -228,7 +252,22 @@ class MainActivity : AppCompatActivity() {
 
     private fun setStatus(text: String) {
         status.text = text
-        logView.append("\n$text")
+        appendLogLine(text)
+    }
+
+    /** Keep the on-screen log bounded; the full stream is in logcat. */
+    private fun appendLogLine(line: String) {
+        logLines.addLast(line)
+        while (logLines.size > MAX_LOG_LINES) logLines.removeFirst()
+        logView.text = logLines.joinToString("\n")
+    }
+
+    private fun levelTag(level: Int): String = when (level) {
+        1 -> "E"
+        2 -> "W"
+        3 -> "I"
+        4 -> "D"
+        else -> "V"
     }
 
     private fun Intent.usbDeviceExtra(): UsbDevice? =
@@ -242,5 +281,6 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val MTK_VID = 0x0E8D
         private const val WRITE_TIMEOUT_MS = 60L * 60L * 1000L
+        private const val MAX_LOG_LINES = 400
     }
 }

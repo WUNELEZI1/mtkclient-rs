@@ -20,9 +20,27 @@ object NativeBridge {
     @JvmStatic
     external fun clearUsbFd()
 
+    /**
+     * Set the process working directory (app-private storage). Relative dump
+     * paths such as `boot.img` are then writable under Android 10+ scoped storage.
+     */
+    @JvmStatic
+    external fun setWorkingDir(path: String): Boolean
+
+    /**
+     * Install a log sink. The object must expose
+     * `@Keep fun appendLog(level: Int, message: String)`; pass null to clear.
+     */
+    @JvmStatic
+    external fun setLogCallback(callback: Any?)
+
     /** Run one CLI command on a worker thread, e.g. `run(arrayOf("printgpt"))`. */
     @JvmStatic
     external fun run(args: Array<String>): Boolean
+
+    /** Whether a command is still executing. */
+    @JvmStatic
+    external fun isRunning(): Boolean
 
     /** Graceful cancel (first tap): stop at the next safe point. */
     @JvmStatic

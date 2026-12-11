@@ -197,8 +197,12 @@ impl Cli {
     }
 
     /// Parse an argv slice (`argv[0]` included), replacing `clap::Parser::parse_from`.
+    ///
+    /// On Android a bad argument must not kill the hosting app, so the JNI path
+    /// uses [`Cli::try_parse_from`] instead.
+    #[cfg_attr(target_os = "android", allow(dead_code))]
     pub fn parse_from(argv: Vec<String>) -> Self {
-        match super::argparse::parse_from(argv) {
+        match Self::try_parse_from(argv) {
             Ok(cli) => cli,
             Err(e) => {
                 eprintln!("Argument error: {e}");
@@ -206,11 +210,30 @@ impl Cli {
             }
         }
     }
+
+    /// Non-exiting variant of [`Cli::parse_from`].
+    pub fn try_parse_from(argv: Vec<String>) -> Result<Self, String> {
+        super::argparse::parse_from(argv).map_err(|e| format!("Argument error: {e}"))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::ExploitKind;
+
+    #[test]
+    fn try_parse_from_reports_errors_without_exiting() {
+        // The JNI path must get an Err instead of process::exit on bad input.
+        use crate::cmd::cli::Cli;
+
+        let err = Cli::try_parse_from(vec![
+            "mtkclient-rs".into(),
+            "--definitely-not-a-flag".into(),
+        ]);
+        assert!(err.is_err());
+        let ok = Cli::try_parse_from(vec!["mtkclient-rs".into(), "printgpt".into()]);
+        assert!(ok.is_ok());
+    }
 
     #[test]
     fn exploit_kind_accepts_full_registry_and_cves() {

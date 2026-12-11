@@ -169,6 +169,9 @@ impl log::Log for LogcatLogger {
                 message.as_ptr() as *const std::os::raw::c_char,
             );
         }
+
+        // Mirror into the in-app log view when Kotlin registered a callback.
+        crate::android_jni::emit_to_ui(record.level().rank() as i32, &record.args().to_string());
     }
 
     fn flush(&self) {}

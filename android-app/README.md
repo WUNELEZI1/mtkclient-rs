@@ -32,11 +32,11 @@ cargo check --target aarch64-linux-android
 
 ```bash
 cd android-app
-./gradlew assembleDebug        # 首次需要本机有 gradle wrapper 或 Android Studio
+./gradlew assembleDebug        # 仓库已带 gradle wrapper（8.14，需 JDK 17+）
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-如果仓库里没有 `gradlew`，直接用 Android Studio 打开 `android-app/` 即可。
+也可以用 Android Studio 直接打开 `android-app/`。
 
 ## 三、使用流程
 
@@ -72,8 +72,11 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 | 接口抢占 | Kotlin 绝不调用 `claimInterface()`，由 nusb 在 Rust 里声明；否则报 `EBUSY` |
 | 掉线/拔线 | detach 广播触发 `clearUsbFd()` + 关闭连接 + 释放 WakeLock |
 | 长时间刷写 | 持有 `PARTIAL_WAKE_LOCK`（1 小时），避免息屏后 CPU 休眠导致超时 |
-| 日志 | Rust 在 Android 上改用 logcat（`adb logcat -s mtkclient`），不再写 stdout |
+| 日志 | Rust 同时写 logcat（`adb logcat -s mtkclient`）和 App 内日志视图（JNI 回调 `appendLog`），不再写 stdout |
+| 工作目录 | 启动时把进程 cwd 设为 App 私有目录（`getExternalFilesDir`），相对路径的 dump 在 Android 10+ 作用域存储下可写 |
+| 并发命令 | `run()` 内部用 `RUNNING` 原子标志串行化，正在执行时返回 `false`，另一个命令不会同时抢设备 |
 | 取消 | 界面 Cancel 调 `cancel()`（优雅）；双击/再次调用 `forceCancel()` 立即中止 |
+| 错误处理 | Android 上参数解析失败、`help` 子命令失败、`--sim` 失败都返回 `Err`，不再 `process::exit` 杀掉 App |
 
 ## 六、已知限制
 

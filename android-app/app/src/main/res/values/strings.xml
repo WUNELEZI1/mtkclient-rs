@@ -19,4 +19,7 @@
     <string name="log_hint">Rust logs go to logcat: adb logcat -s mtkclient</string>
     <string name="usb_attached">USB device attached</string>
     <string name="usb_detached">USB device detached</string>
+    <string name="work_dir">Working dir: %1$s</string>
+    <string name="command_busy">Another command is still running</string>
+    <string name="command_rejected">Command rejected (no device or busy)</string>
 </resources>

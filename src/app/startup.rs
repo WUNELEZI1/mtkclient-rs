@@ -97,7 +97,10 @@ pub(crate) fn run_with_args(raw_args: Vec<String>) -> Result<(), Box<dyn std::er
     {
         if let Err(e) = crate::cmd::print_group_help(group) {
             eprintln!("{}", e);
+            #[cfg(not(target_os = "android"))]
             std::process::exit(2);
+            #[cfg(target_os = "android")]
+            return Err(e.into());
         }
         return Ok(());
     }
@@ -116,6 +119,9 @@ pub(crate) fn run_with_args(raw_args: Vec<String>) -> Result<(), Box<dyn std::er
         return Ok(());
     }
 
+    #[cfg(target_os = "android")]
+    let cli = crate::cmd::cli::Cli::try_parse_from(argv)?;
+    #[cfg(not(target_os = "android"))]
     let cli = crate::cmd::cli::Cli::parse_from(argv);
 
     // === --data-dir override (extracted data directory passed in by the GUI) ===
@@ -400,7 +406,10 @@ pub(crate) fn run_with_args(raw_args: Vec<String>) -> Result<(), Box<dyn std::er
         if let Err(e) = crate::cmd::sim::run_sim(&app_config, &spec, cli.log_level) {
             eprintln!();
             eprintln!("{}", format!("[sim] failed: {}", e).red().bold());
+            #[cfg(not(target_os = "android"))]
             std::process::exit(1);
+            #[cfg(target_os = "android")]
+            return Err(e.into());
         }
         return Ok(());
     }
