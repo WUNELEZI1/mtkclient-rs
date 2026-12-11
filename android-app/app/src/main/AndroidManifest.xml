@@ -7,6 +7,9 @@
     <!-- Keep the CPU awake during long flash/dump operations. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- Ask the user to whitelist the app so long flashes survive Doze. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
     <application
         android:allowBackup="false"
         android:label="MTKClient-RS"

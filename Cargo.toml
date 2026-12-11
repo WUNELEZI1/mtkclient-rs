@@ -43,13 +43,12 @@ nusb = { version = "0.2.5", default-features = false }
 siphasher = "1"
 # Progress bar (custom implementation, see src/progress.rs).
 
-# Windows-only dependencies. wdi-rs refuses to compile on other platforms.
-# Android only: thin JNI bridge used by the Kotlin front-end to hand over the
-# USB file descriptor obtained from `UsbManager`.
+# Android only: JNI bridge + logcat sink used by the Kotlin front-end.
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
 android_log-sys = "0.3"
 
+# Windows-only dependencies. wdi-rs refuses to compile on other platforms.
 [target.'cfg(windows)'.dependencies]
 # WinUSB driver installation, enabled by the `winusb-driver` feature.
 wdi-rs = { version = "0.1.1", optional = true }
@@ -76,6 +75,6 @@ lto = "fat"
 codegen-units = 1
 debug = false
 strip = "symbols"
-panic = "abort"
+panic = "unwind"
 overflow-checks = false
 incremental = false

@@ -5,9 +5,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
+import android.content.ActivityNotFoundException
 import android.hardware.usb.UsbManager
+import android.provider.Settings
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
@@ -191,6 +194,7 @@ class MainActivity : AppCompatActivity() {
         }
         setStatus(getString(R.string.usb_registered, dev.vendorId, dev.productId, conn.fileDescriptor))
         acquireWakeLock()
+        ensureBatteryExemption()
     }
 
     private fun releaseDevice() {
@@ -219,6 +223,25 @@ class MainActivity : AppCompatActivity() {
             setStatus(getString(R.string.command_started, line))
         } else {
             setStatus(getString(R.string.command_rejected))
+        }
+    }
+
+    /**
+     * Long dumps run with the screen off; Doze can freeze the process even with
+     * a WakeLock. Ask for the battery-optimization exemption once per install.
+     */
+    private fun ensureBatteryExemption() {
+        val pm = getSystemService(PowerManager::class.java)
+        if (pm.isIgnoringBatteryOptimizations(packageName)) return
+        val request = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+            .setData(Uri.parse("package:$packageName"))
+        try {
+            startActivity(request)
+            appendLogLine(getString(R.string.battery_exemption_asked))
+        } catch (_: ActivityNotFoundException) {
+            // Some OEM ROMs (MIUI/EMUI) drop this action; open the settings list.
+            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            appendLogLine(getString(R.string.battery_exemption_manual))
         }
     }
 

@@ -22,4 +22,6 @@
     <string name="work_dir">Working dir: %1$s</string>
     <string name="command_busy">Another command is still running</string>
     <string name="command_rejected">Command rejected (no device or busy)</string>
+    <string name="battery_exemption_asked">Allow battery optimization exemption for long operations</string>
+    <string name="battery_exemption_manual">Enable "Unrestricted" for this app in battery settings</string>
 </resources>
