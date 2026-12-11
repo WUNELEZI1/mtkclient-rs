@@ -68,6 +68,18 @@ pub fn force_requested() -> bool {
     FORCE_REQUESTED.load(Ordering::SeqCst)
 }
 
+/// Request graceful cancellation from a non-signal source (Android UI).
+#[allow(dead_code)]
+pub fn request_cancel() {
+    CANCEL_REQUESTED.store(true, Ordering::SeqCst);
+}
+
+/// Request immediate cancellation from a non-signal source (Android UI).
+#[allow(dead_code)]
+pub fn request_force_cancel() {
+    FORCE_REQUESTED.store(true, Ordering::SeqCst);
+}
+
 /// Reset the cancellation state (for internal reuse scenarios)
 pub fn reset() {
     CANCEL_REQUESTED.store(false, Ordering::SeqCst);

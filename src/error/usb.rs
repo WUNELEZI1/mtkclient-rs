@@ -8,6 +8,7 @@ use std::fmt;
 ///
 /// Note: each variant maps to a real USB failure cause (enumeration/open/interface/control/timeout).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(target_os = "android", allow(dead_code))]
 pub enum UsbError {
     /// No matching device found
     NotFound,

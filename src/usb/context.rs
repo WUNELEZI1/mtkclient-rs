@@ -59,6 +59,9 @@ pub struct AndroidUsbDevice {
     pub fd: i32,
     pub vid: u16,
     pub pid: u16,
+    /// Monotonic registration id. The connection loop uses it to tell a fresh
+    /// hand-off from a stale fd that has already failed (BROM -> DA re-enumeration).
+    pub generation: u64,
 }
 
 #[cfg(any(target_os = "android"))]
@@ -69,7 +72,11 @@ static ANDROID_USB_DEVICE: std::sync::Mutex<Option<AndroidUsbDevice>> = std::syn
 /// Only the most recent registration is kept: a reconnect after a BROM->DA
 /// switch simply registers the new fd.
 #[cfg(any(target_os = "android"))]
-pub fn set_android_usb_device(device: Option<AndroidUsbDevice>) {
+pub fn set_android_usb_device(mut device: Option<AndroidUsbDevice>) {
+    static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    if let Some(dev) = device.as_mut() {
+        dev.generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    }
     if let Ok(mut slot) = ANDROID_USB_DEVICE.lock() {
         *slot = device;
     }

@@ -13,4 +13,10 @@
     <string name="usb_registered">Registered VID=0x%1$04X PID=0x%2$04X fd=%3$d</string>
     <string name="usb_not_connected">Connect a device first</string>
     <string name="command_started">Started: %1$s</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="cancel_requested">Cancel requested</string>
+    <string name="command_hint">printgpt</string>
+    <string name="log_hint">Rust logs go to logcat: adb logcat -s mtkclient</string>
+    <string name="usb_attached">USB device attached</string>
+    <string name="usb_detached">USB device detached</string>
 </resources>

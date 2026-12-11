@@ -10,6 +10,7 @@ import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -18,34 +19,48 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 
 /**
- * Minimal USB host front-end.
+ * USB-host front-end for MTKClient-RS.
  *
- * Flow: user plugs the phone in BROM/Preloader mode -> we ask `UsbManager` for
- * permission -> open the connection -> pass the fd to Rust -> Rust owns USB IO.
+ * OTG flow, Android 10 (API 29) .. 14 (API 34):
+ *   1. target boots to BROM/Preloader and enumerates;
+ *   2. we ask `UsbManager` for permission (PendingIntent must be MUTABLE on S+);
+ *   3. `openDevice()` gives a `UsbDeviceConnection`; its fd is handed to Rust;
+ *   4. Rust claims the interface through nusb and runs the protocol;
+ *   5. BROM -> DA re-enumeration delivers ACTION_USB_DEVICE_DETACHED/ATTACHED;
+ *      we drop the old fd and register the new one.
  *
- * Note: `UsbDeviceConnection` is intentionally kept alive in [connection];
- * closing it would invalidate the fd inside Rust.
+ * Kotlin never calls `claimInterface()` — doing so would make nusb fail with EBUSY.
  */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var status: TextView
     private lateinit var command: EditText
+    private lateinit var logView: TextView
 
     private var connection: UsbDeviceConnection? = null
     private var device: UsbDevice? = null
+    private var wakeLock: PowerManager.WakeLock? = null
 
     private val permissionAction = "com.wunelezi.mtkclient.USB_PERMISSION"
 
-    private val permissionReceiver = object : BroadcastReceiver() {
+    private val usbReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action != permissionAction) return
-            val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
-            val dev = intent.usbDeviceExtra()
-            if (!granted || dev == null) {
-                status.text = getString(R.string.usb_permission_denied)
-                return
+            when (intent.action) {
+                permissionAction -> {
+                    val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
+                    val dev = intent.usbDeviceExtra()
+                    if (granted && dev != null) openAndRegister(dev)
+                    else setStatus(getString(R.string.usb_permission_denied))
+                }
+                UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
+                    setStatus(getString(R.string.usb_attached))
+                    requestUsbPermission()
+                }
+                UsbManager.ACTION_USB_DEVICE_DETACHED -> {
+                    releaseDevice()
+                    setStatus(getString(R.string.usb_detached))
+                }
             }
-            openAndRegister(dev)
         }
     }
 
@@ -58,8 +73,12 @@ class MainActivity : AppCompatActivity() {
             setPadding(32, 32, 32, 16)
         }
         command = EditText(this).apply {
-            hint = "printgpt"
+            hint = getString(R.string.command_hint)
             setSingleLine(true)
+        }
+        logView = TextView(this).apply {
+            text = getString(R.string.log_hint)
+            setPadding(32, 16, 32, 16)
         }
 
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -71,83 +90,145 @@ class MainActivity : AppCompatActivity() {
             text = getString(R.string.action_run)
             setOnClickListener { runCommand() }
         })
-
-        val log = ScrollView(this).apply {
-            addView(TextView(this@MainActivity).apply { text = "" })
-        }
+        row.addView(Button(this).apply {
+            text = getString(R.string.action_cancel)
+            setOnClickListener {
+                NativeBridge.cancel()
+                setStatus(getString(R.string.cancel_requested))
+            }
+        })
 
         root.addView(status)
         root.addView(row)
         root.addView(command)
-        root.addView(log)
+        root.addView(ScrollView(this).apply { addView(logView) })
         setContentView(root)
 
-        status.text = getString(R.string.status_version, NativeBridge.version())
+        setStatus(getString(R.string.status_version, NativeBridge.version()))
 
-        val filter = IntentFilter(permissionAction)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(permissionReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            registerReceiver(permissionReceiver, filter)
+        val filter = IntentFilter().apply {
+            addAction(permissionAction)
+            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
         }
+        register(filter)
+
+        // App was launched by plugging the cable in.
+        if (intent?.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) requestUsbPermission()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) requestUsbPermission()
     }
 
     override fun onDestroy() {
-        unregisterReceiver(permissionReceiver)
-        NativeBridge.clearUsbFd()
-        connection?.close()
-        connection = null
+        unregisterReceiver(usbReceiver)
+        releaseDevice()
         super.onDestroy()
     }
 
+    // ---------------------------------------------------------------- USB ---
+
     private fun requestUsbPermission() {
         val manager = getSystemService(UsbManager::class.java)
-        val dev = manager.deviceList.values.firstOrNull()
-        if (dev == null) {
-            status.text = getString(R.string.usb_not_found)
-            return
-        }
+        val dev = manager.deviceList.values.firstOrNull { it.vendorId == MTK_VID }
+            ?: run {
+                setStatus(getString(R.string.usb_not_found))
+                return
+            }
         if (manager.hasPermission(dev)) {
             openAndRegister(dev)
             return
         }
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-        val pi = PendingIntent.getBroadcast(this, 0, Intent(permissionAction).setPackage(packageName), flags)
+        // Android 12+ requires an explicit mutability flag. The system fills in
+        // EXTRA_PERMISSION_GRANTED/EXTRA_DEVICE, so MUTABLE is required here.
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val pi = PendingIntent.getBroadcast(
+            this, 0, Intent(permissionAction).setPackage(packageName), flags
+        )
         manager.requestPermission(dev, pi)
-        status.text = getString(R.string.usb_waiting_permission)
+        setStatus(getString(R.string.usb_waiting_permission))
     }
 
     private fun openAndRegister(dev: UsbDevice) {
         val manager = getSystemService(UsbManager::class.java)
         val conn = manager.openDevice(dev)
         if (conn == null) {
-            status.text = getString(R.string.usb_open_failed)
+            setStatus(getString(R.string.usb_open_failed))
             return
         }
-        // The Kotlin side must NOT claim the interface: nusb claims it in Rust.
         connection?.close()
         connection = conn
         device = dev
 
         val ok = NativeBridge.setUsbFd(conn.fileDescriptor, dev.vendorId, dev.productId)
-        status.text = if (ok) {
-            getString(R.string.usb_registered, dev.vendorId, dev.productId, conn.fileDescriptor)
-        } else {
-            getString(R.string.usb_register_failed)
+        if (!ok) {
+            setStatus(getString(R.string.usb_register_failed))
+            releaseDevice()
+            return
         }
+        setStatus(getString(R.string.usb_registered, dev.vendorId, dev.productId, conn.fileDescriptor))
+        acquireWakeLock()
     }
+
+    private fun releaseDevice() {
+        NativeBridge.clearUsbFd()
+        connection?.close()
+        connection = null
+        device = null
+        releaseWakeLock()
+    }
+
+    // ------------------------------------------------------------- command ---
 
     private fun runCommand() {
         val line = command.text.toString().trim()
         if (line.isEmpty()) return
         if (device == null) {
-            status.text = getString(R.string.usb_not_connected)
+            setStatus(getString(R.string.usb_not_connected))
             return
         }
         val args = line.split(Regex("\\s+")).toTypedArray()
         NativeBridge.run(args)
-        status.text = getString(R.string.command_started, line)
+        setStatus(getString(R.string.command_started, line))
+    }
+
+    // --------------------------------------------------------------- misc ---
+
+    private fun register(filter: IntentFilter) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            // System broadcasts (USB attach/detach) and our own explicit
+            // PendingIntent are still delivered to a NOT_EXPORTED receiver.
+            registerReceiver(usbReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(usbReceiver, filter)
+        }
+    }
+
+    /** Keep the CPU (and the OTG session) alive while flashing on battery. */
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        val pm = getSystemService(PowerManager::class.java)
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mtkclient:otg").apply {
+            setReferenceCounted(false)
+            acquire(WRITE_TIMEOUT_MS)
+        }
+    }
+
+    private fun releaseWakeLock() {
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
+    }
+
+    private fun setStatus(text: String) {
+        status.text = text
+        logView.append("\n$text")
     }
 
     private fun Intent.usbDeviceExtra(): UsbDevice? =
@@ -157,4 +238,9 @@ class MainActivity : AppCompatActivity() {
             @Suppress("DEPRECATION")
             getParcelableExtra(UsbManager.EXTRA_DEVICE)
         }
+
+    companion object {
+        private const val MTK_VID = 0x0E8D
+        private const val WRITE_TIMEOUT_MS = 60L * 60L * 1000L
+    }
 }

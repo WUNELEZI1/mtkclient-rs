@@ -48,6 +48,7 @@ siphasher = "1"
 # USB file descriptor obtained from `UsbManager`.
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
+android_log-sys = "0.3"
 
 [target.'cfg(windows)'.dependencies]
 # WinUSB driver installation, enabled by the `winusb-driver` feature.

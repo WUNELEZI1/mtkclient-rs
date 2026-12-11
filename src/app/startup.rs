@@ -7,8 +7,11 @@
 mod banner;
 mod trace_guard;
 
+#[cfg(not(target_os = "android"))]
 use crate::app::TeeLogger;
 use crate::app::TerminalLogger;
+#[cfg(target_os = "android")]
+use crate::app::LogcatLogger;
 #[cfg(target_os = "windows")]
 use crate::app::check_windows_version;
 use crate::app::cmd_avb_offline;
@@ -18,6 +21,7 @@ use crate::color::Colorize;
 use crate::connection::ConnectionManager;
 use crate::usb::UsbContext;
 use log::{debug, error, info, warn};
+#[cfg(not(target_os = "android"))]
 use std::sync::Mutex;
 
 pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -178,6 +182,15 @@ pub(crate) fn run_with_args(raw_args: Vec<String>) -> Result<(), Box<dyn std::er
 
     let terminal_logger = TerminalLogger { level: log_level };
 
+    #[cfg(target_os = "android")]
+    {
+        // Android has no terminal: log to logcat, keep the ring buffer for traces.
+        let _ = terminal_logger;
+        log::set_boxed_logger(Box::new(LogcatLogger { level: log_level }))
+            .map_err(|e| format!("Failed to set the global logger: {}", e))?;
+    }
+
+    #[cfg(not(target_os = "android"))]
     if effective_usb_log || cli.log_file.is_some() {
         // TeeLogger: terminal + file. --usb_log writes tmp/usb_debug.log (truncate);
         // --log_file <path> writes the user-specified file (append, for cross-session archiving).

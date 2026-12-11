@@ -112,6 +112,7 @@ impl ConnectionManager {
     /// allow_brom_fallback: whether to fall back to BROM when Preloader is not found (true for --mode auto, false for --mode preloader)
     ///
     /// Note: DA session reuse is fully disabled (see device_online in main.rs / session.rs); there is no allow_da_fallback branch.
+    #[cfg_attr(target_os = "android", allow(dead_code))]
     pub(crate) fn smart_init_preloader(
         &mut self,
         context: &UsbContext,

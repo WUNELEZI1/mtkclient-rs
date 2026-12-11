@@ -4,6 +4,9 @@
     <!-- USB host mode: BROM / Preloader devices are accessed through UsbManager. -->
     <uses-feature android:name="android.hardware.usb.host" android:required="true" />
 
+    <!-- Keep the CPU awake during long flash/dump operations. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <application
         android:allowBackup="false"
         android:label="MTKClient-RS"

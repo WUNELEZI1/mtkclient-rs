@@ -520,13 +520,17 @@ impl ConnectionManager {
         info!("[USB] waiting for the host (Kotlin) to register a USB fd...");
 
         let mut consecutive_failures: u32 = 0;
+        // Only try each hand-off once: after BROM -> DA re-enumeration the old
+        // fd is dead and the Kotlin side registers a new generation.
+        let mut last_generation: u64 = 0;
         loop {
             if crate::cancel::requested() {
                 return Err("cancelled".to_string());
             }
 
             match crate::usb::context::get_android_usb_device() {
-                Some(dev) => {
+                Some(dev) if dev.generation != last_generation => {
+                    last_generation = dev.generation;
                     info!(
                         "[USB] device registered by host: VID=0x{:04X} PID=0x{:04X} fd={}",
                         dev.vid, dev.pid, dev.fd
@@ -546,6 +550,7 @@ impl ConnectionManager {
                         }
                     }
                 }
+                Some(_) => trace!("[USB] current fd already attempted; waiting for a new hand-off"),
                 None => trace!("[USB] waiting for the host to register an fd..."),
             }
 

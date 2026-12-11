@@ -32,6 +32,7 @@ impl DeviceType {
 
 /// USB device configuration (centralizes VID/PID)
 #[derive(Debug, Clone)]
+#[cfg_attr(target_os = "android", allow(dead_code))]
 pub struct DeviceConfig {
     pub vid: u16,
     pub pid: u16,
@@ -41,6 +42,7 @@ pub struct DeviceConfig {
 }
 
 /// Supported device table (in probe order)
+#[cfg_attr(target_os = "android", allow(dead_code))]
 pub const SUPPORTED_DEVICES: &[DeviceConfig] = &[
     DeviceConfig {
         vid: MEDIATEK_VID,

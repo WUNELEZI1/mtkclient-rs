@@ -10,7 +10,7 @@ android {
 
     defaultConfig {
         applicationId = "com.wunelezi.mtkclient"
-        minSdk = 26
+        minSdk = 29  // Android 10
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.6"

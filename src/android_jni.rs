@@ -31,6 +31,7 @@ pub extern "system" fn Java_com_wunelezi_mtkclient_NativeBridge_setUsbFd(
         fd,
         vid: vid as u16,
         pid: pid as u16,
+        generation: 0, // assigned by the registry
     }));
     JNI_TRUE
 }
@@ -77,10 +78,29 @@ pub extern "system" fn Java_com_wunelezi_mtkclient_NativeBridge_run(
         }
     }
 
+    crate::cancel::reset();
     std::thread::spawn(move || {
         if let Err(e) = crate::run_with_args(argv) {
             log::error!("[android] command failed: {}", e);
         }
     });
     JNI_TRUE
+}
+
+/// Ask the running command to stop at the next safe point.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_wunelezi_mtkclient_NativeBridge_cancel(
+    _env: JNIEnv,
+    _class: JClass,
+) {
+    crate::cancel::request_cancel();
+}
+
+/// Second tap: stop immediately (mirrors the desktop double Ctrl+C).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_wunelezi_mtkclient_NativeBridge_forceCancel(
+    _env: JNIEnv,
+    _class: JClass,
+) {
+    crate::cancel::request_force_cancel();
 }

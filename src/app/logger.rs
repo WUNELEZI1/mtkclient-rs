@@ -1,4 +1,5 @@
 use std::io::Write;
+#[cfg(not(target_os = "android"))]
 use std::sync::Mutex;
 
 /// Get a local timestamp string [YYYY/MM/DD HH:MM:SS.mmm]
@@ -117,12 +118,70 @@ impl log::Log for TerminalLogger {
     }
 }
 
+/// Android: forward every record to logcat (`adb logcat -s mtkclient`).
+///
+/// The app has no usable stdout/stderr, so this replaces `TerminalLogger` on
+/// `target_os = "android"`. Records are still mirrored into the in-process ring
+/// buffer so `--dump-trace` keeps working.
+#[cfg(target_os = "android")]
+pub(crate) struct LogcatLogger {
+    pub(crate) level: log::LevelFilter,
+}
+
+#[cfg(target_os = "android")]
+impl log::Log for LogcatLogger {
+    fn enabled(&self, metadata: &log::Metadata) -> bool {
+        metadata.level() <= self.level
+    }
+
+    fn log(&self, record: &log::Record) {
+        if !self.enabled(record.metadata()) {
+            return;
+        }
+
+        let entry_level = match record.level() {
+            log::Level::Error => crate::trace::EntryLevel::Error,
+            log::Level::Warn => crate::trace::EntryLevel::Warn,
+            log::Level::Info => crate::trace::EntryLevel::Info,
+            log::Level::Debug => crate::trace::EntryLevel::Debug,
+            log::Level::Trace => crate::trace::EntryLevel::Trace,
+        };
+        crate::app::log_ring::record(
+            get_local_timestamp(),
+            entry_level,
+            record.target().to_string(),
+            record.args().to_string(),
+        );
+
+        let priority = match record.level() {
+            log::Level::Error => android_log_sys::LogPriority::ERROR,
+            log::Level::Warn => android_log_sys::LogPriority::WARN,
+            log::Level::Info => android_log_sys::LogPriority::INFO,
+            log::Level::Debug => android_log_sys::LogPriority::DEBUG,
+            log::Level::Trace => android_log_sys::LogPriority::VERBOSE,
+        };
+        let message = std::ffi::CString::new(record.args().to_string())
+            .unwrap_or_else(|_| std::ffi::CString::new("<non-utf8 log>").unwrap());
+        unsafe {
+            android_log_sys::__android_log_write(
+                priority as android_log_sys::c_int,
+                b"mtkclient\0".as_ptr() as *const std::os::raw::c_char,
+                message.as_ptr() as *const std::os::raw::c_char,
+            );
+        }
+    }
+
+    fn flush(&self) {}
+}
+
 /// TeeLogger: write to both the terminal (TerminalLogger) and a file (usb_debug.log)
+#[cfg(not(target_os = "android"))]
 pub(crate) struct TeeLogger {
     pub(crate) terminal: TerminalLogger,
     pub(crate) file: Mutex<std::fs::File>,
 }
 
+#[cfg(not(target_os = "android"))]
 impl log::Log for TeeLogger {
     fn enabled(&self, metadata: &log::Metadata) -> bool {
         self.terminal.enabled(metadata)

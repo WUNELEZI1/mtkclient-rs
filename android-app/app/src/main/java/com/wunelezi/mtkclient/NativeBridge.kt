@@ -24,6 +24,14 @@ object NativeBridge {
     @JvmStatic
     external fun run(args: Array<String>): Boolean
 
+    /** Graceful cancel (first tap): stop at the next safe point. */
+    @JvmStatic
+    external fun cancel()
+
+    /** Forced cancel (double tap): abort immediately. */
+    @JvmStatic
+    external fun forceCancel()
+
     /** Rust crate version, for the status line. */
     @JvmStatic
     external fun version(): String

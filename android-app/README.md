@@ -61,10 +61,23 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 对应 Rust 实现：`src/android_jni.rs`。
 
-## 五、已知限制
+## 五、OTG 相关实现要点
 
-- 目前 Rust 日志仍写到 stdout，Android 上看不到；后续可加 JNI 日志回调
-  （`__android_log_print` 或把 `TerminalLogger` 换成 logcat sink）。
+| 问题 | 处理方式 |
+|---|---|
+| Android 10~14 权限弹窗 | `PendingIntent` 在 API 31+ 用 `FLAG_MUTABLE`（系统要回填 `EXTRA_PERMISSION_GRANTED`），31 以下不加 |
+| Android 13+ 动态广播 | `registerReceiver(..., RECEIVER_NOT_EXPORTED)`；USB attach/detach 属于系统广播，仍可收到 |
+| fd 生命周期 | Rust 先 `dup` 再交给 nusb，关闭我们这份不会影响 Kotlin 的 `UsbDeviceConnection`；App 关闭连接后内核仍保留 dup |
+| BROM→DA 重新枚举 | Kotlin 收到 `ACTION_USB_DEVICE_DETACHED/ATTACHED` 后重新授权并 `setUsbFd`；Rust 侧用 generation 标记，同一个 fd 只尝试一次，等新 fd 再连 |
+| 接口抢占 | Kotlin 绝不调用 `claimInterface()`，由 nusb 在 Rust 里声明；否则报 `EBUSY` |
+| 掉线/拔线 | detach 广播触发 `clearUsbFd()` + 关闭连接 + 释放 WakeLock |
+| 长时间刷写 | 持有 `PARTIAL_WAKE_LOCK`（1 小时），避免息屏后 CPU 休眠导致超时 |
+| 日志 | Rust 在 Android 上改用 logcat（`adb logcat -s mtkclient`），不再写 stdout |
+| 取消 | 界面 Cancel 调 `cancel()`（优雅）；双击/再次调用 `forceCancel()` 立即中止 |
+
+## 六、已知限制
+
+- 日志已走 logcat，但没有回传到界面；需要应用内日志可再加 JNI 回调。
 - 重连依赖 Kotlin 重新注册 fd：BROM→DA 切换后设备会重新枚举，App 需再次授权并
   调用 `setUsbFd`（`UsbDevice::open_by_vid_pid` 在 Android 上直接读注册表）。
 - `run()` 没有返回值/进度回调，只表示“已开始执行”。

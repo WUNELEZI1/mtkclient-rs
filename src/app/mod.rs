@@ -10,7 +10,11 @@ pub(crate) mod logger;
 pub(crate) mod platform;
 
 pub(crate) use avb::cmd_avb_offline;
-pub(crate) use logger::{TeeLogger, TerminalLogger};
+#[cfg(not(target_os = "android"))]
+pub(crate) use logger::TeeLogger;
+pub(crate) use logger::TerminalLogger;
+#[cfg(target_os = "android")]
+pub(crate) use logger::LogcatLogger;
 #[cfg(target_os = "windows")]
 pub(crate) use platform::check_windows_version;
 

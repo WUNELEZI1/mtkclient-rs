@@ -246,14 +246,19 @@ impl UsbDevice {
         vid: u16,
         pid: u16,
     ) -> Result<Self, String> {
-        use std::os::fd::{FromRawFd, OwnedFd};
+        use std::os::fd::BorrowedFd;
 
         if fd < 0 {
             return Err("invalid USB file descriptor".to_string());
         }
-        // SAFETY: the descriptor is owned by the host process and stays open for
-        // the lifetime of the session; `nusb` dups it internally.
-        let owned_fd = unsafe { OwnedFd::from_raw_fd(fd) };
+        // The descriptor belongs to the Kotlin `UsbDeviceConnection`; duplicating
+        // it keeps that object authoritative. Closing our copy never invalidates
+        // the app's connection.
+        // SAFETY: `fd` is a live descriptor owned by the host process for the
+        // duration of the call.
+        let owned_fd = unsafe { BorrowedFd::borrow_raw(fd) }
+            .try_clone_to_owned()
+            .map_err(|e| format!("dup USB fd failed: {}", e))?;
         let device = nusb::Device::from_fd(owned_fd)
             .wait()
             .map_err(|e| format!("open USB device from fd failed: {}", e))?;
