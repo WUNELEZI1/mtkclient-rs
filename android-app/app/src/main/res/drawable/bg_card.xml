@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Subtle card used for the three stacked panels. Translucent so it works in
+     both light and dark themes without extra color resources. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#14808080" />
+    <corners android:radius="16dp" />
+</shape>

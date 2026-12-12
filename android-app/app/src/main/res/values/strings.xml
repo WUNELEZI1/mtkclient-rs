@@ -28,4 +28,12 @@
     <string name="notification_channel_desc">Keeps the USB session alive</string>
     <string name="notification_title">MTKClient-RS is working</string>
     <string name="notification_text">Do not unplug the USB cable</string>
+    <string name="label_device">Device</string>
+    <string name="device_none">Not connected</string>
+    <string name="status_ready">Ready</string>
+    <string name="log_title">Log</string>
+    <string name="action_clear">Clear</string>
+    <string name="chip_gpt">printgpt</string>
+    <string name="chip_read">read boot</string>
+    <string name="chip_write">write boot</string>
 </resources>

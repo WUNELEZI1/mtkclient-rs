@@ -61,6 +61,23 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 对应 Rust 实现：`src/android_jni.rs`。
 
+## 四、界面设计（小屏优先）
+
+布局固定为四段式，按 360×640dp 设计：
+
+1. **头部一行**：标题 + 状态副标题 + 状态圆点（灰=未连接、绿=已连接、黄=执行中）；
+2. **设备卡**：VID/PID/fd + 唯一的“连接 USB”按钮，常驻可见；
+3. **命令卡**：单行输入 + Run/Cancel 并排；输入框 IME 的“前往”键直接执行；
+4. **模板条**：`printgpt` / `read boot` / `write boot` 只**填入**输入框，避免误触直接执行；
+5. **日志卡**：占据剩余全部高度（`layout_weight=1`），11sp 等宽字体、可选中、自动滚底、可清空；
+6. 底部一行 10sp 工作目录提示。
+
+小屏适配要点：
+- 固定区总高约 230dp，其余全给日志；键盘弹出时 `adjustResize` 由日志区吸收压缩；
+- 旋转/分屏不重建 Activity（`configChanges`），USB 会话不断；
+- 运行中 Run 自动禁用、Cancel 自动启用，由 800ms 轮询 `isRunning()` 同步；
+- 主题修正为 `Theme.AppCompat.DayNight.NoActionBar`：原来的 `android:Theme.Material` 不是 AppCompat 主题，`AppCompatActivity` 启动会直接崩溃。
+
 ## 五、OTG 相关实现要点
 
 | 问题 | 处理方式 |
