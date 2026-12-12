@@ -84,6 +84,10 @@ fn dispatch(args: &[String]) -> Result<()> {
 fn detect_kind(path: &Path) -> Result<&'static str> {
     use fs_toolkit::io::RandomRead;
     let mut f = FileImage::open(path)?;
+    // 先按总长度拒绝短文件，避免底层 read_at 的短读错误掩盖「无法识别」语义。
+    if f.size() < 8 {
+        return Err(Error::msg("无法识别镜像类型（文件过小）"));
+    }
     let head = f.read_at(0, 8)?;
     if head.len() == 8 && &head == b"ANDROID!" {
         return Ok("bootimg");
@@ -96,6 +100,11 @@ fn detect_kind(path: &Path) -> Result<&'static str> {
     }
     if head.len() >= 4 && u32::from_le_bytes(head[0..4].try_into().unwrap()) == fs_toolkit::image::sparse::SPARSE_MAGIC {
         return Ok("sparse");
+    }
+    // 小于 superblock 起始偏移 + 最小头部的文件不可能是 ext4/f2fs/erofs：
+    // 避免把「无法识别」误报成底层短读错误。
+    if f.size() < 1024 + 58 {
+        return Err(Error::msg("无法识别镜像类型（文件过小）"));
     }
     let sb = f.read_at(1024, 1024)?;
     if sb.len() >= 58 && u16::from_le_bytes([sb[56], sb[57]]) == 0xEF53 {
@@ -140,10 +149,13 @@ fn cmd_fs(kind: &str, a: &[String]) -> Result<()> {
 
     match sub.as_str() {
         "info" => {
-            println!("image:   {image}");
-            println!("type:    {}", detect_kind(Path::new(image))?);
-            println!("size:    {} bytes", io.size());
+            // 先做完所有可能失败的操作，避免输出半截信息后再报错。
+            let detected = detect_kind(Path::new(image))?;
+            let size = io.size();
             let count = with_reader(kind, &mut io, |r| Ok(r.walk()?.len()))?;
+            println!("image:   {image}");
+            println!("type:    {detected}");
+            println!("size:    {size} bytes");
             println!("entries: {count}");
         }
         "list" => {
