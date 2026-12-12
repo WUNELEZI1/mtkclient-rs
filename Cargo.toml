@@ -17,6 +17,10 @@ default = ["winusb-driver"]
 winusb-driver = ["dep:wdi-rs"]
 
 [dependencies]
+# Filesystem toolkit: ext4/f2fs/erofs/sparse/gpt/vboot readers and writers.
+# Vendored under `.cargo/vendor/fs-toolkit` so builds stay fully offline; the
+# vendored copy is pinned to upstream main commit 3fd8ad4 (2026-12-09).
+fs-toolkit = { path = ".cargo/vendor/fs-toolkit" }
 # Logging facade is in-house (src/logging.rs) — zero dependency.
 # CLI parsing is in-house (src/cmd/argparse.rs) — zero dependency.
 # Serial transport. Default features are off to avoid the Linux-only libudev dependency.
