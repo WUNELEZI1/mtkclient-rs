@@ -32,3 +32,8 @@ docs/SPEC_CROSSCHECK.md
 docs/FSTOOLKIT_TODO.md
 docs/ENGLISH_OUTPUT_MIGRATION.md
 docs/PLANNING_R9_SPEC_*.md
+
+# Android app build outputs / machine-local SDK path
+android-app/local.properties
+android-app/app/build/
+android-app/.gradle/

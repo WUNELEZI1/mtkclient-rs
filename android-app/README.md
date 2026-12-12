@@ -78,6 +78,27 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 - 运行中 Run 自动禁用、Cancel 自动启用，由 800ms 轮询 `isRunning()` 同步；
 - 主题修正为 `Theme.AppCompat.DayNight.NoActionBar`：原来的 `android:Theme.Material` 不是 AppCompat 主题，`AppCompatActivity` 启动会直接崩溃。
 
+### 本地构建记录
+
+已在本机用 Android SDK 35 + NDK r27 完整构建并验证：
+
+```bash
+# 1. Rust 动态库
+export ANDROID_NDK_HOME=/path/to/ndk/27.0.12077973
+export TOOLCHAIN=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$TOOLCHAIN/bin/aarch64-linux-android29-clang
+cargo build --release --target aarch64-linux-android
+cp target/aarch64-linux-android/release/libmtkclient_rs.so \
+   android-app/app/src/main/jniLibs/arm64-v8a/
+
+# 2. APK
+cd android-app
+echo "sdk.dir=/path/to/android-sdk" > local.properties
+gradle assembleDebug        # 或 ./gradlew（需能访问 gradle 发行包）
+```
+
+产物 `app/build/outputs/apk/debug/app-debug.apk`（约 14.7MB，arm64-v8a），`apksigner verify` 通过；`aapt2 badging` 确认 targetSdk 35、含 `lib/arm64-v8a/libmtkclient_rs.so`。`*.so` 与 `local.properties` 不入库，需按上面步骤本地生成。
+
 ## 五、OTG 相关实现要点
 
 | 问题 | 处理方式 |
