@@ -213,8 +213,13 @@ impl Session for RealSession<'_, '_> {
             done: start,
             cb: on_progress,
         };
+        // A corrupted checkpoint can report a resume offset past the declared
+        // size; subtracting would wrap into a huge length and corrupt the write.
+        let remaining = total
+            .checked_sub(start)
+            .ok_or_else(|| format!("resume offset {start} exceeds total size {total}"))?;
         self.da
-            .write_flash_data_stream(addr + start, &mut reader, total - start, 1, 8, start, "")
+            .write_flash_data_stream(addr + start, &mut reader, remaining, 1, 8, start, "")
     }
 
     fn erase_partition(&mut self, name: &str) -> Result<u64, String> {
