@@ -26,6 +26,7 @@
 
 #![allow(dead_code)]
 
+pub mod backend;
 pub mod capability;
 pub mod error;
 pub mod fs_backend;
@@ -38,6 +39,8 @@ pub mod types;
 #[cfg(test)]
 mod tests;
 
+#[allow(unused_imports)]
+pub use backend::FsToolkitBackend;
 #[allow(unused_imports)]
 pub use capability::FsToolkit;
 #[allow(unused_imports)]

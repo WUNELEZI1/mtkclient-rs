@@ -1,0 +1,36 @@
+﻿[package]
+name = "fs-toolkit"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.87"
+description = "零依赖、全自研的 Android 文件系统/镜像读写擦工具链（ext4/f2fs/erofs/sparse/gpt/super/boot/payload/压缩）"
+license = "MIT"
+authors = ["WUNELEZI1"]
+repository = "https://github.com/WUNELEZI1/fs_toolkit-rs"
+readme = "README.md"
+keywords = ["android", "ext4", "f2fs", "erofs", "bootimg"]
+categories = ["filesystem", "embedded", "command-line-utilities", "development-tools"]
+exclude = ["/.workbuddy", "/AGENTS.md", "/target"]
+
+[lib]
+name = "fs_toolkit"
+path = "src/lib.rs"
+
+[[bin]]
+name = "fstool"
+path = "src/cli/main.rs"
+
+# 全部能力自研：无任何第三方依赖。
+[dependencies]
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+# debug 优先速度 + 诊断
+[profile.dev]
+opt-level = 1
+debug = 2

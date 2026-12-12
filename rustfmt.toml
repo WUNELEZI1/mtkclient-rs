@@ -1,3 +1,5 @@
 edition = "2024"
 max_width = 100
 use_field_init_shorthand = true
+# Vendored upstream sources keep their own formatting; they are not maintained here.
+ignore = [".cargo/vendor/"]
