@@ -40,11 +40,11 @@ use super::guard::{check_image_size, check_size};
 use crate::error::FsError;
 
 /// Maximum accepted size of a raw encrypted filename / decrypted name (bytes).
-const MAX_NAME_BYTES: u64 = 512;
+pub(crate) const MAX_NAME_BYTES: u64 = 512;
 /// Maximum accepted size of an fscrypt context / xattr blob (bytes).
-const MAX_CONTEXT_BYTES: u64 = 4096;
+pub(crate) const MAX_CONTEXT_BYTES: u64 = 4096;
 /// Maximum file-content slice handed to a single decrypt call (256 MiB).
-const MAX_CONTENT_BYTES: u64 = 256 * 1024 * 1024;
+pub(crate) const MAX_CONTENT_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Filesystem-side capabilities gate-2 decryption needs from `fs_toolkit-rs`.
 ///
