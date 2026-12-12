@@ -5,8 +5,8 @@
 //!
 //! Landing status:
 //! - `validate_extent_bounds()` — **fully implemented** (absolute-defense bounds-check primitive);
-//! - `unpack()` — stub, implemented in Phase 2.3 (stitch extents into a contiguous image);
-//! - `pack()`  — stub, implemented in Phase 2.3 (split image into extents + rebuild metadata).
+//! - `unpack()` — **implemented** (stitches a partition's extents into a contiguous image);
+//! - `pack()`  — **implemented** (writes a new image back across the original extents).
 //!
 //! Stubs always return [`DynPartError::NotImplemented`], never fabricated success data.
 
@@ -20,6 +20,9 @@ pub mod unpack;
 pub enum DynPartError {
     /// This capability is not implemented in this Phase (Phase 2.3)
     NotImplemented(&'static str),
+    /// The image is not a valid super/metadata payload, or the requested
+    /// partition is absent / its layout is inconsistent.
+    InvalidImage(String),
     /// Extent out of bounds / invalid length (absolute defense: abort, no truncation)
     InvalidExtent {
         partition: String,
@@ -35,6 +38,7 @@ impl std::fmt::Display for DynPartError {
             DynPartError::NotImplemented(what) => {
                 write!(f, "{} not yet implemented (Phase 2.3)", what)
             }
+            DynPartError::InvalidImage(msg) => write!(f, "动态分区镜像无效: {}", msg),
             DynPartError::InvalidExtent {
                 partition,
                 offset,
@@ -107,14 +111,14 @@ mod tests {
     }
 
     #[test]
-    fn stubs_are_explicitly_not_implemented() {
+    fn invalid_inputs_are_rejected() {
         assert!(matches!(
-            unpack::unpack(&[], 0),
-            Err(DynPartError::NotImplemented(_))
+            unpack::unpack(&[], "system"),
+            Err(DynPartError::InvalidImage(_))
         ));
         assert!(matches!(
             pack::pack(&[], &[]),
-            Err(DynPartError::NotImplemented(_))
+            Err(DynPartError::InvalidImage(_))
         ));
     }
 }
