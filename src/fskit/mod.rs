@@ -34,6 +34,7 @@ pub mod fscrypt_resolver;
 pub mod guard;
 pub mod key_provider;
 pub mod resolver;
+pub mod static_key;
 pub mod stub;
 pub mod toolkit;
 pub mod types;
@@ -55,6 +56,8 @@ pub use fscrypt_resolver::{FscryptResolver, UnimplementedFscryptResolver};
 pub use key_provider::{KeyProvider, UnimplementedKeyProvider};
 #[allow(unused_imports)]
 pub use resolver::FsToolkitFscryptResolver;
+#[allow(unused_imports)]
+pub use static_key::StaticKeyProvider;
 #[allow(unused_imports)]
 pub use stub::UnimplementedToolkit;
 #[allow(unused_imports)]
