@@ -59,7 +59,9 @@ fn progress_logger() -> impl FnMut(usize, usize) {
         if total == 0 {
             return;
         }
-        let pct = done * 100 / total;
+        // Widen before multiplying: `done * 100` overflows usize on 32-bit
+        // hosts once a large partition reports progress past ~43 MB.
+        let pct = (((done as u128) * 100) / total as u128).min(100) as usize;
         if pct / 10 != last / 10 {
             last = pct;
             info!("  progress: {}% ({}/{})", pct, done, total);
