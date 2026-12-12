@@ -1214,6 +1214,14 @@ pub struct Ext4Writer;
 
 impl FsWriter for Ext4Writer {
     fn build(&mut self, nodes: &[Node], total_size: u64, out: &mut dyn Write) -> Result<()> {
+        // 尺寸守护：至少要放得下 superblock + GDT + inode table + 根目录块。
+        // 缺这个检查时 total_size=0 会在 inode_used 分配处 panic（数组越界）。
+        const MIN_SIZE: u64 = BLOCK_SIZE * (2 + ITABLE_BLOCKS_PER_GROUP + 1);
+        if total_size < MIN_SIZE {
+            return Err(Error::msg(format!(
+                "ext4 镜像太小: {total_size} < 最小结构区 {MIN_SIZE}"
+            )));
+        }
         // 1) Node → ManifestEntry + contents 表
         let mut entries = Vec::with_capacity(nodes.len() + 1);
         let mut contents = BTreeMap::new();
