@@ -99,7 +99,11 @@ class MtkController(private val activity: ComponentActivity) {
                 val left = (deadline - SystemClock.uptimeMillis()).coerceAtLeast(0L)
                 state.countdown = ((left + 999L) / 1000L).toInt()
             }
-            handler.postDelayed(this, TICK_MS)
+            // Only poll fast while a command is being scanned or is running;
+            // an idle screen does not need four wake-ups per second.
+            val active = state.phase == Phase.SCANNING ||
+                state.running || state.phase == Phase.RUNNING
+            handler.postDelayed(this, if (active) TICK_MS else IDLE_TICK_MS)
         }
     }
 
@@ -509,6 +513,7 @@ class MtkController(private val activity: ComponentActivity) {
         private const val AUTO_CONNECT_WINDOW_MS = 8_000L
         private const val SCAN_INTERVAL_MS = 250L
         private const val TICK_MS = 400L
+        private const val IDLE_TICK_MS = 2_000L
         private const val FORCE_CANCEL_DELAY_MS = 3_000L
         private const val WAKE_LOCK_TIMEOUT_MS = 60L * 60L * 1000L
         private const val MAX_LOG_LINES = 800

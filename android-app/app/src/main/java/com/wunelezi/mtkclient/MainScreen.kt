@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -108,6 +109,9 @@ fun MainScreen(ctl: MtkController) {
     val dialogVisible = remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
+    // Hoisted so switching destinations does not reset the reading position.
+    val homeScroll = rememberScrollState()
+    val permissionScroll = rememberScrollState()
 
     var partName by rememberSaveable { mutableStateOf("boot_a") }
     var fileName by rememberSaveable { mutableStateOf("boot.img") }
@@ -178,6 +182,7 @@ fun MainScreen(ctl: MtkController) {
             if (tab == Tab.PERMISSION) {
                 PermissionPage(
                     ctl = ctl,
+                    scroll = permissionScroll,
                     modifier = Modifier
                         .padding(inner)
                         .fillMaxSize()
@@ -187,7 +192,7 @@ fun MainScreen(ctl: MtkController) {
                     modifier = Modifier
                         .padding(inner)
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(homeScroll)
                         .imePadding()
                 ) {
                     StatusCard(state)
@@ -421,7 +426,11 @@ private data class AccessSnapshot(
 private const val SHIZUKU_REQUEST_CODE = 0x5A1
 
 @Composable
-private fun PermissionPage(ctl: MtkController, modifier: Modifier = Modifier) {
+private fun PermissionPage(
+    ctl: MtkController,
+    scroll: ScrollState,
+    modifier: Modifier = Modifier
+) {
     val context = LocalContext.current
     var version by remember { mutableIntStateOf(0) }
     // Binder calls (ping / permission / uid) must not run on the main thread:
@@ -459,7 +468,7 @@ private fun PermissionPage(ctl: MtkController, modifier: Modifier = Modifier) {
 
     Column(
         modifier = modifier
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scroll)
             .imePadding()
             .padding(bottom = 24.dp)
     ) {
@@ -477,6 +486,14 @@ private fun PermissionPage(ctl: MtkController, modifier: Modifier = Modifier) {
         SmallTitle(stringResource(R.string.access_shizuku))
         Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp), cornerRadius = 22.dp) {
             Column(Modifier.padding(16.dp)) {
+                if (access == null) {
+                    LinearProgressIndicator(
+                        progress = null,
+                        modifier = Modifier.fillMaxWidth(),
+                        height = 3.dp
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
                 AccessLine(
                     label = stringResource(R.string.access_shizuku),
                     value = if (access == null) "…" else stringResource(
@@ -853,7 +870,14 @@ private fun LogCard(ctl: MtkController) {
     val listState = rememberLazyListState()
 
     LaunchedEffect(state.logs.size) {
-        if (state.logs.isNotEmpty()) listState.scrollToItem(state.logs.lastIndex)
+        if (state.logs.isNotEmpty()) {
+            // Follow the tail only when the user is already near the bottom;
+            // scrolling up to read an earlier error must not be yanked back.
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            if (lastVisible >= state.logs.lastIndex - 2) {
+                listState.scrollToItem(state.logs.lastIndex)
+            }
+        }
     }
 
     Card(
