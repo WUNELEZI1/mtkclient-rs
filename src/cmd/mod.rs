@@ -20,6 +20,8 @@ pub mod buildprop;
 pub mod cli;
 pub mod cryptinfo;
 pub mod detect;
+/// Offline differential-flash index tooling.
+pub mod diff;
 pub mod dump;
 pub mod exploit;
 pub mod genkey;
@@ -32,6 +34,8 @@ pub mod io;
 pub mod multi;
 pub mod partition_table;
 pub mod plan;
+/// Offline pre-flash health check report.
+pub mod preflight;
 pub mod preloader_boot_mode;
 pub mod rpmb;
 pub mod script;

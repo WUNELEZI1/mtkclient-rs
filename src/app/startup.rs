@@ -254,6 +254,15 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         return crate::cmd::imgcheck::cmd_imgcheck(&app_config.cmd_args)
             .map_err(|e| e.to_string().into());
     }
+    // diff — offline differential-flash index build/check/plan (no device).
+    if cmd == "diff" {
+        return crate::cmd::diff::cmd_diff(&app_config.cmd_args).map_err(|e| e.to_string().into());
+    }
+    // preflight — offline pre-flash health check report (no device).
+    if cmd == "preflight" {
+        return crate::cmd::preflight::cmd_preflight(&app_config.cmd_args)
+            .map_err(|e| e.to_string().into());
+    }
     // exploit list|probe|cve — offline catalog + structured diagnosis (no device).
     if cmd == "exploit" {
         return crate::cmd::exploit::cmd_exploit(&app_config.cmd_args)

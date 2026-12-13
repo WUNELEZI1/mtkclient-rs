@@ -14,7 +14,7 @@ use crate::planning::fs::BackendMode;
 use crate::planning::m0;
 use crate::planning::os::{HostOs, OsAdaptPlanner};
 use crate::planning::{
-    Candidate, ExploitPlanner, Frame, FsPlanner, StrategyPlanner, drive, render,
+    Candidate, ExploitPlanner, Frame, FsPlanner, PlannerRegistry, StrategyPlanner, drive, render,
 };
 
 /// Command entry point. `args` e.g. `["exploit", "printgpt", "--chip", "0x6768"]`.
@@ -74,6 +74,31 @@ pub fn cmd_strategy(args: &[String]) -> Result<(), String> {
             run(&planner, &state, CapabilitySet::EMPTY, "OsAdaptPlanner");
         }
         "all" => {
+            // Registry-backed cross-domain decision: all planners share one
+            // capability state space and the same stability-first policy, so a
+            // single best step is chosen across domains (not per-domain in turn).
+            let backend = if flag(args, "--attached") {
+                BackendMode::Attached
+            } else {
+                BackendMode::ContractOnly
+            };
+            let host = HostOs::current();
+            let registry = PlannerRegistry::builtin(mode, backend, host);
+
+            println!("[strategy] registered domains: {}", {
+                let d: Vec<&str> = registry.domains().iter().map(|x| x.label()).collect();
+                d.join(", ")
+            });
+            let probe_frame = Frame::new(&state, CapabilitySet::EMPTY, required, 0);
+            for domain in registry.domains() {
+                println!(
+                    "[strategy]   {}: {} candidate(s)",
+                    domain.label(),
+                    registry.candidates_in(&probe_frame, domain).len()
+                );
+            }
+
+            // Show each domain's own trace (unchanged, zero regression) …
             let ep =
                 ExploitPlanner::new(crate::exploit::registry::ExploitRegistry::builtin(), mode);
             run(&ep, &state, required, "ExploitPlanner");
@@ -84,6 +109,12 @@ pub fn cmd_strategy(args: &[String]) -> Result<(), String> {
             let op = OsAdaptPlanner::new(HostOs::current());
             println!("[strategy] host OS={}", op.host().label());
             run(&op, &state, CapabilitySet::EMPTY, "OsAdaptPlanner");
+
+            // … then the unified cross-domain plan from the registry.
+            println!("\n── Unified cross-domain plan (PlannerRegistry) ──");
+            let mut frame = Frame::new(&state, CapabilitySet::EMPTY, required, 0);
+            let plan = registry.drive_all(&mut frame, required, 6);
+            print!("{}", render(&plan));
         }
         "m0" => {
             println!(
@@ -225,5 +256,18 @@ mod tests {
     fn bad_domain_rejected() {
         let args: Vec<String> = vec!["nonsense".into()];
         assert!(cmd_strategy(&args).is_err());
+    }
+
+    #[test]
+    fn registry_builds_all_three_domains() {
+        // The unified `all` path constructs a registry-backed planner set;
+        // assert the three built-in domains are present and M0 stays outside it.
+        let reg =
+            PlannerRegistry::builtin(Mode::Auto, BackendMode::ContractOnly, HostOs::current());
+        let domains = reg.domains();
+        assert_eq!(domains.len(), 3);
+        assert!(domains.contains(&crate::planning::PlanDomain::Exploit));
+        assert!(domains.contains(&crate::planning::PlanDomain::Fs));
+        assert!(domains.contains(&crate::planning::PlanDomain::OsAdapt));
     }
 }
