@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,8 +27,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -79,6 +82,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private enum class DialogId(val titleRes: Int) {
     READ(R.string.dialog_read_title),
@@ -86,6 +91,12 @@ private enum class DialogId(val titleRes: Int) {
     ERASE(R.string.dialog_erase_title),
     UNLOCK(R.string.dialog_unlock_title),
     REBOOT(R.string.dialog_reboot_title),
+}
+
+/** Bottom-navigation destinations. */
+private enum class Tab(val labelRes: Int, val icon: ImageVector) {
+    HOME(R.string.tab_home, MiuixIcons.Useful.Scan),
+    PERMISSION(R.string.tab_permission, MiuixIcons.Useful.Confirm),
 }
 
 @Composable
@@ -96,6 +107,7 @@ fun MainScreen(ctl: MtkController) {
     var dialog by remember { mutableStateOf<DialogId?>(null) }
     val dialogVisible = remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
 
     var partName by rememberSaveable { mutableStateOf("boot_a") }
     var fileName by rememberSaveable { mutableStateOf("boot.img") }
@@ -130,11 +142,26 @@ fun MainScreen(ctl: MtkController) {
     MiuixTheme(
         colors = navyColorScheme()
     ) {
+        Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f)) {
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = stringResource(R.string.app_name),
+                    title = if (tab == Tab.PERMISSION) {
+                        stringResource(R.string.tab_permission)
+                    } else {
+                        stringResource(R.string.app_name)
+                    },
                     actions = {
+                        if (tab == Tab.HOME) {
+                            IconButton(onClick = { ctl.refresh() }) {
+                                Icon(
+                                    imageVector = MiuixIcons.Useful.Update,
+                                    contentDescription = stringResource(R.string.action_refresh_desc),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
                         IconButton(onClick = { showAbout = true }) {
                             Icon(
                                 imageVector = MiuixIcons.Useful.More,
@@ -148,56 +175,67 @@ fun MainScreen(ctl: MtkController) {
             containerColor = MiuixTheme.colorScheme.background,
             contentWindowInsets = WindowInsets(0, 0, 0, 0)
         ) { inner ->
-            Column(
-                modifier = Modifier
-                    .padding(inner)
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding()
-                    .imePadding()
-            ) {
-                StatusCard(state)
+            if (tab == Tab.PERMISSION) {
+                PermissionPage(
+                    ctl = ctl,
+                    modifier = Modifier
+                        .padding(inner)
+                        .fillMaxSize()
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .padding(inner)
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .imePadding()
+                ) {
+                    StatusCard(state)
 
-                SmallTitle(stringResource(R.string.section_actions))
-                ActionGrid(
-                    enabled = !state.running,
-                    onAction = { id ->
-                        when (id) {
-                            ActionId.GPT -> ctl.runCommand("printgpt")
-                            ActionId.FRP -> ctl.runCommand("frp")
-                            ActionId.DUMP_PRELOADER -> ctl.runCommand("dumppreloader")
-                            ActionId.READ -> dialog = DialogId.READ
-                            ActionId.WRITE -> dialog = DialogId.WRITE
-                            ActionId.ERASE -> dialog = DialogId.ERASE
-                            ActionId.UNLOCK -> dialog = DialogId.UNLOCK
-                            ActionId.REBOOT -> dialog = DialogId.REBOOT
+                    SmallTitle(stringResource(R.string.section_actions))
+                    ActionGrid(
+                        enabled = !state.running,
+                        onAction = { id ->
+                            when (id) {
+                                ActionId.GPT -> ctl.runCommand("printgpt")
+                                ActionId.FRP -> ctl.runCommand("frp")
+                                ActionId.DUMP_PRELOADER -> ctl.runCommand("dumppreloader")
+                                ActionId.READ -> dialog = DialogId.READ
+                                ActionId.WRITE -> dialog = DialogId.WRITE
+                                ActionId.ERASE -> dialog = DialogId.ERASE
+                                ActionId.UNLOCK -> dialog = DialogId.UNLOCK
+                                ActionId.REBOOT -> dialog = DialogId.REBOOT
+                            }
                         }
-                    }
-                )
+                    )
 
-                SmallTitle(stringResource(R.string.section_custom))
-                CustomCommandCard(
-                    value = custom,
-                    onValueChange = { custom = it },
-                    running = state.running,
-                    onRun = { if (custom.isNotBlank()) ctl.runCommand(custom) },
-                    onCancel = { ctl.cancel() }
-                )
+                    SmallTitle(stringResource(R.string.section_custom))
+                    CustomCommandCard(
+                        value = custom,
+                        onValueChange = { custom = it },
+                        running = state.running,
+                        onRun = { if (custom.isNotBlank()) ctl.runCommand(custom) },
+                        onCancel = { ctl.cancel() }
+                    )
 
-                SmallTitle(stringResource(R.string.section_log))
-                LogCard(ctl)
+                    SmallTitle(stringResource(R.string.section_log))
+                    LogCard(ctl)
 
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    text = stringResource(R.string.work_dir, state.workDir),
-                    fontSize = 10.sp,
-                    color = MiuixTheme.colorScheme.onBackgroundVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 6.dp)
-                )
-                Spacer(Modifier.height(20.dp))
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        text = stringResource(R.string.work_dir, state.workDir),
+                        fontSize = 10.sp,
+                        color = MiuixTheme.colorScheme.onBackgroundVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 6.dp)
+                    )
+                    Spacer(Modifier.height(20.dp))
+                }
             }
+        }
+        }
+        BottomBar(tab, onSelect = { tab = it })
         }
 
         SuperDialog(
@@ -325,6 +363,233 @@ fun MainScreen(ctl: MtkController) {
                     }
                 }
             }
+        }
+    }
+}
+
+// --------------------------------------------------------------- navigation ---
+
+@Composable
+private fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MiuixTheme.colorScheme.background)
+            .navigationBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Tab.values().forEach { tab ->
+            val selected = tab == current
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(CircleShape)
+                    .clickable { onSelect(tab) }
+                    .padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(
+                    imageVector = tab.icon,
+                    contentDescription = stringResource(tab.labelRes),
+                    modifier = Modifier
+                        .size(22.dp)
+                        .alpha(if (selected) 1f else 0.55f)
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = stringResource(tab.labelRes),
+                    fontSize = 11.sp,
+                    color = if (selected) Color(0xFF3482FF) else MiuixTheme.colorScheme.onBackgroundVariant,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                )
+            }
+        }
+    }
+}
+
+// -------------------------------------------------------------- permission ---
+
+private data class AccessSnapshot(
+    val installed: Boolean,
+    val running: Boolean,
+    val granted: Boolean,
+    val serverUid: Int
+)
+
+private const val SHIZUKU_REQUEST_CODE = 0x5A1
+
+@Composable
+private fun PermissionPage(ctl: MtkController, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var version by remember { mutableIntStateOf(0) }
+    val snapshot = remember(version) {
+        val running = ShizukuHelper.available()
+        AccessSnapshot(
+            installed = ShizukuHelper.installed(context),
+            running = running,
+            granted = running && ShizukuHelper.permissionGranted(),
+            serverUid = if (running) ShizukuHelper.serverUid() else -1
+        )
+    }
+    var root by remember { mutableStateOf<Boolean?>(null) }
+
+    LaunchedEffect(version) {
+        root = withContext(Dispatchers.IO) { ShizukuHelper.hasRoot(context) }
+    }
+
+    DisposableEffect(Unit) {
+        val listener: (Int, Boolean) -> Unit = { _, granted ->
+            version++
+            ctl.toast(
+                context.getString(
+                    if (granted) R.string.access_shizuku_granted
+                    else R.string.access_shizuku_denied
+                )
+            )
+        }
+        ShizukuHelper.addPermissionListener(listener)
+        onDispose { ShizukuHelper.removePermissionListener(listener) }
+    }
+
+    Column(
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .imePadding()
+            .padding(bottom = 24.dp)
+    ) {
+        SmallTitle(stringResource(R.string.section_access))
+        Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp), cornerRadius = 22.dp) {
+            Text(
+                text = stringResource(R.string.access_intro),
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(16.dp)
+            )
+        }
+
+        SmallTitle(stringResource(R.string.access_shizuku))
+        Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp), cornerRadius = 22.dp) {
+            Column(Modifier.padding(16.dp)) {
+                AccessLine(
+                    label = stringResource(R.string.access_shizuku),
+                    value = stringResource(
+                        if (snapshot.installed) R.string.access_shizuku_installed
+                        else R.string.access_shizuku_missing
+                    ),
+                    ok = snapshot.installed
+                )
+                Spacer(Modifier.height(8.dp))
+                AccessLine(
+                    label = stringResource(R.string.access_shizuku_running),
+                    value = stringResource(
+                        if (snapshot.running) R.string.access_shizuku_running
+                        else R.string.access_shizuku_stopped
+                    ),
+                    ok = snapshot.running
+                )
+                Spacer(Modifier.height(8.dp))
+                AccessLine(
+                    label = stringResource(R.string.access_shizuku_granted),
+                    value = stringResource(
+                        if (snapshot.granted) R.string.access_shizuku_granted
+                        else R.string.access_shizuku_denied
+                    ),
+                    ok = snapshot.granted
+                )
+                if (snapshot.running) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.access_shizuku_uid, snapshot.serverUid),
+                        fontSize = 11.sp,
+                        color = MiuixTheme.colorScheme.onBackgroundVariant
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        text = stringResource(R.string.access_request),
+                        onClick = {
+                            if (!snapshot.running) {
+                                ctl.toast(context.getString(R.string.access_shizuku_missing_toast))
+                            } else {
+                                ShizukuHelper.requestPermission(SHIZUKU_REQUEST_CODE)
+                                ctl.toast(context.getString(R.string.access_requested))
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        text = stringResource(R.string.access_open_shizuku),
+                        onClick = {
+                            if (!ShizukuHelper.openShizuku(context)) {
+                                ctl.toast(context.getString(R.string.access_open_failed))
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                TextButton(
+                    text = stringResource(R.string.access_refresh),
+                    onClick = { version++ },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        SmallTitle(stringResource(R.string.access_root))
+        Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp), cornerRadius = 22.dp) {
+            Text(
+                text = when (root) {
+                    true -> stringResource(R.string.access_root_yes)
+                    false -> stringResource(R.string.access_root_no)
+                    null -> "…"
+                },
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(16.dp)
+            )
+        }
+
+        SmallTitle(stringResource(R.string.section_permission_tip))
+        Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp), cornerRadius = 22.dp) {
+            Text(
+                text = stringResource(R.string.access_usb_hint),
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(16.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun AccessLine(label: String, value: String, ok: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(if (ok) Color(0xFF2E9E5B) else Color(0xFFCB4343))
+        )
+        Spacer(Modifier.width(8.dp))
+        Column {
+            Text(
+                text = label,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = value,
+                fontSize = 11.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+            )
         }
     }
 }

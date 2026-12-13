@@ -1,5 +1,6 @@
 package com.wunelezi.mtkclient
 
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.ParcelFileDescriptor
 import java.io.File
@@ -39,6 +40,95 @@ object ShizukuHelper {
         } catch (_: Throwable) {
         }
     }
+
+    /** Shizuku 是否已安装（不代表服务在运行）。 */
+    fun installed(context: Context): Boolean = try {
+        context.packageManager.getPackageInfo(SHIZUKU_PACKAGE, 0)
+        true
+    } catch (t: Throwable) {
+        false
+    }
+
+    /** 打开 Shizuku 应用，引导用户启动 / 重启服务。 */
+    fun openShizuku(context: Context): Boolean = try {
+        val intent = context.packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE)
+        if (intent == null) false else {
+            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            true
+        }
+    } catch (t: Throwable) {
+        false
+    }
+
+    private val permissionListeners =
+        mutableListOf<Pair<(Int, Boolean) -> Unit, rikka.shizuku.Shizuku.OnRequestPermissionResultListener>>()
+
+    /** 注册授权结果回调；需在界面销毁时用 [removePermissionListener] 注销。 */
+    fun addPermissionListener(listener: (Int, Boolean) -> Unit) {
+        val raw = rikka.shizuku.Shizuku.OnRequestPermissionResultListener { code, grant ->
+            listener(code, grant == PackageManager.PERMISSION_GRANTED)
+        }
+        permissionListeners.add(listener to raw)
+        try {
+            rikka.shizuku.Shizuku.addRequestPermissionResultListener(raw)
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun removePermissionListener(listener: (Int, Boolean) -> Unit) {
+        val it = permissionListeners.iterator()
+        while (it.hasNext()) {
+            val (fn, raw) = it.next()
+            if (fn === listener) {
+                try {
+                    rikka.shizuku.Shizuku.removeRequestPermissionResultListener(raw)
+                } catch (_: Throwable) {
+                }
+                it.remove()
+            }
+        }
+    }
+
+    /**
+     * 本机是否具备 root（Magisk / KernelSU / su）。
+     *
+     * 只做只读探测，不尝试提权：app 的 SELinux 域通常读不到 /data/adb，
+     * 因此以 su 可执行文件与 Magisk 管理器是否安装为准。
+     */
+    fun hasRoot(context: Context): Boolean {
+        val markers = listOf(
+            "/system/bin/su",
+            "/system/xbin/su",
+            "/sbin/su",
+            "/su/bin/su",
+            "/data/adb/ksu",
+            "/data/adb/ap"
+        )
+        if (markers.any { runCatching { File(it).exists() }.getOrDefault(false) }) return true
+        val managers = listOf(
+            "com.topjohnwu.magisk",
+            "me.weishu.kernelsu",
+            "me.bmax.apatch"
+        )
+        if (managers.any { pkg ->
+                runCatching { context.packageManager.getPackageInfo(pkg, 0) }.isSuccess
+            }
+        ) {
+            return true
+        }
+        return runCatching {
+            val p = ProcessBuilder("sh", "-c", "command -v su")
+                .redirectErrorStream(true)
+                .start()
+            val finished = p.waitFor(2, TimeUnit.SECONDS)
+            val found = finished && p.inputStream.bufferedReader().readText().trim().isNotEmpty()
+            if (!finished) p.destroy()
+            found
+        }.getOrDefault(false)
+    }
+
+    private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
 
     fun serverUid(): Int = try {
         rikka.shizuku.Shizuku.getUid()

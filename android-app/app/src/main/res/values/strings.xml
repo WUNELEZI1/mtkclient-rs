@@ -120,4 +120,36 @@
     <!-- Shizuku 通道 -->
     <string name="shizuku_dialog_clicked">Shizuku：已自动点击 USB 授权弹窗</string>
     <string name="shizuku_dialog_missing">Shizuku：没找到授权弹窗，请手动确认</string>
+
+    <!-- 底部导航 -->
+    <string name="tab_home">主页</string>
+    <string name="tab_permission">权限</string>
+
+    <!-- 权限 / 激活页 -->
+    <string name="section_access">Shell 权限激活</string>
+    <string name="access_intro">本应用通过 OTG 直接访问 USB，不依赖 ADB。以下状态仅用于辅助定位：Shizuku 可自动处理系统 USB 授权弹窗，root 可执行更底层的调试命令。</string>
+    <string name="access_shizuku">Shizuku</string>
+    <string name="access_shizuku_installed">已安装</string>
+    <string name="access_shizuku_missing">未安装（可前往应用商店或 GitHub 安装）</string>
+    <string name="access_shizuku_running">服务运行中</string>
+    <string name="access_shizuku_stopped">服务未运行，请打开 Shizuku 启动服务</string>
+    <string name="access_shizuku_granted">已授予本应用权限</string>
+    <string name="access_shizuku_denied">尚未授予本应用权限</string>
+    <string name="access_shizuku_uid">Shell UID：%1$d</string>
+    <string name="access_request">申请 Shizuku 授权</string>
+    <string name="access_open_shizuku">打开 Shizuku</string>
+    <string name="access_refresh">刷新状态</string>
+    <string name="access_root">Root</string>
+    <string name="access_root_yes">已检测到 root（Magisk / KernelSU / su）</string>
+    <string name="access_root_no">未检测到 root（不影响 USB 刷写）</string>
+    <string name="access_usb_hint">USB 设备连接后会弹出系统授权框；若按钮无法点击，可开启 Shizuku 后由本应用自动点击“允许”。</string>
+    <string name="section_permission_tip">USB 授权</string>
+    <string name="access_requested">已发起授权请求，请在弹窗中允许</string>
+    <string name="access_shizuku_missing_toast">未检测到 Shizuku，请先安装并启动服务</string>
+    <string name="access_open_failed">无法打开 Shizuku</string>
+
+    <!-- 刷新 -->
+    <string name="action_refresh_desc">重新扫描 USB 设备并刷新状态</string>
+    <string name="refresh_done">已刷新设备状态</string>
+    <string name="refresh_no_device">未检测到设备，请连接后重试</string>
 </resources>

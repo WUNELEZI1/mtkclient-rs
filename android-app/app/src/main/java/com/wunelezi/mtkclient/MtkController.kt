@@ -230,6 +230,32 @@ class MtkController(private val activity: ComponentActivity) {
         }, FORCE_CANCEL_DELAY_MS)
     }
 
+    /**
+     * Manual refresh from the home page: re-enumerate USB, reopen a known device
+     * and reload the Rust runtime version. It never starts a flashing command.
+     */
+    fun refresh() {
+        state.rustVersion = runCatching { NativeBridge.version() }.getOrDefault("?")
+        if (NativeBridge.isRunning()) {
+            toast(activity.getString(R.string.command_busy))
+            return
+        }
+        state.phase = Phase.IDLE
+        val dev = usb.deviceList.values.firstOrNull { it.vendorId == MTK_VID }
+        if (dev == null) {
+            dropDevice(keepStatus = false)
+            state.statusText = activity.getString(R.string.refresh_no_device)
+            toast(activity.getString(R.string.refresh_no_device))
+            return
+        }
+        if (usb.hasPermission(dev)) {
+            openAndRegister(dev)
+        } else {
+            requestPermission(dev)
+        }
+        toast(activity.getString(R.string.refresh_done))
+    }
+
     fun clearLogs() = state.logs.clear()
 
     fun saveLogs(): String? {
