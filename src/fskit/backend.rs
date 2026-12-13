@@ -96,6 +96,8 @@ impl FsToolkitBackend {
                 f(&mut r).map_err(Self::map_err)
             }
             ToolkitKind::Sparse => Err(Self::sparse_is_container()),
+            // Upstream added an explicit Unknown arm; nothing can be parsed.
+            ToolkitKind::Unknown => Err(FsError::InvalidInput("无法识别镜像类型".to_string())),
         }
     }
 
@@ -246,6 +248,7 @@ fn map_kind(kind: ToolkitKind) -> FsKind {
         ToolkitKind::F2fs => FsKind::F2fs,
         ToolkitKind::Erofs => FsKind::Erofs,
         ToolkitKind::Sparse => FsKind::Sparse,
+        ToolkitKind::Unknown => FsKind::Unknown,
     }
 }
 

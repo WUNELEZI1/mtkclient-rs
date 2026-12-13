@@ -1,9 +1,9 @@
--- 逐条签名核验：lake build 后运行
+-- Per-item signature check: run after lake build
 --   LEAN_PATH=.lake/build/lib/lean lean check_signatures.lean
--- 27 条定理应全部出现在 #check 输出中且无报错。
+-- All 27 theorems should appear in the #check output with no errors.
 import M0Formal
 
--- L1 能力格（9）
+-- L1 capability lattice (9)
 #check M0Formal.CapModel.closure_idem
 #check M0Formal.CapModel.closure_sup_closed
 #check M0Formal.CapModel.apply_ge
@@ -14,7 +14,7 @@ import M0Formal
 #check M0Formal.CapModel.meetsGoal_apply
 #check M0Formal.CapModel.no_infinite_growth
 
--- L2 图/DP（11）
+-- L2 graph/DP (11)
 #check M0Formal.Path.trans
 #check M0Formal.Path.cons_head
 #check M0Formal.coreach_iff_path
@@ -27,7 +27,7 @@ import M0Formal
 #check M0Formal.RetryModel.pMin_ne_zero
 #check M0Formal.RetryModel.path_expectation_bound
 
--- L3 代数求解（7）
+-- L3 algebraic solving (7)
 #check M0Formal.bellman_closed_form_unique
 #check M0Formal.closed_form_back_substitute
 #check M0Formal.beta_lt_one_denominator_ne_zero

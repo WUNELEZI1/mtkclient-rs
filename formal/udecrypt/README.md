@@ -1,81 +1,81 @@
-# UDecrypt：fscrypt / MTK userdata 解密流程的 Lean4 模型
+# UDecrypt: a Lean 4 model of the fscrypt / MTK userdata decryption flow
 
-本包是 `udecrypt.c`（MTK userdata 离线解密工具）配套的**性质级数学模型**，
-用 Lean4 形式化并用机器检查证明。它证明的是**模式构造与分层组合的正确性**
-（可逆性、IV 单射、块映射、目录操作、流水线还原），而不是 C 代码的逐行
-refinement，也不包含密码学原语的实现或安全归约。
+This package is the **property-level mathematical model** that accompanies `udecrypt.c` (the MTK userdata offline decryption tool),
+formalized in Lean 4 and proved by machine checking. It proves **correctness of the mode constructions and of their layered composition**
+(invertibility, IV injectivity, block mapping, directory operations, pipeline recovery), not a line-by-line
+refinement of the C code, and it contains neither implementations of cryptographic primitives nor security reductions.
 
-## 环境与构建
+## Environment and build
 
-需要 Lean4 v4.36.0（`lean-toolchain` 已锁定），可通过 elan 安装：
+Requires Lean 4 v4.36.0 (pinned by `lean-toolchain`), installable via elan:
 
 ```bash
 curl https://elan.lean-lang.org/elan-init.sh -sSf | sh -s -- -y
 export PATH=$HOME/.elan/bin:$PATH
 cd lean
-lake build          # 无外部依赖，build 产物写入 .lake/
+lake build          # no external dependencies; output goes to .lake/
 ```
 
-预期输出：`Build completed successfully (16 jobs).`，无 warning、无 `sorry`。
-当前共 43 条定理；`#print axioms` 只出现 `propext`/`Quot.sound`/`Classical.choice`。
+Expected output: `Build completed successfully (16 jobs).`, with no warnings and no `sorry`.
+There are 43 theorems in total; `#print axioms` reports only `propext`/`Quot.sound`/`Classical.choice`.
 
-## 目录结构
+## Directory layout
 
-| 文件 | 内容 |
+| File | Content |
 |---|---|
-| `UDecrypt.lean` | 入口，导入下列全部模块 |
-| `UDecrypt/Basic.lean` | 字节/块/列表助手，XOR 群性质，长度前缀编码可逆 |
-| `UDecrypt/Cipher.lean` | XTS、CBC-ESSIV、流密码、HBSH（Adiantum/HCTR2）、CBC-CS3 两块 |
-| `UDecrypt/IV.lean` | `Flags` 与 plain / DIRECT_KEY / INO_LBLK_64 / INO_LBLK_32 的 IV 构造 |
-| `UDecrypt/KDF.lean` | AEAD 软密钥封装、HKDF 上下文常量、key identifier、上下文分离假设 |
-| `UDecrypt/Ext4.lean` | extent 查找（含 unwritten）、目录项查找/插入/删除 |
-| `UDecrypt/Pipeline.lean` | 元数据层与内容层的组合、整条解密流水线 |
+| `UDecrypt.lean` | Entry point, imports all modules below |
+| `UDecrypt/Basic.lean` | Byte/block/list helpers, XOR group properties, invertible length-prefixed encoding |
+| `UDecrypt/Cipher.lean` | XTS, CBC-ESSIV, stream ciphers, HBSH (Adiantum/HCTR2), CBC-CS3 (two blocks) |
+| `UDecrypt/IV.lean` | `Flags` and IV construction for plain / DIRECT_KEY / INO_LBLK_64 / INO_LBLK_32 |
+| `UDecrypt/KDF.lean` | AEAD software-key wrapping, HKDF context constants, key identifier, context-separation assumption |
+| `UDecrypt/Ext4.lean` | extent lookup (including unwritten), directory entry lookup/insert/delete |
+| `UDecrypt/Pipeline.lean` | Composition of the metadata and content layers, the whole decryption pipeline |
 
-## 主要定理
+## Main theorems
 
-- `bxor_cancel` 等：XOR 消去律，是各模式可逆性的基础。
-- `xts_correct`：`xtsDec ∘ xtsEnc = id`。
-- `cbc_correct`：CBC-ESSIV 链式可逆。
-- `streamXor_invol`：计数器流加密自逆。
-- `hbsh_correct`：Adiantum / HCTR2 共用的 HBSH 结构可逆。
-- `cts2_correct`：文件名 CBC-CS3（两块全块情形）可逆。
-- `makeIV_plain_inj`、`makeIV_direct_inj`、`makeIV_ino64_inj`：各 flag 下 IV 单射。
-- `makeIV_ino32_index_form`：IV_INO_LBLK_32 的 index 是 `(hash(ino)+lblk) mod 2^32`
-  （与内核 v6.6 一致）；**刻意不声明单射**——该模式把两个字段相加取模，
-  本就不单射，区分 inode 依赖 per-inode key 而非 IV。
-- `makeIV_direct_ino_irrel`：DIRECT_KEY 的 IV 与 inode 号无关。
-- `unwrapThenDecrypt_wrap`：软密钥解包后接恒等层可还原密钥。
-- `contentsContext_*`：HKDF 上下文 1/2/3/4/6 与策略 flag 的对应。
-- `ContextSeparated` / `subkeys_differ`：上下文分离作为显式 PRF 假设。
-- `extLookup_hole`、`extLookup_some_witness`、`extLookup_in_range`：
-  空洞、命中物理区间、边界。
-- `extents_separated_disjoint`、`extLookup_unique_of_separated`：区间分离 ⇒ 映射唯一。
-- `dirRemove_insert`、`dirLookup_insert`、`dirLookup_remove_other`：目录操作一致性。
-- `cryptoPipeline_roundtrip`、`cryptoPipeline_dec_order`：加密 content→meta，
-  解密 meta→content，且整体可逆。
-- `Layer.comp_assoc`、`Layer.comp_correct`：分层组合的结合律与通用正确性，
-  覆盖混合内容层（stream/CBC/HBSH）而非仅 XTS+XTS。
-- `FilenamesAligned` / `aligned_filename_two_blocks`：文件名 CTS 的对齐纪律，
-  说明 `cts2_correct` 的"两块全块"前提。
+- `bxor_cancel` and friends: XOR cancellation, the basis of invertibility for every mode.
+- `xts_correct`: `xtsDec ∘ xtsEnc = id`.
+- `cbc_correct`: CBC-ESSIV chaining is invertible.
+- `streamXor_invol`: counter-mode keystream encryption is its own inverse.
+- `hbsh_correct`: the HBSH structure shared by Adiantum / HCTR2 is invertible.
+- `cts2_correct`: filename CBC-CS3 (two-full-block case) is invertible.
+- `makeIV_plain_inj`, `makeIV_direct_inj`, `makeIV_ino64_inj`: IV injectivity under each flag.
+- `makeIV_ino32_index_form`: the IV_INO_LBLK_32 index is `(hash(ino)+lblk) mod 2^32`
+  (consistent with kernel v6.6); injectivity is **deliberately not claimed** — the mode adds the two fields modulo,
+  so it is not injective to begin with, and inode separation comes from the per-inode key rather than the IV.
+- `makeIV_direct_ino_irrel`: the DIRECT_KEY IV does not depend on the inode number.
+- `unwrapThenDecrypt_wrap`: unwrapping the software key and then the identity layer recovers the key.
+- `contentsContext_*`: correspondence of HKDF contexts 1/2/3/4/6 to the policy flags.
+- `ContextSeparated` / `subkeys_differ`: context separation as an explicit PRF assumption.
+- `extLookup_hole`, `extLookup_some_witness`, `extLookup_in_range`:
+  holes, hits inside a physical range, boundaries.
+- `extents_separated_disjoint`, `extLookup_unique_of_separated`: separated ranges ⇒ unique mapping.
+- `dirRemove_insert`, `dirLookup_insert`, `dirLookup_remove_other`: consistency of directory operations.
+- `cryptoPipeline_roundtrip`, `cryptoPipeline_dec_order`: encryption goes content→meta,
+  decryption meta→content, and the whole is invertible.
+- `Layer.comp_assoc`, `Layer.comp_correct`: associativity and generic correctness of layered composition,
+  covering mixed content layers (stream/CBC/HBSH), not only XTS+XTS.
+- `FilenamesAligned` / `aligned_filename_two_blocks`: the alignment discipline of filename CTS,
+  spelling out the "two full blocks" premise of `cts2_correct`.
 
-## 公理检查
+## Axiom check
 
-对关键定理执行 `#print axioms`，只出现 `propext`、`Quot.sound`、
-`Classical.choice`（`omega`/decide 所需）。没有 `sorryAx`，也没有自定义公理。
+Running `#print axioms` on the key theorems yields only `propext`, `Quot.sound`,
+`Classical.choice` (needed by `omega`/decide). There is no `sorryAx`, and no custom axioms.
 
-## 建模边界
+## Modeling boundaries
 
-1. AES / XChaCha12 / NH / Poly1305 / POLYVAL / GHASH / SipHash 是带逆律的
-   **接口参数**，证明不覆盖其实现正确性。
-2. AEAD 的 `unwrap∘wrap` 正确性、HKDF 的上下文分离是**显式密码学假设**。
-3. 未建模：XTS 的 K2 与初始 tweak、CBC-ESSIV 的 salt 派生、文件名尾部 NUL 截断、
-   任意尾长 CTS、ext4 多级 index extent / htree / journal replay / inline xattr、
-   v1 key descriptor、目录块内顺序与链接计数、`Flags` 非法组合。
-4. 因此本模型与 C 实现是**性质级对应**，不能据此声称实现级等价。
+1. AES / XChaCha12 / NH / Poly1305 / POLYVAL / GHASH / SipHash are **interface parameters**
+   carrying inverse laws; the proofs do not cover their implementation correctness.
+2. AEAD `unwrap∘wrap` correctness and HKDF context separation are **explicit cryptographic assumptions**.
+3. Not modeled: XTS K2 and the initial tweak, CBC-ESSIV salt derivation, trailing NUL truncation of filenames,
+   CTS with arbitrary tail lengths, ext4 multi-level index extents / htree / journal replay / inline xattr,
+   v1 key descriptors, ordering within directory blocks and link counts, invalid `Flags` combinations.
+4. The model is therefore a **property-level correspondence** to the C implementation, not a claim of implementation-level equivalence.
 
-## 与实现的对应关系
+## Correspondence with the implementation
 
-模型与 `udecrypt.c` 的对应点已在上一轮审查中逐项核对，主要包括：
-`xts_decrypt_unit`、`cbc_decrypt`、`adiantum_crypt`、`hctr2_*`、`w_content_iv`、
-`fscrypt_iv_name`、`fctx_derive_fname_key`/`fctx_derive_contents_key`、
-`ext_map_depth`（含 unwritten）、`dir_load`/`w_dir_*`、`fdec_block` 的解密顺序。
+The correspondence points between the model and `udecrypt.c` were checked item by item in the previous review round, mainly:
+`xts_decrypt_unit`, `cbc_decrypt`, `adiantum_crypt`, `hctr2_*`, `w_content_iv`,
+`fscrypt_iv_name`, `fctx_derive_fname_key`/`fctx_derive_contents_key`,
+`ext_map_depth` (including unwritten), `dir_load`/`w_dir_*`, and the decryption order in `fdec_block`.

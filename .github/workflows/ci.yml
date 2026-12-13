@@ -19,7 +19,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Format
-        run: cargo fmt --all -- --check
+        # Restrict to this package: `--all` also walks the vendored fs-toolkit
+        # tree, whose flat `mod` layout rustfmt cannot resolve on the runner.
+        run: cargo fmt -p mtkclient-rs -- --check
 
       - name: Lint
         run: cargo clippy --all-targets -- -D warnings

@@ -18,8 +18,8 @@ license. Attribution is retained verbatim from the upstream notice.
 - The archive does **not** identify an exact source/build revision. Notices below
   retain the attribution observed in the upstream tree.
 - Same seven files are embedded in GeekFlashCore (AGPL-3.0), cross-checked by
-  SHA-256 in `docs/GFT_INTELLIGENCE.md`. Three pre-existing blobs matched
-  byte-for-byte; four were imported on 2026-12-04 from that same report pack.
+  SHA-256 against the upstream release. Three pre-existing blobs matched
+  byte-for-byte; four were imported from the same upstream distribution.
 
 ## Per-blob licensing
 
