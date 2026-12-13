@@ -53,7 +53,7 @@ mod util;
 #[path = "app/startup.rs"]
 mod startup;
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", feature = "host-jni-test"))]
 pub mod android_jni;
 
 /// Entry point shared by the CLI binary and the Android JNI bridge.

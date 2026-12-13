@@ -52,7 +52,7 @@ impl UsbContext {
 // can be exercised locally (pass an fd opened with `usbfs`).
 
 /// A USB device registered by the host process (Kotlin on Android).
-#[cfg(any(target_os = "android"))]
+#[cfg(any(target_os = "android", feature = "host-jni-test"))]
 #[derive(Debug, Clone, Copy)]
 pub struct AndroidUsbDevice {
     /// File descriptor of the opened USB device / connection.
@@ -64,14 +64,14 @@ pub struct AndroidUsbDevice {
     pub generation: u64,
 }
 
-#[cfg(any(target_os = "android"))]
+#[cfg(any(target_os = "android", feature = "host-jni-test"))]
 static ANDROID_USB_DEVICE: std::sync::Mutex<Option<AndroidUsbDevice>> = std::sync::Mutex::new(None);
 
 /// Register (or clear, with `None`) the device handed over by the host process.
 ///
 /// Only the most recent registration is kept: a reconnect after a BROM->DA
 /// switch simply registers the new fd.
-#[cfg(any(target_os = "android"))]
+#[cfg(any(target_os = "android", feature = "host-jni-test"))]
 pub fn set_android_usb_device(mut device: Option<AndroidUsbDevice>) {
     static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     if let Some(dev) = device.as_mut() {
@@ -84,7 +84,7 @@ pub fn set_android_usb_device(mut device: Option<AndroidUsbDevice>) {
 
 /// Fetch the currently registered device, if any.
 #[allow(dead_code)]
-#[cfg(any(target_os = "android"))]
+#[cfg(any(target_os = "android", feature = "host-jni-test"))]
 pub fn get_android_usb_device() -> Option<AndroidUsbDevice> {
     ANDROID_USB_DEVICE.lock().ok().and_then(|slot| *slot)
 }

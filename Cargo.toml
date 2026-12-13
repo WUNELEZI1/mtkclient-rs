@@ -23,7 +23,9 @@ default = ["winusb-driver", "mature-compress"]
 winusb-driver = ["dep:wdi-rs"]
 # gzip via flate2 (miniz_oxide) and XZ via lzma-rs instead of src/compress/*.
 mature-compress = ["dep:flate2", "dep:lzma-rs"]
-
+# Compile the JNI bridge on a desktop host so Robolectric smoke tests can load
+# the same cdylib. Never enabled for normal builds.
+host-jni-test = []
 [dependencies]
 # Filesystem toolkit: ext4/f2fs/erofs/sparse/gpt/vboot readers and writers.
 # Vendored under `.cargo/vendor/fs-toolkit` so builds stay fully offline; the
@@ -53,9 +55,12 @@ nusb = { version = "0.2.5", default-features = false }
 siphasher = "1"
 # Progress bar (custom implementation, see src/progress.rs).
 
+# JNI is used by the Android front-end; also compiled on desktop under the
+# `host-jni-test` feature so Robolectric can load the same bridge.
+jni = "0.21"
+
 # Android only: JNI bridge + logcat sink used by the Kotlin front-end.
 [target.'cfg(target_os = "android")'.dependencies]
-jni = "0.21"
 android_log-sys = "0.3"
 
 # Windows-only dependencies. wdi-rs refuses to compile on other platforms.
