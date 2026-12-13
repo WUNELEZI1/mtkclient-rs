@@ -41,12 +41,16 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ## 三、使用流程
 
 1. 手机（运行本 App 的设备）通过 OTG 连接处于 **BROM / Preloader** 模式的目标机。
-2. 打开 App，点 **Connect USB**，允许 USB 权限。
-   - 成功时状态栏显示 `Registered VID=0x0E8D PID=0x0003 fd=…`。
+2. 直接点任意功能卡（或输入自定义命令点“执行”）。**没有“连接设备”按钮**：
+   点下的瞬间才会在 8 秒窗口内扫描 `VID=0x0E8D`，因为这个窗口正好覆盖
+   “手机刚进入 BROM、还没放弃并正常开机”的时间。
+   - 首次需要授权时会自动弹出系统 USB 权限框；
+   - 成功后状态卡显示 `已连接 · VID 0x0E8D · PID 0x0003`；
    - Kotlin **不要**调用 `claimInterface()`，接口由 Rust 侧的 nusb 声明，
      否则会出现 `interface is busy`。
-3. 在输入框里输入命令（例如 `printgpt`、`r boot_a /sdcard/boot_a.img`），点 **Run**。
-   命令在 Rust 的 worker 线程执行，界面不会被阻塞。
+3. BROM → Preloader → DA 每次重新枚举都会触发 `ACTION_USB_DEVICE_ATTACHED`，
+   App 自动重新 `openDevice()` 并把新 fd 交给 Rust，不需要人工干预。
+4. 命令在 Rust 的 worker 线程执行，界面不会被阻塞；运行中“执行”变为“停止”。
 
 ## 四、JNI 接口
 
@@ -61,22 +65,29 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 对应 Rust 实现：`src/android_jni.rs`。
 
-## 四、界面设计（小屏优先）
+## 四、界面设计（Miuix + Compose，小屏优先）
 
-布局固定为四段式，按 360×640dp 设计：
+整屏用 **Miuix 0.4.9**（`top.yukonga.miuix.kmp:miuix-android`）重写，纯 Compose，
+不再有 XML 布局。结构：
 
-1. **头部一行**：标题 + 状态副标题 + 状态圆点（灰=未连接、绿=已连接、黄=执行中）；
-2. **设备卡**：VID/PID/fd + 唯一的“连接 USB”按钮，常驻可见；
-3. **命令卡**：单行输入 + Run/Cancel 并排；输入框 IME 的“前往”键直接执行；
-4. **模板条**：`printgpt` / `read boot` / `write boot` 只**填入**输入框，避免误触直接执行；
-5. **日志卡**：占据剩余全部高度（`layout_weight=1`），11sp 等宽字体、可选中、自动滚底、可清空；
-6. 底部一行 10sp 工作目录提示。
+1. **顶栏**：`TopAppBar`，标题“MTK 工具箱”，右侧“更多”打开关于页；
+2. **状态卡**：星球图标（与启动图标同源，Canvas 绘制）+ 设备状态 + 阶段胶囊
+   （空闲/检测中/运行中/已完成/未找到/失败），检测与运行时显示不确定进度条；
+3. **快捷操作**：2 列 8 个磁贴，`PressFeedbackType.Sink` 按下回弹——
+   读取分区表 / 读取分区 / 写入分区 / 擦除分区 / 解锁 Bootloader / 读取 FRP /
+   转储 PreLoader / 重启设备；写入前可用系统文件选择器把镜像导入工作目录；
+4. **自定义命令**：单行输入 + 执行/停止按钮；
+5. **日志卡**：232dp 高、等宽 10.5sp、按等级着色，支持复制 / 保存到工作目录 / 清空；
+6. 底部 10sp 工作目录路径。
 
 小屏适配要点：
-- 固定区总高约 230dp，其余全给日志；键盘弹出时 `adjustResize` 由日志区吸收压缩；
+- 磁贴固定高度、双列权重布局，360dp 宽也不会挤压文案（描述最多 2 行省略）；
+- 日志区固定高度内部滚动，避免与整屏滚动嵌套打架；
 - 旋转/分屏不重建 Activity（`configChanges`），USB 会话不断；
-- 运行中 Run 自动禁用、Cancel 自动启用，由 800ms 轮询 `isRunning()` 同步；
-- 主题修正为 `Theme.AppCompat.DayNight.NoActionBar`：原来的 `android:Theme.Material` 不是 AppCompat 主题，`AppCompatActivity` 启动会直接崩溃。
+- 运行状态由 400ms 轮询 `isRunning()` 驱动，“执行”按钮就地变为“停止”；
+- 主题 `Theme.MtkClient` 继承 `android:Theme.Material.Light.NoActionBar`
+  （values-night 用暗色版），Compose 自己画全部颜色，`enableEdgeToEdge()` 处理系统栏。
+
 
 ### 本地构建记录
 

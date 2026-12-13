@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- AppCompatActivity requires a Theme.AppCompat descendant; the previous
-         android:Theme.Material parent would crash at startup. -->
-    <style name="Theme.Material3.DayNight.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
-        <item name="android:windowBackground">?android:attr/colorBackground</item>
+    <style name="Theme.MtkClient" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
     </style>
 </resources>

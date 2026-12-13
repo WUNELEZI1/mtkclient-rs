@@ -1,39 +1,123 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">MTKClient-RS</string>
-    <string name="status_idle">Idle</string>
-    <string name="status_version">Rust core %1$s</string>
-    <string name="action_connect">Connect USB</string>
-    <string name="action_run">Run</string>
-    <string name="usb_not_found">No USB device attached</string>
-    <string name="usb_waiting_permission">Waiting for USB permission…</string>
-    <string name="usb_permission_denied">USB permission denied</string>
-    <string name="usb_open_failed">Failed to open the USB device</string>
-    <string name="usb_register_failed">Rust rejected the fd</string>
-    <string name="usb_registered">Registered VID=0x%1$04X PID=0x%2$04X fd=%3$d</string>
-    <string name="usb_not_connected">Connect a device first</string>
-    <string name="command_started">Started: %1$s</string>
-    <string name="action_cancel">Cancel</string>
-    <string name="cancel_requested">Cancel requested</string>
-    <string name="command_hint">printgpt</string>
-    <string name="log_hint">Rust logs go to logcat: adb logcat -s mtkclient</string>
-    <string name="usb_attached">USB device attached</string>
-    <string name="usb_detached">USB device detached</string>
-    <string name="work_dir">Working dir: %1$s</string>
-    <string name="command_busy">Another command is still running</string>
-    <string name="command_rejected">Command rejected (no device or busy)</string>
-    <string name="battery_exemption_asked">Allow battery optimization exemption for long operations</string>
-    <string name="battery_exemption_manual">Enable "Unrestricted" for this app in battery settings</string>
-    <string name="notification_channel">Flashing</string>
-    <string name="notification_channel_desc">Keeps the USB session alive</string>
-    <string name="notification_title">MTKClient-RS is working</string>
-    <string name="notification_text">Do not unplug the USB cable</string>
-    <string name="label_device">Device</string>
-    <string name="device_none">Not connected</string>
-    <string name="status_ready">Ready</string>
-    <string name="log_title">Log</string>
-    <string name="action_clear">Clear</string>
-    <string name="chip_gpt">printgpt</string>
-    <string name="chip_read">read boot</string>
-    <string name="chip_write">write boot</string>
+    <string name="app_name">MTK 工具箱</string>
+    <string name="app_subtitle">联发科设备救砖与分区管理</string>
+
+    <!-- 状态 -->
+    <string name="status_idle">空闲</string>
+    <string name="status_scanning">正在检测设备…（约 %1$d 秒内请让设备进入 BROM）</string>
+    <string name="status_connecting">已发现设备，正在握手…</string>
+    <string name="status_running">正在执行：%1$s</string>
+    <string name="status_done">执行结束</string>
+    <string name="status_no_device">未检测到设备</string>
+    <string name="status_failed">执行失败，请查看日志</string>
+    <string name="status_version">Rust 内核 %1$s</string>
+
+    <!-- 设备 -->
+    <string name="device_label">设备状态</string>
+    <string name="device_none">未连接 · 执行操作时自动检测</string>
+    <string name="device_registered">已连接 · VID 0x%1$04X · PID 0x%2$04X</string>
+    <string name="device_detached">设备已断开</string>
+    <string name="device_hint">提示：关机后按住音量键再插入数据线，进入 BROM 模式</string>
+
+    <!-- 操作 -->
+    <string name="section_actions">快捷操作</string>
+    <string name="action_printgpt">读取分区表</string>
+    <string name="action_read">读取分区</string>
+    <string name="action_write">写入分区</string>
+    <string name="action_erase">擦除分区</string>
+    <string name="action_unlock">解锁 Bootloader</string>
+    <string name="action_frp">读取 FRP</string>
+    <string name="action_dumppreloader">转储 PreLoader</string>
+    <string name="action_reboot">重启设备</string>
+    <string name="action_read_gpt">备份分区表</string>
+    <string name="action_write_gpt">恢复分区表</string>
+
+    <string name="action_printgpt_desc">列出全部分区与起止地址</string>
+    <string name="action_read_desc">将指定分区导出为镜像文件</string>
+    <string name="action_write_desc">把镜像文件写回指定分区</string>
+    <string name="action_erase_desc">清空指定分区内容</string>
+    <string name="action_unlock_desc">清除 bootloader 锁标记</string>
+    <string name="action_frp_desc">读取 FRP 分区（解谷歌锁）</string>
+    <string name="action_dumppreloader_desc">导出 preloader 原始数据</string>
+    <string name="action_reboot_desc">重启到 BROM / Fastboot / 系统</string>
+
+    <!-- 对话框 -->
+    <string name="dialog_read_title">读取分区</string>
+    <string name="dialog_write_title">写入分区</string>
+    <string name="dialog_erase_title">擦除分区</string>
+    <string name="dialog_unlock_title">解锁 Bootloader</string>
+    <string name="dialog_unlock_summary">此操作会清除设备数据并可能失去保修，确定继续吗？</string>
+    <string name="dialog_reboot_title">重启设备</string>
+    <string name="dialog_read_gpt_title">备份分区表</string>
+    <string name="dialog_write_gpt_title">恢复分区表</string>
+    <string name="field_partition">分区名，例如 boot_a</string>
+    <string name="field_file">文件名，例如 boot.img</string>
+    <string name="field_dir">目录名，例如 gpt_backup</string>
+    <string name="pick_file">选择本地文件</string>
+    <string name="picked_file">已导入：%1$s</string>
+    <string name="confirm">确定</string>
+    <string name="cancel">取消</string>
+    <string name="verify_write">写入后校验</string>
+
+    <!-- 自定义命令 -->
+    <string name="section_custom">自定义命令</string>
+    <string name="custom_hint">例如 printgpt / r boot_a boot.img</string>
+    <string name="action_run">执行</string>
+    <string name="action_stop">停止</string>
+    <string name="action_force_stop">强制停止</string>
+
+    <!-- 日志 -->
+    <string name="section_log">运行日志</string>
+    <string name="log_empty">等待操作…</string>
+    <string name="action_clear">清空</string>
+    <string name="action_save">保存</string>
+    <string name="action_copy">复制</string>
+    <string name="log_saved">日志已保存到 %1$s</string>
+    <string name="log_copied">日志已复制到剪贴板</string>
+
+    <!-- USB -->
+    <string name="usb_waiting_permission">等待 USB 授权…</string>
+    <string name="usb_permission_denied">USB 授权被拒绝</string>
+    <string name="usb_open_failed">无法打开 USB 设备</string>
+    <string name="usb_register_failed">Rust 拒绝了该文件描述符</string>
+    <string name="usb_attached">检测到 USB 设备</string>
+    <string name="usb_detached">USB 设备已拔出</string>
+    <string name="usb_not_connected">设备未连接</string>
+    <string name="usb_timeout">%1$d 秒内没有检测到设备，请让手机进入 BROM / Preloader 后重试</string>
+    <string name="command_busy">已有任务在执行，请先停止</string>
+    <string name="command_rejected">命令被拒绝（设备未就绪或忙）</string>
+
+    <!-- 保活 -->
+    <string name="battery_exemption_asked">请允许本应用忽略电池优化，避免长时间刷写被系统冻结</string>
+    <string name="battery_exemption_manual">请在电池设置中把本应用设为“不限制”</string>
+    <string name="notification_channel">刷写服务</string>
+    <string name="notification_channel_desc">保持 USB 会话不被系统回收</string>
+    <string name="notification_title">MTK 工具箱正在工作</string>
+    <string name="notification_text">请勿拔出数据线</string>
+
+    <string name="work_dir">工作目录：%1$s</string>
+
+    <!-- 阶段标签 -->
+    <string name="phase_idle">空闲</string>
+    <string name="phase_scanning">检测中</string>
+    <string name="phase_running">运行中</string>
+    <string name="phase_done">已完成</string>
+    <string name="phase_no_device">未找到</string>
+    <string name="phase_failed">失败</string>
+
+    <!-- 关于 -->
+    <string name="about_title">关于</string>
+    <string name="about_summary">MTK 工具箱 · Rust 内核 %1$s</string>
+    <string name="about_body">通过 OTG 直连联发科 BROM / Preloader，支持分区表读写、分区读写擦除、解锁与转储。\n\n工作目录：%1$s</string>
+    <string name="close">关闭</string>
+
+    <!-- 重启选项 -->
+    <string name="reboot_system">系统</string>
+    <string name="reboot_fastboot">Fastboot</string>
+    <string name="reboot_recovery">Recovery</string>
+
+    <!-- Shizuku 通道 -->
+    <string name="shizuku_dialog_clicked">Shizuku：已自动点击 USB 授权弹窗</string>
+    <string name="shizuku_dialog_missing">Shizuku：没找到授权弹窗，请手动确认</string>
 </resources>

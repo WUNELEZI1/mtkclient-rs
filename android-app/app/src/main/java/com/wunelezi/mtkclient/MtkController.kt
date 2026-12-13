@@ -1,0 +1,495 @@
+package com.wunelezi.mtkclient
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbDeviceConnection
+import android.hardware.usb.UsbManager
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.provider.OpenableColumns
+import androidx.activity.ComponentActivity
+import androidx.annotation.Keep
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.io.File
+
+/** Coarse UI state; the controller below is the only writer. */
+enum class Phase { IDLE, SCANNING, RUNNING, FINISHED, NO_DEVICE, FAILED }
+
+data class LogLine(val level: Int, val text: String)
+
+class UiState {
+    var phase by mutableStateOf(Phase.IDLE)
+    var statusText by mutableStateOf("")
+    var deviceLabel by mutableStateOf("")
+    var deviceReady by mutableStateOf(false)
+    var running by mutableStateOf(false)
+    var countdown by mutableStateOf(0)
+    var currentCommand by mutableStateOf("")
+    var workDir by mutableStateOf("")
+    var rustVersion by mutableStateOf("")
+    var toast by mutableStateOf<String?>(null)
+    val logs = mutableStateListOf<LogLine>()
+}
+
+/**
+ * Owns the OTG session.
+ *
+ * There is no "connect" button: a device is looked for only while a command is
+ * pending, inside a short window ([AUTO_CONNECT_WINDOW_MS]) that matches how long
+ * a phone stays in BROM before it gives up and boots normally. When the command
+ * is started we hand the fd to Rust and immediately fail over to the next
+ * enumeration (BROM -> Preloader -> DA) by re-registering on ATTACHED.
+ */
+class MtkController(private val activity: ComponentActivity) {
+
+    val state = UiState()
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val usb: UsbManager = activity.getSystemService(UsbManager::class.java)
+
+    private var connection: UsbDeviceConnection? = null
+    private var device: UsbDevice? = null
+    private var registered = false
+
+    private var pendingCommand: String? = null
+    private var deadline = 0L
+    private var askedDeviceId = -1
+    private var sawError = false
+
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var receiverRegistered = false
+
+    private val workDir: File by lazy {
+        activity.getExternalFilesDir(null) ?: activity.filesDir
+    }
+
+    /** Called from Rust worker threads. */
+    private val logSink = object {
+        @Keep
+        fun appendLog(level: Int, message: String) {
+            handler.post { appendLogLine(level, message) }
+        }
+    }
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            val running = NativeBridge.isRunning()
+            if (running != state.running) {
+                state.running = running
+                if (running) {
+                    state.phase = Phase.RUNNING
+                } else {
+                    onRunFinished()
+                }
+            }
+            if (state.phase == Phase.SCANNING) {
+                val left = (deadline - SystemClock.uptimeMillis()).coerceAtLeast(0L)
+                state.countdown = ((left + 999L) / 1000L).toInt()
+            }
+            handler.postDelayed(this, TICK_MS)
+        }
+    }
+
+    private val scan = object : Runnable {
+        override fun run() {
+            if (pendingCommand == null) return
+            if (registered) {
+                launchPending()
+                return
+            }
+            val dev = usb.deviceList.values.firstOrNull { it.vendorId == MTK_VID }
+            if (dev != null) {
+                if (usb.hasPermission(dev)) {
+                    openAndRegister(dev)
+                } else if (dev.deviceId != askedDeviceId) {
+                    askedDeviceId = dev.deviceId
+                    requestPermission(dev)
+                }
+            }
+            if (registered) {
+                launchPending()
+                return
+            }
+            if (SystemClock.uptimeMillis() >= deadline) {
+                pendingCommand = null
+                state.phase = Phase.NO_DEVICE
+                state.statusText = activity.getString(R.string.usb_timeout, AUTO_CONNECT_WINDOW_MS / 1000)
+                return
+            }
+            handler.postDelayed(this, SCAN_INTERVAL_MS)
+        }
+    }
+
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                ACTION_PERMISSION -> {
+                    val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
+                    val dev = intent.usbDevice()
+                    if (granted && dev != null) {
+                        openAndRegister(dev)
+                        if (pendingCommand != null) launchPending()
+                    } else {
+                        state.statusText = activity.getString(R.string.usb_permission_denied)
+                        if (pendingCommand != null) {
+                            pendingCommand = null
+                            state.phase = Phase.FAILED
+                        }
+                    }
+                }
+                UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
+                    val dev = intent.usbDevice()
+                    appendLogLine(LOG_INFO, activity.getString(R.string.usb_attached))
+                    if (dev != null) {
+                        // During a run this is the BROM -> Preloader -> DA hand-off.
+                        if (usb.hasPermission(dev)) openAndRegister(dev) else requestPermission(dev)
+                    }
+                    if (pendingCommand != null) handler.post(scan)
+                }
+                UsbManager.ACTION_USB_DEVICE_DETACHED -> {
+                    appendLogLine(LOG_INFO, activity.getString(R.string.usb_detached))
+                    dropDevice(keepStatus = false)
+                    state.statusText = activity.getString(R.string.usb_detached)
+                }
+            }
+        }
+    }
+
+    fun start() {
+        state.deviceLabel = activity.getString(R.string.device_none)
+        state.rustVersion = runCatching { NativeBridge.version() }.getOrDefault("?")
+        NativeBridge.setLogCallback(logSink)
+        state.workDir = workDir.absolutePath
+        NativeBridge.setWorkingDir(state.workDir)
+        registerReceiver()
+        handler.post(ticker)
+        requestNotificationPermission()
+    }
+
+    fun stop() {
+        handler.removeCallbacks(ticker)
+        handler.removeCallbacks(scan)
+        NativeBridge.setLogCallback(null)
+        if (receiverRegistered) {
+            runCatching { activity.unregisterReceiver(receiver) }
+            receiverRegistered = false
+        }
+        dropDevice(keepStatus = true)
+        releaseWakeLock()
+    }
+
+    /** Entry point for every action tile / custom command. */
+    fun runCommand(line: String) {
+        val cmd = line.trim()
+        if (cmd.isEmpty()) return
+        if (NativeBridge.isRunning()) {
+            toast(activity.getString(R.string.command_busy))
+            return
+        }
+        pendingCommand = cmd
+        sawError = false
+        state.currentCommand = cmd
+        state.phase = Phase.SCANNING
+        state.countdown = (AUTO_CONNECT_WINDOW_MS / 1000L).toInt()
+        state.statusText = activity.getString(R.string.status_scanning, state.countdown)
+        deadline = SystemClock.uptimeMillis() + AUTO_CONNECT_WINDOW_MS
+        // The stored fd goes stale as soon as the phone re-enumerates, and a missed
+        // DETACH broadcast would otherwise make the very first command fail.
+        if (registered) {
+            val stillThere = usb.deviceList.values.any { it.deviceId == device?.deviceId }
+            if (!stillThere) dropDevice(keepStatus = true)
+        }
+        if (registered) {
+            launchPending()
+        } else {
+            handler.removeCallbacks(scan)
+            handler.post(scan)
+        }
+    }
+
+    fun cancel() {
+        if (!NativeBridge.isRunning()) return
+        NativeBridge.cancel()
+        state.statusText = activity.getString(R.string.action_stop)
+        // Rust stops at the next safe point; escalate if it does not.
+        handler.postDelayed({
+            if (NativeBridge.isRunning()) NativeBridge.forceCancel()
+        }, FORCE_CANCEL_DELAY_MS)
+    }
+
+    fun clearLogs() = state.logs.clear()
+
+    fun saveLogs(): String? {
+        val text = state.logs.joinToString("\n") { "${tag(it.level)} ${it.text}" }
+        if (text.isEmpty()) return null
+        val file = File(workDir, "log-${System.currentTimeMillis()}.txt")
+        return runCatching {
+            file.writeText(text)
+            file.absolutePath
+        }.getOrNull()
+    }
+
+    fun copyLogs() {
+        val text = state.logs.joinToString("\n") { "${tag(it.level)} ${it.text}" }
+        val cm = activity.getSystemService(ClipboardManager::class.java)
+        cm.setPrimaryClip(ClipData.newPlainText("mtkclient", text))
+    }
+
+    /** Copy a SAF document into the writable work dir so Rust can open it by name. */
+    fun importFile(uri: Uri): String? {
+        val name = displayName(uri) ?: "import.bin"
+        val dest = File(workDir, name)
+        return runCatching {
+            activity.contentResolver.openInputStream(uri)?.use { input ->
+                dest.outputStream().use { output -> input.copyTo(output) }
+            } ?: return null
+            name
+        }.getOrNull()
+    }
+
+    /** Launching by plugging the cable in: warm up the permission early. */
+    fun onUsbAttachedIntent() {
+        val dev = usb.deviceList.values.firstOrNull { it.vendorId == MTK_VID } ?: return
+        if (!usb.hasPermission(dev)) requestPermission(dev) else openAndRegister(dev)
+    }
+
+    fun toast(message: String) {
+        state.toast = message
+    }
+
+    fun consumeToast() {
+        state.toast = null
+    }
+
+    // ------------------------------------------------------------- private ---
+
+    private fun launchPending() {
+        val cmd = pendingCommand ?: return
+        pendingCommand = null
+        handler.removeCallbacks(scan)
+        val args = buildArgs(cmd)
+        if (!NativeBridge.run(args)) {
+            state.phase = Phase.FAILED
+            state.statusText = activity.getString(R.string.command_rejected)
+            return
+        }
+        FlashService.start(activity)
+        state.running = true
+        state.phase = Phase.RUNNING
+        state.currentCommand = cmd
+        state.statusText = activity.getString(R.string.status_running, cmd)
+        acquireWakeLock()
+    }
+
+    /**
+     * Global flags must precede the command token (the parser stops at the first
+     * positional). `--yes` matters on Android: dangerous commands would otherwise
+     * block on a stdin confirmation that never arrives.
+     */
+    private fun buildArgs(cmd: String): Array<String> {
+        val tokens = cmd.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val head = tokens.firstOrNull()?.lowercase() ?: ""
+        val out = ArrayList<String>(tokens.size + 2)
+        if (head in DANGEROUS) out.add("--yes")
+        out.addAll(tokens)
+        return out.toTypedArray()
+    }
+
+    private fun onRunFinished() {
+        FlashService.stop(activity)
+        releaseWakeLock()
+        state.phase = if (sawError) Phase.FAILED else Phase.FINISHED
+        state.statusText = activity.getString(
+            if (sawError) R.string.status_failed else R.string.status_done
+        )
+        state.currentCommand = ""
+    }
+
+    private fun openAndRegister(dev: UsbDevice): Boolean {
+        val conn = runCatching { usb.openDevice(dev) }.getOrNull()
+        if (conn == null) {
+            state.statusText = activity.getString(R.string.usb_open_failed)
+            return false
+        }
+        connection?.let { runCatching { it.close() } }
+        connection = conn
+        device = dev
+        if (!NativeBridge.setUsbFd(conn.fileDescriptor, dev.vendorId, dev.productId)) {
+            state.statusText = activity.getString(R.string.usb_register_failed)
+            dropDevice(keepStatus = true)
+            return false
+        }
+        registered = true
+        state.deviceReady = true
+        state.deviceLabel = activity.getString(
+            R.string.device_registered, dev.vendorId, dev.productId
+        )
+        if (state.phase == Phase.SCANNING) state.statusText = activity.getString(R.string.status_connecting)
+        acquireWakeLock()
+        ensureBatteryExemption()
+        return true
+    }
+
+    private fun dropDevice(keepStatus: Boolean) {
+        NativeBridge.clearUsbFd()
+        connection?.let { runCatching { it.close() } }
+        connection = null
+        device = null
+        registered = false
+        state.deviceReady = false
+        if (!keepStatus) state.deviceLabel = activity.getString(R.string.device_none)
+    }
+
+    private fun requestPermission(dev: UsbDevice) {
+        state.statusText = activity.getString(R.string.usb_waiting_permission)
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val pi = PendingIntent.getBroadcast(
+            activity,
+            0,
+            Intent(ACTION_PERMISSION).setPackage(activity.packageName),
+            flags
+        )
+        usb.requestPermission(dev, pi)
+        // Some OEM ROMs render the USB prompt without a tappable "allow" (or the
+        // dialog is suppressed entirely). If Shizuku is up and granted, click it
+        // for the user; UsbManager stays the authority for the actual grant.
+        if (ShizukuHelper.available() && ShizukuHelper.permissionGranted()) {
+            Thread {
+                runCatching {
+                    Thread.sleep(700)
+                    val clicked = ShizukuHelper.approveUsbDialog()
+                    handler.post {
+                        appendLogLine(
+                            0x3,
+                            activity.getString(
+                                if (clicked) R.string.shizuku_dialog_clicked
+                                else R.string.shizuku_dialog_missing
+                            )
+                        )
+                    }
+                }
+            }.start()
+        }
+    }
+
+    private fun registerReceiver() {
+        val filter = IntentFilter().apply {
+            addAction(ACTION_PERMISSION)
+            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            activity.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            activity.registerReceiver(receiver, filter)
+        }
+        receiverRegistered = true
+    }
+
+    private fun appendLogLine(level: Int, text: String) {
+        if (level <= LOG_ERROR) sawError = true
+        state.logs.add(LogLine(level, text))
+        while (state.logs.size > MAX_LOG_LINES) state.logs.removeAt(0)
+    }
+
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        val pm = activity.getSystemService(PowerManager::class.java)
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mtkclient:otg").apply {
+            setReferenceCounted(false)
+            acquire(WAKE_LOCK_TIMEOUT_MS)
+        }
+    }
+
+    private fun releaseWakeLock() {
+        wakeLock?.let { if (it.isHeld) runCatching { it.release() } }
+        wakeLock = null
+    }
+
+    private fun ensureBatteryExemption() {
+        val pm = activity.getSystemService(PowerManager::class.java)
+        if (pm.isIgnoringBatteryOptimizations(activity.packageName)) return
+        val request = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+            .setData(Uri.parse("package:${activity.packageName}"))
+        runCatching { activity.startActivity(request) }
+            .onFailure {
+                runCatching {
+                    activity.startActivity(
+                        Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                    )
+                }
+            }
+        appendLogLine(LOG_INFO, activity.getString(R.string.battery_exemption_asked))
+    }
+
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val granted = activity.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            activity.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+    }
+
+    private fun displayName(uri: Uri): String? =
+        runCatching {
+            activity.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use null
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx < 0) null else cursor.getString(idx)
+            }
+        }.getOrNull()
+
+    private fun Intent.usbDevice(): UsbDevice? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            getParcelableExtra(UsbManager.EXTRA_DEVICE)
+        }
+
+    private fun tag(level: Int): String = when (level) {
+        LOG_ERROR -> "E"
+        LOG_WARN -> "W"
+        LOG_INFO -> "I"
+        LOG_DEBUG -> "D"
+        else -> "V"
+    }
+
+    companion object {
+        private const val MTK_VID = 0x0E8D
+        private const val ACTION_PERMISSION = "com.wunelezi.mtkclient.USB_PERMISSION"
+
+        private const val AUTO_CONNECT_WINDOW_MS = 8_000L
+        private const val SCAN_INTERVAL_MS = 250L
+        private const val TICK_MS = 400L
+        private const val FORCE_CANCEL_DELAY_MS = 3_000L
+        private const val WAKE_LOCK_TIMEOUT_MS = 60L * 60L * 1000L
+        private const val MAX_LOG_LINES = 800
+
+        const val LOG_ERROR = 1
+        const val LOG_WARN = 2
+        const val LOG_INFO = 3
+        const val LOG_DEBUG = 4
+
+        private val DANGEROUS = setOf("w", "wl", "e", "unlock", "zyb", "xml", "rpmb", "genkey")
+    }
+}

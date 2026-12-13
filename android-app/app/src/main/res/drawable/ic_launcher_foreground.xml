@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive-icon foreground: a ringed planet (108x108 canvas, content kept
+     inside the 66dp safe zone so round masks don't crop the ring tips). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- distant stars -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.75"
+        android:pathData="M31,33 m-1.1,0 a1.1,1.1 0 1,0 2.2,0 a1.1,1.1 0 1,0 -2.2,0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.55"
+        android:pathData="M78,29 m-1.6,0 a1.6,1.6 0 1,0 3.2,0 a1.6,1.6 0 1,0 -3.2,0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.45"
+        android:pathData="M72,79 m-1,0 a1,1 0 1,0 2,0 a1,1 0 1,0 -2,0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.35"
+        android:pathData="M35,76 m-0.9,0 a0.9,0.9 0 1,0 1.8,0 a0.9,0.9 0 1,0 -1.8,0" />
+
+    <!-- ring, back half (hidden where the planet overlaps) -->
+    <path
+        android:pathData="M25,59 C37,41 71,34 84,46"
+        android:strokeColor="#FFF2C369"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:strokeAlpha="0.95" />
+
+    <!-- planet body -->
+    <path android:pathData="M54,52 m-19.5,0 a19.5,19.5 0 1,1 39,0 a19.5,19.5 0 1,1 -39,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="38"
+                android:startY="34"
+                android:endX="72"
+                android:endY="74">
+                <item android:offset="0" android:color="#FF9BE0FF" />
+                <item android:offset="0.45" android:color="#FF5B9BFF" />
+                <item android:offset="1" android:color="#FF4B34D6" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- planet shading + highlight -->
+    <path android:pathData="M54,52 m-19.5,0 a19.5,19.5 0 1,1 39,0 a19.5,19.5 0 1,1 -39,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="46"
+                android:centerY="42"
+                android:gradientRadius="30">
+                <item android:offset="0" android:color="#33FFFFFF" />
+                <item android:offset="0.7" android:color="#00FFFFFF" />
+                <item android:offset="1" android:color="#33000000" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- ring, front half -->
+    <path
+        android:pathData="M25,59 C35,78 73,75 84,46"
+        android:strokeColor="#FFFFD98A"
+        android:strokeWidth="3.8"
+        android:strokeLineCap="round"
+        android:strokeAlpha="0.98" />
+
+    <!-- tiny moon -->
+    <path android:pathData="M79,30 m-4.2,0 a4.2,4.2 0 1,1 8.4,0 a4.2,4.2 0 1,1 -8.4,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="75"
+                android:startY="26"
+                android:endX="83"
+                android:endY="34">
+                <item android:offset="0" android:color="#FFFFF3C4" />
+                <item android:offset="1" android:color="#FFE0A93B" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>
