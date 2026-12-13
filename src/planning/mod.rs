@@ -22,6 +22,8 @@
 
 use crate::core::capability::CapabilitySet;
 
+/// Differential flashing / incremental dump index and change detection.
+pub mod diff;
 pub mod exploit;
 pub mod frame;
 pub mod fs;
@@ -29,6 +31,9 @@ pub mod fs;
 /// See [`m0`] module docs for the axiom layer and the algorithm.
 pub mod m0;
 pub mod os;
+/// Cross-domain planner registry: one capability state space, one scoring policy.
+/// M0 stays outside the registry (its solver has independent strict semantics).
+pub mod registry;
 pub mod weights;
 
 // Public framework surface — consumed by the `strategy` command and by external
@@ -41,6 +46,8 @@ pub use frame::{Candidate, Choice, Frame, PlanDomain};
 pub use fs::FsPlanner;
 #[allow(unused_imports)]
 pub use os::OsAdaptPlanner;
+#[allow(unused_imports)]
+pub use registry::PlannerRegistry;
 #[allow(unused_imports)]
 pub use weights::{TriWeights, TriggerConfidence};
 

@@ -11,6 +11,8 @@ pub mod device;
 pub mod flash_health;
 pub mod imgcheck;
 pub mod plan;
+/// Pre-flash health check framework (pure, zero-IO).
+pub mod preflight;
 pub mod safety;
 
 #[allow(unused_imports)]
@@ -23,5 +25,7 @@ pub use flash_health::{EolInfo, FlashHealth, HealthGrade};
 pub use imgcheck::{ImageCheck, ImageKind};
 #[allow(unused_imports)]
 pub use plan::{Cost, Mode, Plan, PlanStep, Stage};
+#[allow(unused_imports)]
+pub use preflight::{PreflightDecision, PreflightInput, PreflightReport};
 #[allow(unused_imports)]
 pub use safety::SafetyFlags;
