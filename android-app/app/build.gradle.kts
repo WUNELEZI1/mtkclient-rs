@@ -15,8 +15,8 @@ android {
         applicationId = "com.wunelezi.mtkclient"
         minSdk = 29  // Android 10
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.4.1"
 
         ndk {
             // Must match the ABI produced by cargo/NDK.

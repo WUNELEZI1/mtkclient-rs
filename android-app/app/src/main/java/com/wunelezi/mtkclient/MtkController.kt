@@ -236,7 +236,9 @@ class MtkController(private val activity: ComponentActivity) {
      */
     fun refresh() {
         state.rustVersion = runCatching { NativeBridge.version() }.getOrDefault("?")
-        if (NativeBridge.isRunning()) {
+        // A pending scan or an active command owns the USB session; refreshing
+        // would tear down the fd it is about to hand to Rust.
+        if (NativeBridge.isRunning() || pendingCommand != null) {
             toast(activity.getString(R.string.command_busy))
             return
         }

@@ -424,20 +424,24 @@ private const val SHIZUKU_REQUEST_CODE = 0x5A1
 private fun PermissionPage(ctl: MtkController, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var version by remember { mutableIntStateOf(0) }
-    val snapshot = remember(version) {
-        val running = ShizukuHelper.available()
-        AccessSnapshot(
-            installed = ShizukuHelper.installed(context),
-            running = running,
-            granted = running && ShizukuHelper.permissionGranted(),
-            serverUid = if (running) ShizukuHelper.serverUid() else -1
-        )
-    }
+    // Binder calls (ping / permission / uid) must not run on the main thread:
+    // a slow or restarting Shizuku server would otherwise jank the page.
+    var snapshot by remember { mutableStateOf<AccessSnapshot?>(null) }
     var root by remember { mutableStateOf<Boolean?>(null) }
 
     LaunchedEffect(version) {
+        snapshot = withContext(Dispatchers.IO) {
+            val running = ShizukuHelper.available()
+            AccessSnapshot(
+                installed = ShizukuHelper.installed(context),
+                running = running,
+                granted = running && ShizukuHelper.permissionGranted(),
+                serverUid = if (running) ShizukuHelper.serverUid() else -1
+            )
+        }
         root = withContext(Dispatchers.IO) { ShizukuHelper.hasRoot(context) }
     }
+    val access = snapshot
 
     DisposableEffect(Unit) {
         val listener: (Int, Boolean) -> Unit = { _, granted ->
@@ -475,34 +479,34 @@ private fun PermissionPage(ctl: MtkController, modifier: Modifier = Modifier) {
             Column(Modifier.padding(16.dp)) {
                 AccessLine(
                     label = stringResource(R.string.access_shizuku),
-                    value = stringResource(
-                        if (snapshot.installed) R.string.access_shizuku_installed
+                    value = if (access == null) "…" else stringResource(
+                        if (access.installed) R.string.access_shizuku_installed
                         else R.string.access_shizuku_missing
                     ),
-                    ok = snapshot.installed
+                    ok = access?.installed == true
                 )
                 Spacer(Modifier.height(8.dp))
                 AccessLine(
                     label = stringResource(R.string.access_shizuku_running),
-                    value = stringResource(
-                        if (snapshot.running) R.string.access_shizuku_running
+                    value = if (access == null) "…" else stringResource(
+                        if (access.running) R.string.access_shizuku_running
                         else R.string.access_shizuku_stopped
                     ),
-                    ok = snapshot.running
+                    ok = access?.running == true
                 )
                 Spacer(Modifier.height(8.dp))
                 AccessLine(
                     label = stringResource(R.string.access_shizuku_granted),
-                    value = stringResource(
-                        if (snapshot.granted) R.string.access_shizuku_granted
+                    value = if (access == null) "…" else stringResource(
+                        if (access.granted) R.string.access_shizuku_granted
                         else R.string.access_shizuku_denied
                     ),
-                    ok = snapshot.granted
+                    ok = access?.granted == true
                 )
-                if (snapshot.running) {
+                if (access?.running == true) {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = stringResource(R.string.access_shizuku_uid, snapshot.serverUid),
+                        text = stringResource(R.string.access_shizuku_uid, access.serverUid),
                         fontSize = 11.sp,
                         color = MiuixTheme.colorScheme.onBackgroundVariant
                     )
@@ -512,7 +516,7 @@ private fun PermissionPage(ctl: MtkController, modifier: Modifier = Modifier) {
                     TextButton(
                         text = stringResource(R.string.access_request),
                         onClick = {
-                            if (!snapshot.running) {
+                            if (access?.running != true) {
                                 ctl.toast(context.getString(R.string.access_shizuku_missing_toast))
                             } else {
                                 ShizukuHelper.requestPermission(SHIZUKU_REQUEST_CODE)

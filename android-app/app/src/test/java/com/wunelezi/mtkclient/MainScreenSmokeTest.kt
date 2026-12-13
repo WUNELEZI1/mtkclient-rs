@@ -32,6 +32,15 @@ class MainScreenSmokeTest {
     }
 
     @Test
+    fun refreshActionsAreWiredWithoutCrashing() {
+        compose.onNodeWithContentDescription("重新扫描 USB 设备并刷新状态").performClick()
+        compose.onNodeWithText("快捷操作").assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("权限").performClick()
+        compose.onNodeWithText("刷新状态").assertExists()
+    }
+
+    @Test
     fun bottomNavigationSwitchesToPermissionPage() {
         compose.onNodeWithContentDescription("权限").performClick()
         compose.onNodeWithText("Shell 权限激活").assertIsDisplayed()
