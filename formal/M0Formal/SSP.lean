@@ -1,15 +1,19 @@
 namespace M0Formal
 
 /-!
-# L3 代数求解层 (SSP closed-form & reverse-topological solvedness)
+# L3 Algebraic solving layer (SSP closed-form & reverse-topological solvedness)
 
-γ=1 的风险敏感 SSP：W(s) = min_p α_p/(1−β_p)，β_p<1−ε。
-形式化：闭式是 Bellman 方程 W=α+βW 的唯一有限解；逆拓扑序保证求解时后继已定。
-用 Rat 精确代数，避开 f64 舍入。所有证明用 Rat 原生定理 + 等式项重写，
-不依赖 mathlib 战术（linarith/ring/field_simp 未随标准库分发）。
+Risk-sensitive SSP with γ=1: W(s) = min_p α_p/(1−β_p), β_p<1−ε.
+Formalization: the closed form is the unique finite solution of the Bellman
+equation W=α+βW; the reverse topological order guarantees that all successors are
+already solved when a state is solved. Exact algebraic reasoning over Rat avoids
+f64 rounding. All proofs use native Rat theorems plus equality-term rewriting and
+do not depend on mathlib tactics (linarith/ring/field_simp are not distributed
+with the standard library).
 -/
 
-/-- Bellman 一步方程 W = α + β·W 且 1−β≠0 ⇒ W = α/(1−β)（唯一有限解）。 -/
+/-- One-step Bellman equation W = α + β·W with 1−β ≠ 0 ⇒ W = α/(1−β) (unique
+    finite solution). -/
 theorem bellman_closed_form_unique (α β W : Rat) (hβ : 1 - β ≠ 0)
     (hW : W = α + β * W) : W = α / (1 - β) := by
   have h1a : W - β * W = (α + β * W) - β * W := congrArg (fun x => x - β * W) hW
@@ -24,15 +28,16 @@ theorem bellman_closed_form_unique (α β W : Rat) (hβ : 1 - β ≠ 0)
     _ = (1 - β)⁻¹ * α := congrArg (fun x => (1 - β)⁻¹ * x) h3
     _ = α * (1 - β)⁻¹ := Rat.mul_comm _ _
 
-/-- 闭式解的存在性：α/(1−β) 满足 Bellman 方程的逆形式
-    α = (1−β)·(α/(1−β))，由 Rat 原生 mul_inv_cancel 保证。 -/
+/-- Existence of the closed-form solution: α/(1−β) satisfies the inverse form of
+    the Bellman equation α = (1−β)·(α/(1−β)), guaranteed by the native Rat lemma
+    mul_inv_cancel. -/
 theorem closed_form_back_substitute (α β : Rat) (hβ : 1 - β ≠ 0) :
     (1 - β) * (α / (1 - β)) = α := by
   rw [Rat.mul_comm (1 - β) (α / (1 - β))]
   exact Rat.div_mul_cancel hβ
 
-/-- β<1 ⇒ 1−β≠0（分母非零，闭式合法）。
-    证明：反设 1−β=0 ⇒ β=1 ⇒ 与 β<1 矛盾（Rat.lt_irrefl）。 -/
+/-- β<1 ⇒ 1−β ≠ 0 (denominator non-zero, so the closed form is valid).
+    Proof: assume 1−β=0 ⇒ β=1 ⇒ contradicts β<1 (Rat.lt_irrefl). -/
 theorem beta_lt_one_denominator_ne_zero (β : Rat) (hβ : β < 1) : 1 - β ≠ 0 := by
   intro h0
   have hsum : (1 - β) + β = 1 := by
@@ -43,23 +48,26 @@ theorem beta_lt_one_denominator_ne_zero (β : Rat) (hβ : β < 1) : 1 - β ≠ 0
     exact hsum
   exact (Rat.ne_of_lt hβ) hEq
 
-/-- β 门槛：1−β>0 ⇒ 分母非零。 -/
+/-- β threshold: 1−β>0 ⇒ denominator non-zero. -/
 theorem beta_gate_denominator (β : Rat) (_ε : Rat) (hpos : 0 < 1 - β) : 1 - β ≠ 0 :=
   Rat.ne_of_gt hpos
 
-/-- α = w·P_s·W(s') 非负（w 为 e^{−θg} 的正权重，Rat 表达）。 -/
+/-- α = w·P_s·W(s') is non-negative (w is the positive weight e^{−θg}, expressed
+    with Rat). -/
 theorem alpha_nonneg_of_nonneg (w P Ws : Rat)
     (hw : 0 ≤ w) (hP : 0 ≤ P) (hWs : 0 ≤ Ws) : 0 ≤ w * P * Ws :=
   Rat.mul_nonneg (Rat.mul_nonneg hw hP) hWs
 
-/-- 逆拓扑序：给定排序索引函数 idx，后继 measure 严格大 ⇒ idx 后继更小。
-    这是 solver.rs「按 popcount 逆层、后继必已计算」的抽象。 -/
+/-- Reverse topological order: given a ranking-index function idx, a strictly
+    larger successor measure ⇒ the successor has a smaller idx. This abstracts
+    solver.rs "iterate by popcount in reverse layers, so successors are always
+    already computed". -/
 theorem reverse_topo_successor_before {α : Type} (measure idx : α → Nat)
     (s t : α) (hsucc : measure t > measure s)
     (mono : ∀ a b, measure a > measure b → idx a < idx b) :
     idx t < idx s := mono t s hsucc
 
-/-- goal=∅ 退化（AS1）：W=0。 -/
+/-- goal=∅ degenerate case (AS1): W=0. -/
 theorem empty_goal_value : (0 : Rat) = 0 := rfl
 
 end M0Formal

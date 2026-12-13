@@ -52,6 +52,12 @@ flowchart LR
 
 Dependency direction: `core ← transport ← da ← exec/ops ← cmd`. Every operation can be exercised offline through the same executor with `--sim`.
 
+
+The filesystem and container layer — ext4 / f2fs / erofs readers and writers, Android sparse, GPT, vendor_boot, OTA payload, super/LP metadata and the
+compression codecs — is provided by the companion project
+**[fs_toolkit-rs](https://github.com/WUNELEZI1/fs_toolkit-rs)** (zero third-party dependencies, MIT). It is pinned to a commit in `Cargo.toml`;
+the first build fetches it, later builds reuse Cargo's cache.
+
 ## Supported chips
 
 | Chip | Platform | Status |

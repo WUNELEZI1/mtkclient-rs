@@ -18,12 +18,10 @@ winusb-driver = ["dep:wdi-rs"]
 
 [dependencies]
 # Filesystem toolkit: ext4/f2fs/erofs/sparse/gpt/vboot readers and writers.
-# Vendored under `.cargo/vendor/fs-toolkit` so builds stay fully offline; the
-# vendored copy is based on upstream main commit 2dc3738 (2026-12-12), with a
-# local patch to zstd_block.rs (Huffman FSE weights fix, 2026-12-12) that has
-# not yet landed upstream main — do not re-sync blindly or the silent data
-# corruption bug returns.
-fs-toolkit = { path = ".cargo/vendor/fs-toolkit" }
+# Upstream: https://github.com/WUNELEZI1/fs_toolkit-rs (zero-dependency, MIT).
+# Pinned to a commit so builds are reproducible; Cargo caches the checkout after
+# the first fetch, so only a cold build needs network access.
+fs-toolkit = { git = "https://github.com/WUNELEZI1/fs_toolkit-rs", rev = "e931920e55e098b78f25b955f9ede541aee0f64f" }
 # Logging facade is in-house (src/logging.rs) — zero dependency.
 # CLI parsing is in-house (src/cmd/argparse.rs) — zero dependency.
 # Serial transport. Default features are off to avoid the Linux-only libudev dependency.

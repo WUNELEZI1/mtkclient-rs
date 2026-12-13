@@ -9,7 +9,7 @@
 ### 目标
 确认门1（块层 dm-default-key XTS）在**真实加密 userdata 镜像**上能解出明文 ext4，
 而非仅在合成镜像上成立。门2（fscrypt FBE 明文）本清单不覆盖——它还需 fs_toolkit-rs
-的 raw name 钩子 + 真机 CE/DE key，按你计划在 GitHub 端补。
+的 raw name 钩子 + 真机 CE/DE key，由 fs_toolkit-rs 侧补齐后接入。
 
 ### 需采集的输入（设备上，只读）
 1. **加密 userdata 镜像**：`dd if=/dev/block/... of=/sdcard/userdata_enc.img`（或已有 dump）。
@@ -20,7 +20,7 @@
 3. **fstab**（判加密参数，可选但建议）：`cryptinfo boot` 或从 boot 镜像 ramdisk 取 `fstab.*`。
 
 ### 离线解出 64B metadata key（在 PC 上）
-按你之前已跑通的链：soft-keymaster AES-256-GCM unwrap → `fscrypt\0` HKDF-SHA512 →
+离线链：soft-keymaster AES-256-GCM unwrap → `fscrypt\0` HKDF-SHA512 →
 key identifier → 得到 64 字节 XTS key。相关原语在 `src/crypto/fscrypt.rs`，
 分诊用 `cryptinfo metadata <dir>`。命令：
 ```
@@ -64,7 +64,7 @@ mtkclient-rs heapb8 <da1.bin> <da2.bin> [--addr 0x...] [--uart 0x...] [--hw-code
 - 若 DA2 可用：应输出 `HeapBaitPlan`（shellcode 大小、补丁块数、sled/DA2 地址），
   且 `warnings` 中明确"设备侧堆溢出效果需真机对拍"。
 
-### 真机下发（仅在你确认要打设备时）
+### 真机下发（仅在确认对目标设备写入时）
 ```
 mtkclient-rs --exploit heapb8 ...   # 走 XmlSession::run_heapbait() 五阶段
 ```

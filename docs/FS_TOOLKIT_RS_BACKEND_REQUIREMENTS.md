@@ -4,14 +4,14 @@
 > / `src/fs/*` / `src/image/*` / `src/crypto/rsa.rs` 与 mtkclient-rs 的
 > `src/fskit/fs_backend.rs`。不凭记忆，不盲信提交标题。
 >
-> **分工**：文件系统底层全部由 `fs_toolkit-rs` 完成；mtkclient-rs 只保留 stub 契约与密码学
-> （XTS/CTS/HKDF/AES-GCM，已 oracle 验证）。本仓**不引入** fs_toolkit-rs 作为 crate 依赖，
-> 仅在契约层声明"需要什么"——用户据此去完成 fs_toolkit-rs 后，再决定是否接线。
+> **分工**：文件系统底层全部由 [`fs_toolkit-rs`](https://github.com/WUNELEZI1/fs_toolkit-rs)
+> 完成；mtkclient-rs 保留契约与密码学（XTS/CTS/HKDF/AES-GCM，已 oracle 验证）。
+> 该库按 commit 固定的 git 依赖引入（见 `Cargo.toml`），本仓只做适配，不复制其实现。
 
 ## 0. 结论先行
 
 逐项核对发现：**fs_toolkit-rs 已实现本清单 16 项能力中的 14 项**，剩下 2 项是"类型/签名对齐"
-而非从零实现。因此用户要做的**主要是把已有 API 对齐到本仓契约的可对接形态**，而非新写解析器。
+而非从零实现。因此**主要工作是把已有 API 对齐到本契约的可对接形态**，而非新写解析器。
 
 | 状态 | 数量 | 含义 |
 |---|---|---|
@@ -25,7 +25,7 @@
 
 本仓 trait `FsBackend`（`src/fskit/fs_backend.rs`）的每个方法 ↔ fs_toolkit-rs 现状 ↔ 需改点。
 
-| # | 本仓 stub 方法 | fs_toolkit-rs 对应 API | 状态 | 需要用户改的点 |
+| # | 本仓 stub 方法 | fs_toolkit-rs 对应 API | 状态 | 需对齐的点 |
 |---|---|---|---|---|
 | 1 | `detect_fs_kind(image) -> FsKind` | `api::detect(io) -> FsKind` | ✅ | 确认 `FsKind` 含 `Sparse` 且 `as_str()` 稳定；本仓多一个 `Unknown` 兜底，对接时映射 |
 | 2 | `list_dir(image, path) -> Vec<FsEntry>` | `FsImage::list(io, path) -> Vec<Entry>` | ✅ | `Entry` → 本仓 `FsEntry` 字段映射（name/name_raw/path/inode/is_dir/size/mode）；`EntryKind`→is_dir |
@@ -46,7 +46,7 @@
 
 ---
 
-## 2. 需要用户动手的点（按优先级）
+## 2. 需对齐的项（按优先级）
 
 ### P0 — 必须对齐，否则无法接线
 

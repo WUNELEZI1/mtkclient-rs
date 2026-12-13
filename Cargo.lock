@@ -211,6 +211,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 [[package]]
 name = "fs-toolkit"
 version = "0.1.0"
+source = "git+https://github.com/WUNELEZI1/fs_toolkit-rs?rev=e931920e55e098b78f25b955f9ede541aee0f64f#e931920e55e098b78f25b955f9ede541aee0f64f"
 
 [[package]]
 name = "futures-core"

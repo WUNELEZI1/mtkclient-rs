@@ -1,9 +1,9 @@
 /-
-  ext4 extent maps and directory entries.
+  ext4 extent maps and directory entries (dir entries).
 
-  `extLookup` is the mathematical core of the read path: a logical block is
-  mapped to a physical block by the first extent containing it, or reported
-  as a hole.  `dirInsert` / `dirRemove` / `dirLookup` model dirent handling.
+  `extLookup` is the mathematical core of the read path: a logical block is mapped to a
+  physical block by the first extent that contains it, and is reported as a hole
+  otherwise. `dirInsert` / `dirRemove` / `dirLookup` model dir entry handling.
 -/
 
 import UDecrypt.Basic
@@ -14,15 +14,15 @@ structure Extent where
   lblk : Nat
   pblk : Nat
   len : Nat
-  /-- ext4 `ee_len` high bit: an unwritten extent reads back as zeros. -/
+  /-- The ext4 `ee_len` high bit: an unwritten extent reads back as all zeros. -/
   unwritten : Bool := false
 deriving DecidableEq, Repr
 
-/-- Decidable membership test for an initialized extent. -/
+/-- Decidable membership test for initialised extents. -/
 def Extent.containsB (e : Extent) (l : Nat) : Bool :=
   !e.unwritten && decide (e.lblk ≤ l ∧ l < e.lblk + e.len)
 
-/-- The extent predicate as a proposition (unwritten extents are holes). -/
+/-- Propositional form of the extent predicate (unwritten extents count as holes). -/
 def Extent.contains (e : Extent) (l : Nat) : Prop :=
   e.unwritten = false ∧ e.lblk ≤ l ∧ l < e.lblk + e.len
 
@@ -31,13 +31,13 @@ theorem Extent.containsB_iff (e : Extent) (l : Nat) :
   unfold Extent.containsB Extent.contains
   cases e.unwritten <;> simp
 
-/-- Logical-to-physical mapping as performed by the extent tree reader. -/
+/-- The logical-to-physical block mapping performed by the extent tree reader. -/
 def extLookup (es : List Extent) (l : Nat) : Option Nat :=
   match es.find? (fun e => e.containsB l) with
   | some e => some (e.pblk + (l - e.lblk))
   | none => none
 
-/-- A logical block outside every extent is a hole (`none`). -/
+/-- A logical block that falls outside every extent is a hole (`none`). -/
 theorem extLookup_hole {es : List Extent} {l : Nat}
     (h : ∀ e ∈ es, e.containsB l = false) : extLookup es l = none := by
   have hfind : List.find? (fun e => e.containsB l) es = none := by
@@ -48,7 +48,8 @@ theorem extLookup_hole {es : List Extent} {l : Nat}
   unfold extLookup
   rw [hfind]
 
-/-- A successful lookup yields a physical block inside the matched extent. -/
+/-- On a successful lookup, the resulting physical block lies inside the matched
+    extent. -/
 theorem extLookup_some_witness {es : List Extent} {l p : Nat}
     (h : extLookup es l = some p) :
     ∃ e ∈ es, e.containsB l = true ∧ p = e.pblk + (l - e.lblk) := by
@@ -61,7 +62,8 @@ theorem extLookup_some_witness {es : List Extent} {l p : Nat}
       exact hp.symm
   · simp at h
 
-/-- A successful lookup maps into the physical range of the matched extent. -/
+/-- On a successful lookup, the mapped result lies in the physical range of the
+    matched extent. -/
 theorem extLookup_in_range {es : List Extent} {l p : Nat}
     (h : extLookup es l = some p) :
     ∃ e ∈ es, e.pblk ≤ p ∧ p < e.pblk + e.len := by
@@ -71,7 +73,7 @@ theorem extLookup_in_range {es : List Extent} {l p : Nat}
   subst hp
   refine ⟨e, he, ?_, ?_⟩ <;> omega
 
-/-- Sorted, non-overlapping extents satisfy the disjointness premise. -/
+/-- Ordered, non-overlapping extents satisfy the disjointness hypothesis. -/
 theorem extents_separated_disjoint {es : List Extent} {l : Nat}
     (hsep : ∀ a ∈ es, ∀ b ∈ es, a ≠ b →
       a.lblk + a.len ≤ b.lblk ∨ b.lblk + b.len ≤ a.lblk) :
@@ -84,8 +86,8 @@ theorem extents_separated_disjoint {es : List Extent} {l : Nat}
     rcases hcb with ⟨_, hcb⟩
     rcases hs with hs | hs <;> omega
 
-/-- If no two distinct extents contain the same logical block, the mapping is
-    unique.  (Sorted, non-overlapping extents satisfy this invariant.) -/
+/-- The mapping is unique if no two distinct extents contain the same logical block.
+    (Ordered, non-overlapping extents satisfy this invariant.) -/
 theorem extLookup_unique {es : List Extent} {l p q : Nat}
     (hdisj : ∀ a ∈ es, ∀ b ∈ es, a.contains l → b.contains l → a = b)
     (hp : extLookup es l = some p) (hq : extLookup es l = some q) : p = q := by
@@ -97,23 +99,25 @@ theorem extLookup_unique {es : List Extent} {l p q : Nat}
   subst hef
   omega
 
-/-- Extent-tree invariant directly gives a unique logical-to-physical map. -/
+/-- The extent tree invariant yields a unique logical-to-physical block mapping
+    directly. -/
 theorem extLookup_unique_of_separated {es : List Extent} {l p q : Nat}
     (hsep : ∀ a ∈ es, ∀ b ∈ es, a ≠ b →
       a.lblk + a.len ≤ b.lblk ∨ b.lblk + b.len ≤ a.lblk)
     (hp : extLookup es l = some p) (hq : extLookup es l = some q) : p = q :=
   extLookup_unique (extents_separated_disjoint hsep) hp hq
 
-/-- A directory entry: inode number plus (decrypted) name bytes. -/
+/-- A directory entry: an inode number plus (decrypted) name bytes. -/
 structure DirEnt where
   ino : Nat
   name : Bytes
 deriving DecidableEq, Repr
 
-/-- Prepend a dirent (a directory block insertion, order-insensitive model). -/
+/-- Prepend a dir entry (directory block insertion, modelled independently of
+    ordering). -/
 def dirInsert (e : DirEnt) (es : List DirEnt) : List DirEnt := e :: es
 
-/-- Remove the first structurally-equal dirent. -/
+/-- Delete the first structurally equal dir entry. -/
 def dirRemove (e : DirEnt) : List DirEnt → List DirEnt
   | [] => []
   | x :: xs => if x = e then xs else x :: dirRemove e xs
@@ -131,7 +135,7 @@ def dirLookup (name : Bytes) : List DirEnt → Option Nat
     dirLookup e.name (dirInsert e es) = some e.ino := by
   simp [dirInsert, dirLookup]
 
-/-- Removing an entry cannot introduce a name that was not already present. -/
+/-- Removing an entry does not affect lookups of other names. -/
 theorem dirLookup_remove_other {e x : DirEnt} {es : List DirEnt}
     (h : x.name ≠ e.name) :
     dirLookup x.name (dirRemove e es) = dirLookup x.name es := by

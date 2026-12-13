@@ -1,13 +1,16 @@
 namespace M0Formal
 
 /-!
-# L1 能力格层 (Capability lattice)
+# L1 Capability lattice layer
 
-把规格冻结的偏序闭包语义封装为 `CapModel`。Rust `src/planning/m0/state.rs`
-的 `closure`/`State` 是本结构的一个实例；本文件只证明由这些公理推出的定理，
-不证明实例本身（实例由 Rust 侧 768 单测覆盖）。
+Packages the spec-frozen partial-order closure semantics as `CapModel`. The
+`closure`/`State` types in Rust `src/planning/m0/state.rs` form an instance of
+this structure; this file only proves theorems derived from these axioms, and
+does not prove the instance itself (the instance is covered by 768 Rust unit
+tests).
 
-公理对应：A2 (状态=能力位集)、方向一 §4.6 (偏序格)、方向三 §A-纯 (严格增长)。
+Axiom mapping: A2 (state = set of capability bits), Direction One §4.6
+(partial-order lattice), Direction Three §A-pure (strict growth).
 -/
 
 structure CapModel where

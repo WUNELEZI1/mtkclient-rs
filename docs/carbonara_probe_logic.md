@@ -8,7 +8,7 @@
    - mtkclient `Library/Exploit/carbonara.py` 用 **5 个**（4 个 V6 + 1 个 V5），多一条 `01 01 50 E3 01 14 A0 E3`；
    - 两边的 `2nd DA address is invalid` 字符串长度不同：penumbra 带句点（末尾 `.`），mtkclient 不带。**移植时以 mtkclient 的 5 条为准，其余 4 条是它的子集**。
 3. **Two BOOT_TO 存在，但 DA2 地址不是硬编码 0x40000000**：`da2address` 取自 loader `region[2].m_start_addr`；patched DA2 失败会**回退 stock DA2** 再试一次，并置 `patch = False`。
-4. **patch 失败要报“DA 版本不匹配”**：mtkclient 在找不到 `MTK_DA_V5.bin` / `MTK_DA_V6.bin` 或对应 dacode/版本条目时直接 `return False`，上层只看到“失败”，不区分原因。我们的 probe 应把“pattern 命中”和“找不到匹配 stock DA”分开报错。
+4. **patch 失败要报“DA 版本不匹配”**：mtkclient 在找不到 `MTK_DA_V5.bin` / `MTK_DA_V6.bin` 或对应 dacode/版本条目时直接 `return False`，上层只看到“失败”，不区分原因。本仓库的 probe 应把“pattern 命中”和“找不到匹配 stock DA”分开报错。
 
 ## 证据
 

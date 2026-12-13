@@ -27,7 +27,7 @@ def custom_rpmb_init(self, rpmbkey: bytes = None):
 
 - 引擎是 **SEJ** 的 `aes_hwcrypt(mode="rpmb")`，输入 MEID，输出 32 字节。
 - 之前规划里“需要 HACC/SSR”的判断不准确：HACC 是另一套硬件加密引擎，mtkclient 的 RPMB 路径走 SEJ。
-- 我们已有 `security/sej.rs` 与 MEID 读取能力 → **可以自研派生**，不必依赖 HACC。
+- 本仓库已有 `security/sej.rs` 与 MEID 读取能力 → **可以自研派生**，不必依赖 HACC。
 
 ## 对 mtkclient-rs 的落地要求
 
@@ -41,4 +41,4 @@ def custom_rpmb_init(self, rpmbkey: bytes = None):
 ## 证据
 
 - `mtkclient/Library/DA/xflash/extension/xflash.py` 第 478-540 行。
-- 错误码表 `rpmb_error`（同文件 36-52 行），与我们 `protocol/rpmb.rs` 的 JEDEC 映射一致。
+- 错误码表 `rpmb_error`（同文件 36-52 行），与本仓库 `protocol/rpmb.rs` 的 JEDEC 映射一致。
