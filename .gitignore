@@ -14,6 +14,9 @@ target/
 .workbuddy/
 data/
 archive/
+# vendored fs-toolkit 的 archive 模块是编译必需的源码，不能被上面的 archive/ 误伤
+!.cargo/vendor/fs-toolkit/src/archive/
+!.cargo/vendor/fs-toolkit/src/archive/**
 .vscode/
 .idea/
 rubbish/
