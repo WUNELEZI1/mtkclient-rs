@@ -14,9 +14,6 @@ target/
 .workbuddy/
 data/
 archive/
-# Vendored fs-toolkit ships an `archive` source module; do not let the rule above
-# swallow it from clean checkouts.
-!.cargo/vendor/fs-toolkit/src/archive/
 .vscode/
 .idea/
 rubbish/

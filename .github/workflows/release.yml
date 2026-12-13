@@ -1,8 +1,11 @@
 name: Release
 
+# Manual only while the feature set is still in flux: every branch push used to
+# leave a red zero-job run behind because the tag filter is evaluated on pushes.
+# Cut a release from the Actions tab (or re-add `push: tags: ["v*"]` once the
+# feature set is frozen).
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
