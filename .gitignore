@@ -14,6 +14,9 @@ target/
 .workbuddy/
 data/
 archive/
+# Vendored fs-toolkit ships an `archive` source module; do not let the rule above
+# swallow it from clean checkouts.
+!.cargo/vendor/fs-toolkit/src/archive/
 .vscode/
 .idea/
 rubbish/
@@ -23,6 +26,8 @@ curl_aarch64
 # Lean 4 形式化子工程：源码入库，构建产物与工具链不入库
 formal/.lake/
 formal/lake-manifest.json
+formal/udecrypt/.lake/
+formal/udecrypt/lake-manifest.json
 
 # Internal working notes / development logs: kept locally, never published.
 AGENTS.md

@@ -27,6 +27,9 @@ mod protocol;
 mod storage;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+#[path = "tests_chaos.rs"]
+mod tests_chaos;
 
 pub use self::chaos::ChaosConfig;
 #[allow(unused_imports)]

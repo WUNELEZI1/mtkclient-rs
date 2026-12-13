@@ -26,18 +26,24 @@
 
 #![allow(dead_code)]
 
+pub mod backend;
 pub mod capability;
 pub mod error;
 pub mod fs_backend;
 pub mod fscrypt_resolver;
 pub mod guard;
 pub mod key_provider;
+pub mod resolver;
+pub mod static_key;
 pub mod stub;
+pub mod toolkit;
 pub mod types;
 
 #[cfg(test)]
 mod tests;
 
+#[allow(unused_imports)]
+pub use backend::FsToolkitBackend;
 #[allow(unused_imports)]
 pub use capability::FsToolkit;
 #[allow(unused_imports)]
@@ -49,4 +55,10 @@ pub use fscrypt_resolver::{FscryptResolver, UnimplementedFscryptResolver};
 #[allow(unused_imports)]
 pub use key_provider::{KeyProvider, UnimplementedKeyProvider};
 #[allow(unused_imports)]
+pub use resolver::FsToolkitFscryptResolver;
+#[allow(unused_imports)]
+pub use static_key::StaticKeyProvider;
+#[allow(unused_imports)]
 pub use stub::UnimplementedToolkit;
+#[allow(unused_imports)]
+pub use toolkit::FsToolkitApi;

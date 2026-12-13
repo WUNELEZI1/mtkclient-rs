@@ -19,7 +19,10 @@
 //! # Absolute Defense
 //! - Value length must be exactly [`POLICY_V1_LEN`] or [`POLICY_V2_LEN`];
 //!   anything else is a hard error, never guessed or zero-padded.
-//! - `version` byte must agree with the length (v1=0 with 28B, v2=2 with 40B).
+//! - `version` byte must agree with the length and the kernel constants
+//!   (`FSCRYPT_CONTEXT_V1`=1 with 28B, `FSCRYPT_CONTEXT_V2`=2 with 40B).
+//! - Only v2 policies are decryptable by the gate-2 chain: v1's 8-byte
+//!   master-key descriptor is not derivable from the supplied key material.
 //! - Encryption modes and flags are validated against the supported set
 //!   before any consumer uses them.
 //!

@@ -284,6 +284,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "fs-toolkit"
+version = "0.1.0"
+
+[[package]]
 name = "futures-core"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -512,6 +516,7 @@ dependencies = [
  "cbc",
  "cts",
  "flate2",
+ "fs-toolkit",
  "hkdf",
  "jni",
  "lzma-rs",
