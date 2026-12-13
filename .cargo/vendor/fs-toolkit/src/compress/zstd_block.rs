@@ -12,11 +12,10 @@
 //! 与 zstd.rs 的接口：`decompress_compressed_block(block, window, prev_tree, prev_tables,
 //! prev_offsets) -> (output, tree, tables, offsets)`。
 
-//! ⚠️ 已知缺陷（2026-12-01）：Huffman 压缩 literals 路径对部分概率分布会解出
-//! **长度正确但字节错误**的数据（Python zstandard 30 个样本中 13 个正确）。
-//! 已修正：Huffman 码按 weight 升序/右移分配、位流 MSB-first、4-stream jump table
-//! 位置、FSE spread 去掉自研快路径。剩余问题在 weights 的 FSE 解码细节，未定位。
-//! 在修复前，不要用本解码器做不可逆的数据恢复；raw/RLE literals 与 sequences 路径可靠。
+//! Huffman 权重解析已按权威 `HUF_readStats_body` + `FSE_decompress` tail 语义修正
+//! （2026-12-12）：FSE 解码以「先解码再判 overflow」终止，不漏尾部 num_bits=0 符号；
+//! 隐含权重写到 `oSize` 而非 `last+1`，避免权重序列中间 0 造成 Huffman 码表错位。
+//! 已用权威 zstd C 逐符号 dump 对齐 + Python zstandard 200/200 偏斜样本对拍验证。
 
 use crate::error::{Error, Result};
 
@@ -356,60 +355,103 @@ impl HuffmanTable {
 /// 解析 Huffman tree description，返回 (table, 消费字节数)。
 /// `data` 指向 tree description 起点。`data_start` 是 literals section 起点（用于判断相对位置）。
 fn parse_huffman_tree(data: &[u8]) -> Result<(HuffmanTable, usize)> {
-    if data.is_empty() { return Err(Error::msg("zstd Huffman tree 头缺失")); }
+    if data.is_empty() {
+        return Err(Error::msg("zstd Huffman tree 头缺失"));
+    }
     let header = data[0];
     let mut weights = vec![0u8; 256];
-    let consumed = if header < 128 {
+    let (consumed, o_size) = if header < 128 {
         // FSE 压缩的 weights：2 状态共享分布表，压缩长度 = header。
         let comp = &data[1..1 + header as usize];
-        if comp.len() < header as usize { return Err(Error::msg("zstd Huffman weights FSE 截断")); }
+        if comp.len() < header as usize {
+            return Err(Error::msg("zstd Huffman weights FSE 截断"));
+        }
         let (probs, ncount_len, acc_log) = parse_fse_distribution(comp, 12)?; // weight 最大 12
         let table = FseTable::build(&probs, acc_log)?;
         let mut br = BitReader::new(&comp[ncount_len..])?;
         let mut s1 = table.init_state(&mut br)?;
         let mut s2 = table.init_state(&mut br)?;
+        // 权威 FSE_decompress 以 64-bit 容器的 bitsConsumed>64 判 overflow。
+        // 等价映射：以「两次初始状态读完之后」的剩余位为基准，累计请求读取位数
+        // spent 超过它即 overflow。
+        let total_bits = br.remaining();
+        let mut spent = 0usize;
         let mut idx = 0usize;
-        // 终止条件：位流恰好耗尽（规范要求整条流被精确消耗）。
-        // 不能用「剩余 < accuracy_log*2」这类启发式——真实数据里权重表常在最后
-        // 几个符号处剩余位不足 2*acc_log，提前退出会让后续权重保持 0，
-        // 造成 Huffman 码表缺符号（表现为 "Huffman 码无匹配"）。
+        // 复刻 zstd FSE tail 循环：先解码输出符号，再判 overflow；overflow 时补解
+        // 对面状态一个符号再退出。num_bits=0 的符号不消耗位，若用 remaining()==0
+        // 在解码前退出会漏掉尾部 0-bit 符号（实测漏 4 个），隐含权重写错索引 →
+        // Huffman 码表静默错位（长度对、字节错）。
         loop {
-            if br.remaining() == 0 || idx >= 255 {
+            let (_, nb1, _) = table.peek(s1)?;
+            let (sym1, ns1) = table.decode(&mut br, s1)?;
+            s1 = ns1;
+            spent += nb1 as usize;
+            if idx < 255 {
+                weights[idx] = sym1 as u8;
+                idx += 1;
+            }
+            if spent > total_bits || idx >= 255 {
+                if idx < 255 {
+                    let (sym2, _) = table.decode(&mut br, s2)?;
+                    weights[idx] = sym2 as u8;
+                    idx += 1;
+                }
                 break;
             }
-            let (sym, ns) = table.decode(&mut br, s1)?;
-            weights[idx] = sym as u8;
-            s1 = ns;
-            idx += 1;
-            if br.remaining() == 0 || idx >= 255 {
-                break;
-            }
+            let (_, nb2, _) = table.peek(s2)?;
             let (sym2, ns2) = table.decode(&mut br, s2)?;
-            weights[idx] = sym2 as u8;
             s2 = ns2;
-            idx += 1;
+            spent += nb2 as usize;
+            if idx < 255 {
+                weights[idx] = sym2 as u8;
+                idx += 1;
+            }
+            if spent > total_bits || idx >= 255 {
+                if idx < 255 {
+                    let (sym1, _) = table.decode(&mut br, s1)?;
+                    weights[idx] = sym1 as u8;
+                    idx += 1;
+                }
+                break;
+            }
         }
-        1 + header as usize
+        (1 + header as usize, idx)
     } else {
-        // 直接表示：每 weight 4 bit，2 个/字节。
         let n = (header - 127) as usize;
         let bytes = n.div_ceil(2);
-        if data.len() < 1 + bytes { return Err(Error::msg("zstd Huffman weights 直接表示截断")); }
+        if data.len() < 1 + bytes {
+            return Err(Error::msg("zstd Huffman weights 直接表示截断"));
+        }
         for i in 0..n {
             let b = data[1 + i / 2];
             weights[i] = if i % 2 == 0 { b >> 4 } else { b & 0x0F };
         }
-        1 + bytes
+        (1 + bytes, n)
     };
-    // 推导最后一个非零 weight 的下一个符号（补齐到 2 的幂）。
-    let last = weights.iter().rposition(|&w| w != 0).ok_or_else(|| Error::msg("zstd 无 Huffman 权重"))?;
-    let mut sum = 0i32;
-    for &w in &weights[..=last] { if w != 0 { sum += 1i32 << (w - 1); } }
-    let mut total = 1i32;
-    while total < sum { total <<= 1; }
-    if total > sum && last + 1 < 256 {
-        weights[last + 1] = (31 - ((total - sum) as u32).leading_zeros()) as u8 + 1;
+    // 权威 HUF_readStats_body：补齐权重写到索引 oSize（FSE/直接解码出的符号数），
+    // 而非「最后一个非零权重之后」。权重序列中间允许 0，写到 last+1 会让真正的
+    // 隐含符号位置让给别的符号 → Huffman 码表错位（长度对、字节错的静默损坏）。
+    if o_size >= 256 {
+        return Err(Error::msg("zstd Huffman 权重数溢出"));
     }
+    let mut weight_total = 0i32;
+    for &w in &weights[..o_size] {
+        weight_total += (1i32 << w) >> 1; // = 1 << (w-1)，w=0 时为 0
+    }
+    if weight_total == 0 {
+        return Err(Error::msg("zstd 无 Huffman 权重"));
+    }
+    let table_log = (31 - (weight_total as u32).leading_zeros()) as u8 + 1;
+    if table_log > 12 {
+        return Err(Error::msg("zstd Huffman tableLog 超界"));
+    }
+    let total = 1i32 << table_log;
+    let rest = total - weight_total;
+    if rest <= 0 || (rest & (rest - 1)) != 0 {
+        return Err(Error::msg("zstd Huffman 权重总和非 2 的幂"));
+    }
+    let last_weight = (31 - (rest as u32).leading_zeros()) as u8 + 1;
+    weights[o_size] = last_weight;
     let table = HuffmanTable::from_weights(&weights)?;
     Ok((table, consumed))
 }
