@@ -199,7 +199,7 @@ fun MainScreen(ctl: MtkController) {
 
                     SmallTitle(stringResource(R.string.section_actions))
                     ActionGrid(
-                        enabled = !state.running,
+                        enabled = !state.running && state.phase != Phase.SCANNING,
                         onAction = { id ->
                             when (id) {
                                 ActionId.GPT -> ctl.runCommand("printgpt")

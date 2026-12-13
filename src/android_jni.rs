@@ -20,6 +20,7 @@ use crate::usb::context::{AndroidUsbDevice, get_android_usb_device, set_android_
 /// Only one CLI command may own the device at a time.
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 struct LogSink {
     vm: jni::JavaVM,
     target: GlobalRef,
@@ -31,7 +32,37 @@ fn log_sink() -> &'static Mutex<Option<LogSink>> {
     LOG_SINK.get_or_init(|| Mutex::new(None))
 }
 
+fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
+    if let Some(s) = payload.downcast_ref::<&str>() {
+        (*s).to_string()
+    } else if let Some(s) = payload.downcast_ref::<String>() {
+        s.clone()
+    } else {
+        "unknown panic payload".to_string()
+    }
+}
+
+/// Run a JNI entry point without letting a Rust panic cross the FFI boundary.
+///
+/// A panic escaping an `extern "system"` function aborts the whole app process,
+/// which is exactly the failure mode the in-app log cannot explain.  Catch it,
+/// log the payload to logcat + the UI, and return a safe fallback instead.
+fn guarded<T>(entry: &str, fallback: T, body: impl FnOnce() -> T) -> T {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)) {
+        Ok(value) => value,
+        Err(payload) => {
+            log::error!(
+                "[android] panic escaped {}: {}",
+                entry,
+                panic_text(payload.as_ref())
+            );
+            fallback
+        }
+    }
+}
+
 /// Forward one record to the in-app log view (called from any Rust thread).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub(crate) fn emit_to_ui(level: i32, message: &str) {
     let guard = match log_sink().lock() {
         Ok(g) => g,
@@ -63,16 +94,30 @@ pub extern "system" fn Java_com_wunelezi_mtkclient_NativeBridge_setUsbFd(
     vid: jint,
     pid: jint,
 ) -> jboolean {
-    if fd < 0 || vid < 0 || pid < 0 {
-        return JNI_FALSE;
-    }
-    set_android_usb_device(Some(AndroidUsbDevice {
-        fd,
-        vid: vid as u16,
-        pid: pid as u16,
-        generation: 0, // assigned by the registry
-    }));
-    JNI_TRUE
+    guarded("setUsbFd", JNI_FALSE, || {
+        if fd < 0 || vid < 0 || pid < 0 {
+            log::warn!(
+                "[android] rejected usb fd: fd={} vid={} pid={}",
+                fd,
+                vid,
+                pid
+            );
+            return JNI_FALSE;
+        }
+        set_android_usb_device(Some(AndroidUsbDevice {
+            fd,
+            vid: vid as u16,
+            pid: pid as u16,
+            generation: 0, // assigned by the registry
+        }));
+        log::info!(
+            "[android] usb fd registered: fd={} vid=0x{:04x} pid=0x{:04x}",
+            fd,
+            vid,
+            pid
+        );
+        JNI_TRUE
+    })
 }
 
 /// Forget the current device (called when Kotlin releases the connection).
@@ -81,7 +126,10 @@ pub extern "system" fn Java_com_wunelezi_mtkclient_NativeBridge_clearUsbFd(
     _env: JNIEnv,
     _class: JClass,
 ) {
-    set_android_usb_device(None);
+    guarded("clearUsbFd", (), || {
+        set_android_usb_device(None);
+        log::info!("[android] usb fd cleared");
+    })
 }
 
 /// Point the process working directory at the app's private storage.
@@ -94,20 +142,23 @@ pub extern "system" fn Java_com_wunelezi_mtkclient_NativeBridge_setWorkingDir(
     _class: JClass,
     path: JString,
 ) -> jboolean {
-    let Ok(path) = env.get_string(&path) else {
-        return JNI_FALSE;
-    };
-    let path = path.to_string_lossy().into_owned();
-    match std::env::set_current_dir(&path) {
-        Ok(()) => {
-            log::info!("[android] working directory: {}", path);
-            JNI_TRUE
+    guarded("setWorkingDir", JNI_FALSE, || {
+        let Ok(path) = env.get_string(&path) else {
+            log::error!("[android] setWorkingDir: path is not a valid JNI string");
+            return JNI_FALSE;
+        };
+        let path = path.to_string_lossy().into_owned();
+        match std::env::set_current_dir(&path) {
+            Ok(()) => {
+                log::info!("[android] working directory: {}", path);
+                JNI_TRUE
+            }
+            Err(e) => {
+                log::error!("[android] cannot chdir to {}: {}", path, e);
+                JNI_FALSE
+            }
         }
-        Err(e) => {
-            log::error!("[android] cannot chdir to {}: {}", path, e);
-            JNI_FALSE
-        }
-    }
+    })
 }
 
 /// Install (or clear, with `null`) the in-app log callback.
@@ -117,18 +168,29 @@ pub extern "system" fn Java_com_wunelezi_mtkclient_NativeBridge_setLogCallback(
     _class: JClass,
     callback: JObject,
 ) {
-    let mut slot = match log_sink().lock() {
-        Ok(s) => s,
-        Err(_) => return,
-    };
-    if callback.is_null() {
-        *slot = None;
-        return;
-    }
-    match (env.get_java_vm(), env.new_global_ref(callback)) {
-        (Ok(vm), Ok(target)) => *slot = Some(LogSink { vm, target }),
-        _ => *slot = None,
-    }
+    guarded("setLogCallback", (), || {
+        let mut slot = match log_sink().lock() {
+            Ok(s) => s,
+            Err(poisoned) => {
+                // A panic while holding this lock must not disable logging forever.
+                poisoned.into_inner()
+            }
+        };
+        if callback.is_null() {
+            *slot = None;
+            return;
+        }
+        match (env.get_java_vm(), env.new_global_ref(callback)) {
+            (Ok(vm), Ok(target)) => {
+                *slot = Some(LogSink { vm, target });
+                log::info!("[android] in-app log sink attached");
+            }
+            _ => {
+                *slot = None;
+                log::warn!("[android] failed to attach the in-app log sink");
+            }
+        }
+    })
 }
 
 /// Library version, shown in the app's status line.
@@ -137,11 +199,16 @@ pub extern "system" fn Java_com_wunelezi_mtkclient_NativeBridge_version<'local>(
     env: JNIEnv<'local>,
     _class: JClass<'local>,
 ) -> jstring {
-    let version = CString::new(env!("CARGO_PKG_VERSION")).unwrap_or_default();
-    match env.new_string(version.to_string_lossy()) {
-        Ok(s) => s.into_raw(),
-        Err(_) => std::ptr::null_mut(),
-    }
+    guarded("version", std::ptr::null_mut(), || {
+        let version = CString::new(env!("CARGO_PKG_VERSION")).unwrap_or_default();
+        match env.new_string(version.to_string_lossy()) {
+            Ok(s) => s.into_raw(),
+            Err(e) => {
+                log::error!("[android] cannot allocate version string: {}", e);
+                std::ptr::null_mut()
+            }
+        }
+    })
 }
 
 /// Run one CLI command (`["printgpt"]`, `["r","boot_a","boot.img"]`, …)
@@ -155,35 +222,48 @@ pub extern "system" fn Java_com_wunelezi_mtkclient_NativeBridge_run(
     _class: JClass,
     args: JObjectArray,
 ) -> jboolean {
-    if RUNNING.swap(true, Ordering::SeqCst) {
-        log::warn!("[android] a command is already running");
-        return JNI_FALSE;
-    }
-    if get_android_usb_device().is_none() {
-        RUNNING.store(false, Ordering::SeqCst);
-        log::error!("[android] no USB device registered; call setUsbFd first");
-        return JNI_FALSE;
-    }
+    guarded("run", JNI_FALSE, || {
+        if RUNNING.swap(true, Ordering::SeqCst) {
+            log::warn!("[android] a command is already running; rejecting new request");
+            return JNI_FALSE;
+        }
+        if get_android_usb_device().is_none() {
+            RUNNING.store(false, Ordering::SeqCst);
+            log::error!("[android] no USB device registered; call setUsbFd first");
+            return JNI_FALSE;
+        }
 
-    let len = env.get_array_length(&args).unwrap_or(0);
-    let mut argv = Vec::with_capacity(len as usize + 1);
-    argv.push("mtkclient-rs".to_string());
-    for i in 0..len {
-        if let Ok(obj) = env.get_object_array_element(&args, i) {
-            if let Ok(s) = env.get_string(&JString::from(obj)) {
-                argv.push(s.to_string_lossy().into_owned());
+        let len = env.get_array_length(&args).unwrap_or(0);
+        let mut argv = Vec::with_capacity(len as usize + 1);
+        argv.push("mtkclient-rs".to_string());
+        for i in 0..len {
+            match env.get_object_array_element(&args, i) {
+                Ok(obj) => match env.get_string(&JString::from(obj)) {
+                    Ok(s) => argv.push(s.to_string_lossy().into_owned()),
+                    Err(e) => log::warn!("[android] argv[{}] is not a string: {}", i, e),
+                },
+                Err(e) => log::warn!("[android] argv[{}] is missing: {}", i, e),
             }
         }
-    }
+        log::info!("[android] run: {}", argv.join(" "));
 
-    crate::cancel::reset();
-    std::thread::spawn(move || {
-        if let Err(e) = crate::run_with_args(argv) {
-            log::error!("[android] command failed: {}", e);
-        }
-        RUNNING.store(false, Ordering::SeqCst);
-    });
-    JNI_TRUE
+        crate::cancel::reset();
+        std::thread::spawn(move || {
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                crate::run_with_args(argv)
+            }));
+            match outcome {
+                Ok(Ok(())) => log::info!("[android] command finished"),
+                Ok(Err(e)) => log::error!("[android] command failed: {}", e),
+                Err(payload) => log::error!(
+                    "[android] command panicked: {}",
+                    panic_text(payload.as_ref())
+                ),
+            }
+            RUNNING.store(false, Ordering::SeqCst);
+        });
+        JNI_TRUE
+    })
 }
 
 /// Whether a command is currently running.
@@ -205,7 +285,8 @@ pub extern "system" fn Java_com_wunelezi_mtkclient_NativeBridge_cancel(
     _env: JNIEnv,
     _class: JClass,
 ) {
-    crate::cancel::request_cancel();
+    log::warn!("[android] cancel requested");
+    guarded("cancel", (), || crate::cancel::request_cancel())
 }
 
 /// Second tap: stop immediately (mirrors the desktop double Ctrl+C).
@@ -214,5 +295,6 @@ pub extern "system" fn Java_com_wunelezi_mtkclient_NativeBridge_forceCancel(
     _env: JNIEnv,
     _class: JClass,
 ) {
-    crate::cancel::request_force_cancel();
+    log::warn!("[android] force cancel requested");
+    guarded("forceCancel", (), || crate::cancel::request_force_cancel())
 }

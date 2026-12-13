@@ -147,6 +147,7 @@ class MtkController(private val activity: ComponentActivity) {
                         openAndRegister(dev)
                         if (pendingCommand != null) launchPending()
                     } else {
+                        appendLogLine(LOG_ERROR, "USB 授权被拒绝")
                         state.statusText = activity.getString(R.string.usb_permission_denied)
                         if (pendingCommand != null) {
                             pendingCommand = null
@@ -179,6 +180,8 @@ class MtkController(private val activity: ComponentActivity) {
         state.workDir = workDir.absolutePath
         NativeBridge.setWorkingDir(state.workDir)
         registerReceiver()
+        appendLogLine(LOG_INFO, "MTK 工具箱启动，Rust 核心 ${state.rustVersion}")
+        appendLogLine(LOG_INFO, "工作目录：${state.workDir}")
         handler.post(ticker)
         requestNotificationPermission()
     }
@@ -206,6 +209,7 @@ class MtkController(private val activity: ComponentActivity) {
         pendingCommand = cmd
         sawError = false
         state.currentCommand = cmd
+        appendLogLine(LOG_INFO, "执行命令：$cmd")
         state.phase = Phase.SCANNING
         state.countdown = (AUTO_CONNECT_WINDOW_MS / 1000L).toInt()
         state.statusText = activity.getString(R.string.status_scanning, state.countdown)
@@ -226,6 +230,7 @@ class MtkController(private val activity: ComponentActivity) {
 
     fun cancel() {
         if (!NativeBridge.isRunning()) return
+        appendLogLine(LOG_WARN, "请求停止：${state.currentCommand}")
         NativeBridge.cancel()
         state.statusText = activity.getString(R.string.action_stop)
         // Rust stops at the next safe point; escalate if it does not.
@@ -240,6 +245,7 @@ class MtkController(private val activity: ComponentActivity) {
      */
     fun refresh() {
         state.rustVersion = runCatching { NativeBridge.version() }.getOrDefault("?")
+        appendLogLine(LOG_INFO, "手动刷新设备状态")
         // A pending scan or an active command owns the USB session; refreshing
         // would tear down the fd it is about to hand to Rust.
         if (NativeBridge.isRunning() || pendingCommand != null) {
@@ -347,12 +353,17 @@ class MtkController(private val activity: ComponentActivity) {
         state.statusText = activity.getString(
             if (sawError) R.string.status_failed else R.string.status_done
         )
+        appendLogLine(
+            if (sawError) LOG_ERROR else LOG_INFO,
+            if (sawError) "命令结束：存在错误" else "命令结束：成功"
+        )
         state.currentCommand = ""
     }
 
     private fun openAndRegister(dev: UsbDevice): Boolean {
         val conn = runCatching { usb.openDevice(dev) }.getOrNull()
         if (conn == null) {
+            appendLogLine(LOG_ERROR, "无法打开 USB 设备：${dev.deviceName}")
             state.statusText = activity.getString(R.string.usb_open_failed)
             return false
         }
@@ -360,6 +371,7 @@ class MtkController(private val activity: ComponentActivity) {
         connection = conn
         device = dev
         if (!NativeBridge.setUsbFd(conn.fileDescriptor, dev.vendorId, dev.productId)) {
+            appendLogLine(LOG_ERROR, "USB fd 注册失败：${dev.vendorId}:${dev.productId}")
             state.statusText = activity.getString(R.string.usb_register_failed)
             dropDevice(keepStatus = true)
             return false
@@ -368,6 +380,11 @@ class MtkController(private val activity: ComponentActivity) {
         state.deviceReady = true
         state.deviceLabel = activity.getString(
             R.string.device_registered, dev.vendorId, dev.productId
+        )
+        appendLogLine(
+            LOG_INFO,
+            "USB 设备已连接：${dev.productName ?: dev.deviceName} " +
+                "(VID=0x%04X PID=0x%04X)".format(dev.vendorId, dev.productId)
         )
         if (state.phase == Phase.SCANNING) state.statusText = activity.getString(R.string.status_connecting)
         acquireWakeLock()
