@@ -1,5 +1,7 @@
 package com.wunelezi.mtkclient
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -34,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -81,8 +85,9 @@ import top.yukonga.miuix.kmp.icon.icons.useful.Scan
 import top.yukonga.miuix.kmp.icon.icons.useful.Update
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.Colors
-import top.yukonga.miuix.kmp.theme.darkColorScheme
+import top.yukonga.miuix.kmp.theme.lightColorScheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -144,7 +149,7 @@ fun MainScreen(ctl: MtkController) {
     }
 
     MiuixTheme(
-        colors = navyColorScheme()
+        colors = mtkLightColors()
     ) {
         Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
@@ -416,15 +421,6 @@ private fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
 
 // -------------------------------------------------------------- permission ---
 
-private data class AccessSnapshot(
-    val installed: Boolean,
-    val running: Boolean,
-    val granted: Boolean,
-    val serverUid: Int
-)
-
-private const val SHIZUKU_REQUEST_CODE = 0x5A1
-
 @Composable
 private fun PermissionPage(
     ctl: MtkController,
@@ -432,39 +428,16 @@ private fun PermissionPage(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var version by remember { mutableIntStateOf(0) }
-    // Binder calls (ping / permission / uid) must not run on the main thread:
-    // a slow or restarting Shizuku server would otherwise jank the page.
-    var snapshot by remember { mutableStateOf<AccessSnapshot?>(null) }
-    var root by remember { mutableStateOf<Boolean?>(null) }
+    // Root probe / loopback handshake must never run on the main thread.
+    var snapshot by remember { mutableStateOf<ActivationManager.State?>(null) }
+    var busy by remember { mutableStateOf(false) }
 
     LaunchedEffect(version) {
-        snapshot = withContext(Dispatchers.IO) {
-            val running = ShizukuHelper.available()
-            AccessSnapshot(
-                installed = ShizukuHelper.installed(context),
-                running = running,
-                granted = running && ShizukuHelper.permissionGranted(),
-                serverUid = if (running) ShizukuHelper.serverUid() else -1
-            )
-        }
-        root = withContext(Dispatchers.IO) { ShizukuHelper.hasRoot(context) }
+        snapshot = withContext(Dispatchers.IO) { ActivationManager.snapshot(context) }
     }
     val access = snapshot
-
-    DisposableEffect(Unit) {
-        val listener: (Int, Boolean) -> Unit = { _, granted ->
-            version++
-            ctl.toast(
-                context.getString(
-                    if (granted) R.string.access_shizuku_granted
-                    else R.string.access_shizuku_denied
-                )
-            )
-        }
-        ShizukuHelper.addPermissionListener(listener)
-        onDispose { ShizukuHelper.removePermissionListener(listener) }
-    }
 
     Column(
         modifier = modifier
@@ -472,18 +445,7 @@ private fun PermissionPage(
             .imePadding()
             .padding(bottom = 24.dp)
     ) {
-        SmallTitle(stringResource(R.string.section_access))
-        Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp), cornerRadius = 22.dp) {
-            Text(
-                text = stringResource(R.string.access_intro),
-                fontSize = 12.sp,
-                lineHeight = 18.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(16.dp)
-            )
-        }
-
-        SmallTitle(stringResource(R.string.access_shizuku))
+        SmallTitle(stringResource(R.string.section_access_status))
         Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp), cornerRadius = 22.dp) {
             Column(Modifier.padding(16.dp)) {
                 if (access == null) {
@@ -495,64 +457,24 @@ private fun PermissionPage(
                     Spacer(Modifier.height(12.dp))
                 }
                 AccessLine(
-                    label = stringResource(R.string.access_shizuku),
-                    value = if (access == null) "…" else stringResource(
-                        if (access.installed) R.string.access_shizuku_installed
-                        else R.string.access_shizuku_missing
-                    ),
-                    ok = access?.installed == true
+                    label = stringResource(R.string.access_channel),
+                    value = when {
+                        access == null -> "…"
+                        access.rootAvailable -> stringResource(R.string.access_channel_root)
+                        access.shellRunning -> stringResource(R.string.access_channel_shell)
+                        else -> stringResource(R.string.access_channel_none)
+                    },
+                    ok = access?.activated == true
                 )
-                Spacer(Modifier.height(8.dp))
-                AccessLine(
-                    label = stringResource(R.string.access_shizuku_running),
-                    value = if (access == null) "…" else stringResource(
-                        if (access.running) R.string.access_shizuku_running
-                        else R.string.access_shizuku_stopped
-                    ),
-                    ok = access?.running == true
-                )
-                Spacer(Modifier.height(8.dp))
-                AccessLine(
-                    label = stringResource(R.string.access_shizuku_granted),
-                    value = if (access == null) "…" else stringResource(
-                        if (access.granted) R.string.access_shizuku_granted
-                        else R.string.access_shizuku_denied
-                    ),
-                    ok = access?.granted == true
-                )
-                if (access?.running == true) {
+                if (access?.activated == true) {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = stringResource(R.string.access_shizuku_uid, access.serverUid),
+                        text = stringResource(R.string.access_uid, access.uid),
                         fontSize = 11.sp,
                         color = MiuixTheme.colorScheme.onBackgroundVariant
                     )
                 }
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(
-                        text = stringResource(R.string.access_request),
-                        onClick = {
-                            if (access?.running != true) {
-                                ctl.toast(context.getString(R.string.access_shizuku_missing_toast))
-                            } else {
-                                ShizukuHelper.requestPermission(SHIZUKU_REQUEST_CODE)
-                                ctl.toast(context.getString(R.string.access_requested))
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(
-                        text = stringResource(R.string.access_open_shizuku),
-                        onClick = {
-                            if (!ShizukuHelper.openShizuku(context)) {
-                                ctl.toast(context.getString(R.string.access_open_failed))
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
                 TextButton(
                     text = stringResource(R.string.access_refresh),
                     onClick = { version++ },
@@ -563,17 +485,100 @@ private fun PermissionPage(
 
         SmallTitle(stringResource(R.string.access_root))
         Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp), cornerRadius = 22.dp) {
-            Text(
-                text = when (root) {
-                    true -> stringResource(R.string.access_root_yes)
-                    false -> stringResource(R.string.access_root_no)
-                    null -> "…"
-                },
-                fontSize = 12.sp,
-                lineHeight = 18.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(16.dp)
-            )
+            Column(Modifier.padding(16.dp)) {
+                Text(
+                    text = stringResource(
+                        if (access?.rootAvailable == true) R.string.access_root_yes
+                        else R.string.access_root_no
+                    ),
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = {
+                        if (busy) return@Button
+                        busy = true
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) { ActivationManager.activateRoot() }
+                            busy = false
+                            ctl.toast(
+                                context.getString(
+                                    if (ok) R.string.access_root_done
+                                    else R.string.access_root_failed
+                                )
+                            )
+                            version++
+                        }
+                    },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.access_root_activate))
+                }
+            }
+        }
+
+        SmallTitle(stringResource(R.string.access_shell))
+        Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp), cornerRadius = 22.dp) {
+            Column(Modifier.padding(16.dp)) {
+                Text(
+                    text = stringResource(R.string.access_shell_hint),
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = access?.command ?: "…",
+                    fontSize = 10.sp,
+                    lineHeight = 15.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = MiuixTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        text = stringResource(R.string.access_copy_cmd),
+                        onClick = {
+                            val command = access?.command
+                            if (command.isNullOrBlank()) {
+                                ctl.toast(context.getString(R.string.access_shell_missing_toast))
+                                return@TextButton
+                            }
+                            val cm = context.getSystemService(ClipboardManager::class.java)
+                            cm.setPrimaryClip(ClipData.newPlainText("mtk-activate", command))
+                            ctl.toast(context.getString(R.string.access_copied))
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        text = stringResource(R.string.access_regen),
+                        onClick = {
+                            scope.launch {
+                                withContext(Dispatchers.IO) { ActivationManager.regenerate(context) }
+                                ctl.toast(context.getString(R.string.access_regenerated))
+                                version++
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(
+                        if (access?.shellRunning == true) R.string.access_shell_running
+                        else R.string.access_shell_stopped
+                    ),
+                    fontSize = 11.sp,
+                    color = if (access?.shellRunning == true) {
+                        Color(0xFF16A34A)
+                    } else {
+                        MiuixTheme.colorScheme.onBackgroundVariant
+                    }
+                )
+            }
         }
 
         SmallTitle(stringResource(R.string.section_permission_tip))
@@ -914,31 +919,40 @@ private fun LogCard(ctl: MtkController) {
                 )
             }
 
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
 
-            if (state.logs.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.log_empty),
-                    fontSize = 11.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 18.dp)
-                )
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(232.dp)
-                        .padding(horizontal = 12.dp)
-                ) {
-                    items(state.logs) { line ->
-                        Text(
-                            text = "${tagOf(line.level)} ${line.text}",
-                            fontSize = 10.5.sp,
-                            lineHeight = 15.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = colorOf(line.level)
-                        )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF1C1E26))
+                    .padding(vertical = 12.dp)
+            ) {
+                if (state.logs.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.log_empty),
+                        fontSize = 11.sp,
+                        color = Color(0xFF9CA3AF),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp)
+                    )
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(232.dp)
+                            .padding(horizontal = 12.dp)
+                    ) {
+                        items(state.logs) { line ->
+                            Text(
+                                text = "${tagOf(line.level)} ${line.text}",
+                                fontSize = 10.5.sp,
+                                lineHeight = 15.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = colorOf(line.level)
+                            )
+                        }
                     }
                 }
             }
@@ -948,10 +962,10 @@ private fun LogCard(ctl: MtkController) {
 
 @Composable
 private fun colorOf(level: Int): Color = when (level) {
-    MtkController.LOG_ERROR -> Color(0xFFD14343)
-    MtkController.LOG_WARN -> Color(0xFFC98A00)
-    MtkController.LOG_INFO -> MiuixTheme.colorScheme.onSurfaceSecondary
-    else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+    MtkController.LOG_ERROR -> Color(0xFFF87171)
+    MtkController.LOG_WARN -> Color(0xFFFBBF24)
+    MtkController.LOG_INFO -> Color(0xFFE5E7EB)
+    else -> Color(0xFF9CA3AF)
 }
 
 private fun tagOf(level: Int): String = when (level) {
@@ -994,17 +1008,17 @@ private fun RebootChoices(onPick: (String) -> Unit) {
  * #7AA2FF 主色 / #5AFFB4 成功 / #FFD246 警告），配合星球图标统一整体观感。
  */
 @Composable
-private fun navyColorScheme(): Colors = darkColorScheme(
-    primary = Color(0xFF7AA2FF),
-    onPrimary = Color(0xFF0B1020),
-    secondary = Color(0xFF5AFFB4),
-    onSecondary = Color(0xFF062015),
-    background = Color(0xFF0B1020),
-    onBackground = Color(0xFFDCE6FA),
-    onBackgroundVariant = Color(0xFF8A99B8),
-    surface = Color(0xFF161D31),
-    onSurface = Color(0xFFDCE6FA),
-    surfaceVariant = Color(0xFF1E2740),
-    outline = Color(0xFF2A3550),
-    dividerLine = Color(0xFF2A3550),
+private fun mtkLightColors(): Colors = lightColorScheme(
+    primary = Color(0xFF2563EB),
+    onPrimary = Color.White,
+    secondary = Color(0xFF16A34A),
+    onSecondary = Color.White,
+    background = Color(0xFFF5F7FA),
+    onBackground = Color(0xFF14161E),
+    onBackgroundVariant = Color(0xFF6B7280),
+    surface = Color.White,
+    onSurface = Color(0xFF14161E),
+    surfaceVariant = Color(0xFFEEF0F4),
+    outline = Color(0xFFDADCE0),
+    dividerLine = Color(0xFFE5E7EB),
 )

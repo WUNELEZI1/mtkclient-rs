@@ -15,8 +15,8 @@ android {
         applicationId = "com.wunelezi.mtkclient"
         minSdk = 29  // Android 10
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.5.0"
+        versionCode = 8
+        versionName = "0.6.0"
 
         ndk {
             // Must match the ABI produced by cargo/NDK.
@@ -91,10 +91,8 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics:1.8.2")
     implementation("top.yukonga.miuix.kmp:miuix-android:0.4.9")
 
-    // Shizuku: shell (uid 2000) channel used to automate the OEM USB permission
-    // dialog. `provider` is required by the api artifact at runtime.
-    implementation("dev.rikka.shizuku:api:13.1.5")
-    implementation("dev.rikka.shizuku:provider:13.1.5")
+    // 权限激活完全内置：Root 走 su，免 Root 走一次 ADB 命令拉起 ShellServer，
+    // 不再依赖 Shizuku 客户端。
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")

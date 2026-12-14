@@ -15,7 +15,8 @@ import org.robolectric.annotation.Config
 /**
  * JVM smoke test (Robolectric): composes the real MainActivity and drives the
  * bottom navigation. It proves the Miuix theme, strings and both destinations
- * inflate without crashing; it cannot exercise Shizuku, root or USB.
+ * inflate without crashing; it cannot exercise the built-in activation
+ * channels (root / ADB helper) or USB.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xhdpi")
@@ -43,10 +44,10 @@ class MainScreenSmokeTest {
     @Test
     fun bottomNavigationSwitchesToPermissionPage() {
         compose.onNodeWithContentDescription("权限").performClick()
-        compose.onNodeWithText("Shell 权限激活").assertIsDisplayed()
-        compose.onAllNodesWithText("Shizuku")[0].assertIsDisplayed()
-        compose.onNodeWithText("Root").assertIsDisplayed()
-        compose.onNodeWithText("USB 授权").assertIsDisplayed()
+        compose.onNodeWithText("激活状态").assertIsDisplayed()
+        compose.onNodeWithText("Root 激活").assertExists()
+        compose.onNodeWithText("ADB 激活（免 Root）").assertExists()
+        compose.onNodeWithText("USB 授权").assertExists()
 
         compose.onNodeWithContentDescription("主页").performClick()
         compose.onNodeWithText("快捷操作").assertIsDisplayed()

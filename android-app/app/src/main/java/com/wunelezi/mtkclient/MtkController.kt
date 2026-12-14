@@ -417,25 +417,24 @@ class MtkController(private val activity: ComponentActivity) {
         )
         usb.requestPermission(dev, pi)
         // Some OEM ROMs render the USB prompt without a tappable "allow" (or the
-        // dialog is suppressed entirely). If Shizuku is up and granted, click it
-        // for the user; UsbManager stays the authority for the actual grant.
-        if (ShizukuHelper.available() && ShizukuHelper.permissionGranted()) {
-            Thread {
-                runCatching {
-                    Thread.sleep(700)
-                    val clicked = ShizukuHelper.approveUsbDialog()
-                    handler.post {
-                        appendLogLine(
-                            0x3,
-                            activity.getString(
-                                if (clicked) R.string.shizuku_dialog_clicked
-                                else R.string.shizuku_dialog_missing
-                            )
+        // dialog is suppressed entirely). When the built-in root/ADB channel is
+        // active, click it for the user; UsbManager stays the authority.
+        Thread {
+            if (!ActivationManager.isActivated(activity)) return@Thread
+            runCatching {
+                Thread.sleep(700)
+                val clicked = ActivationManager.approveUsbDialog(activity)
+                handler.post {
+                    appendLogLine(
+                        0x3,
+                        activity.getString(
+                            if (clicked) R.string.shell_dialog_clicked
+                            else R.string.shell_dialog_missing
                         )
-                    }
+                    )
                 }
-            }.start()
-        }
+            }
+        }.start()
     }
 
     private fun registerReceiver() {
