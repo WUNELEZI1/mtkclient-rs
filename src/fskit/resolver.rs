@@ -43,7 +43,7 @@ impl FscryptResolver for FsToolkitFscryptResolver {
         check_size("encrypted filename", raw.len() as u64, MAX_NAME_BYTES)?;
         if raw.is_empty() {
             return Err(FsError::InvalidInput(format!(
-                "inode {inode} 没有目录项名称"
+                                "inode {inode} has no directory entry name"
             )));
         }
         Ok(raw)

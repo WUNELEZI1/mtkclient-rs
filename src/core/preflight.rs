@@ -19,7 +19,7 @@
 //! - This module **never fabricates** a device capability or a health value:
 //!   it only decides from the inputs it is given.
 //!
-//! Wiring the real EXT_CSD read channel is a separate,真机-dependent step;
+//! Wiring the real EXT_CSD read channel is a separate, hardware-dependent step;
 //! this framework is fully verifiable in simulation meanwhile.
 
 use super::flash_health::{FlashHealth, HealthGrade};

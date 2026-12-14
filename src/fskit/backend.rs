@@ -97,12 +97,12 @@ impl FsToolkitBackend {
             }
             ToolkitKind::Sparse => Err(Self::sparse_is_container()),
             // Upstream added an explicit Unknown arm; nothing can be parsed.
-            ToolkitKind::Unknown => Err(FsError::InvalidInput("无法识别镜像类型".to_string())),
+                        ToolkitKind::Unknown => Err(FsError::InvalidInput("unrecognized image type".to_string())),
         }
     }
 
     fn sparse_is_container() -> FsError {
-        FsError::InvalidInput("sparse 是容器，需先展开为线性镜像再解析文件系统".to_string())
+                FsError::InvalidInput("sparse is a container; expand to a linear image before parsing the filesystem".to_string())
     }
 
     /// Rebuild an image from a node tree via the matching write-side backend.
@@ -121,7 +121,7 @@ impl FsToolkitBackend {
             FsKind::Sparse => return Err(Self::sparse_is_container()),
             FsKind::Unknown => {
                 return Err(FsError::InvalidInput(
-                    "无法确定目标文件系统类型".to_string(),
+                                        "cannot determine the target filesystem type".to_string(),
                 ));
             }
         }
@@ -191,7 +191,7 @@ impl FsBackend for FsToolkitBackend {
 
     fn fscrypt_context_by_inode(&self, image: &[u8], inode: u64) -> Result<Vec<u8>, FsError> {
         let ctx = Self::with_reader(image, |r| r.fscrypt_context_by_inode(inode))?;
-        ctx.ok_or_else(|| FsError::InvalidInput(format!("inode {inode} 没有 fscrypt 策略上下文")))
+                ctx.ok_or_else(|| FsError::InvalidInput(format!("inode {inode} has no fscrypt policy context")))
     }
 
     fn fs_uuid(&self, image: &[u8]) -> Result<[u8; 16], FsError> {
@@ -209,7 +209,7 @@ impl FsBackend for FsToolkitBackend {
         let parsed = parse_overlay_spec(spec)?;
         if parsed.kind != kind {
             return Err(FsError::InvalidInput(format!(
-                "spec 声明的文件系统 {} 与目标 {} 不一致",
+                                "filesystem {} declared by the spec does not match the target {}",
                 parsed.kind.as_str(),
                 kind.as_str()
             )));
@@ -284,7 +284,7 @@ impl<'a> SpecReader<'a> {
             .pos
             .checked_add(len)
             .filter(|&e| e <= self.data.len())
-            .ok_or_else(|| FsError::InvalidInput("overlay spec 截断".to_string()))?;
+                        .ok_or_else(|| FsError::InvalidInput("overlay spec truncated".to_string()))?;
         let slice = &self.data[self.pos..end];
         self.pos = end;
         Ok(slice)
@@ -312,7 +312,7 @@ fn parse_overlay_spec(spec: &[u8]) -> Result<OverlaySpec, FsError> {
     let mut r = SpecReader { data: spec, pos: 0 };
     if r.take(4)? != SPEC_MAGIC {
         return Err(FsError::InvalidInput(
-            "overlay spec 魔数错误（期望 FSOV）".to_string(),
+                        "overlay spec bad magic (expected FSOV)".to_string(),
         ));
     }
     let kind = match r.u8()? {
@@ -321,7 +321,7 @@ fn parse_overlay_spec(spec: &[u8]) -> Result<OverlaySpec, FsError> {
         2 => FsKind::Erofs,
         other => {
             return Err(FsError::InvalidInput(format!(
-                "overlay spec 文件系统类型非法: {other}"
+                                "overlay spec invalid filesystem type: {other}"
             )));
         }
     };
@@ -333,7 +333,7 @@ fn parse_overlay_spec(spec: &[u8]) -> Result<OverlaySpec, FsError> {
         let mode = r.u16()?;
         let path_len = r.u32()? as usize;
         let path = String::from_utf8(r.take(path_len)?.to_vec())
-            .map_err(|_| FsError::InvalidInput("overlay 路径不是合法 UTF-8".to_string()))?;
+                        .map_err(|_| FsError::InvalidInput("overlay path is not valid UTF-8".to_string()))?;
         let data_len = r.u32()? as usize;
         let data = r.take(data_len)?.to_vec();
 
@@ -347,7 +347,7 @@ fn parse_overlay_spec(spec: &[u8]) -> Result<OverlaySpec, FsError> {
             ),
             other => {
                 return Err(FsError::InvalidInput(format!(
-                    "overlay 节点类型非法: {other}"
+                                        "overlay invalid node type: {other}"
                 )));
             }
         };
