@@ -6,13 +6,13 @@
 //! - `dump`           — image extraction such as dumppreloader
 //! - `io`             — IO commands such as r/w/e/reboot/slot
 //! - `partition_table` — partition table commands such as printgpt / rl / wl
-//! - `handle`         — single-command entry handle_command (Phase1/Phase2)
+//! - `handle`         — single-command entry handle_command (handshake + dispatch)
 //! - `dispatch`       — unified dispatch via dispatch_cmd / execute_single_command
 //! - `zyb`            — zyb subcommand handling via handle_zyb_command
 //!
 //! Top-level entry points:
 //! - `print_help`       — print help information
-//! - `handle_command`   — single-command entry (Phase1 dump/bypass + Phase2 DA commands)
+//! - `handle_command`   — single-command entry (dump/bypass + DA commands)
 
 pub mod argparse;
 pub mod bootimg;

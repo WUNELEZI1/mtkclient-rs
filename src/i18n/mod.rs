@@ -241,7 +241,7 @@ mod tests {
         set(Lang::En);
         assert_eq!(t("log_da_loaded"), "DA loaded");
         set(Lang::ZhCn);
-                assert_eq!(t("log_da_loaded"), "DA 加载完成");
+        assert_eq!(t("log_da_loaded"), "DA 加载完成");
         set(Lang::Fr);
         assert_eq!(t("log_da_loaded"), "DA chargé");
         set(Lang::En);

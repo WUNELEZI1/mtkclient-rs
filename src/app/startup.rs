@@ -57,7 +57,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     crate::cancel::install_ctrlc_handler();
-    // Phase 1.5.3: on an abnormal panic, re-save the last confirmed write checkpoint so the
+    // On an abnormal panic, re-save the last confirmed write checkpoint so the
     // crash point survives and print a one-line resume hint. Never resumes automatically.
     crate::ops::self_heal::install_panic_hook();
 
@@ -70,7 +70,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     let help_pos = argv.iter().position(|a| a == "help");
     let helpall_pos = argv.iter().position(|a| a == "helpall");
 
-    // Phase 4.3: helpall prints the full help plus the extended-options cheat sheet.
+    // `helpall` prints the full help plus the extended-options cheat sheet.
     if helpall_pos.is_some() {
         crate::cmd::print_help_all();
         return Ok(());
@@ -161,7 +161,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         app_config.log_level
     };
 
-    // Phase 3.1: initialize the process-wide ring log (first call wins, fixed capacity). Default ~5MB.
+    // Initialize the process-wide ring log (first call wins, fixed capacity). Default ~5MB.
     crate::app::log_ring::init(
         cli.trace_capacity
             .unwrap_or(crate::app::log_ring::DEFAULT_RING_CAPACITY),
@@ -201,7 +201,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     // The global max level takes the maximum of the per-module filter directives (nusb=Warn may exceed the default)
     log::set_max_level(std::cmp::max(log_level, log::LevelFilter::Warn));
 
-    // Phase 3.1: held until function end (including `?` propagation); exports ring log on normal exit.
+    // Held until function end (including `?` propagation); exports ring log on normal exit.
     let _trace_dump_guard = trace_guard::TraceDumpGuard {
         path: cli.dump_trace.as_ref().map(std::path::PathBuf::from),
     };
@@ -213,7 +213,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    // Phase 1.5.3: startup self-heal discovery. Advisory only — list unfinished breakpoints
+    // Startup self-heal discovery. Advisory only — list unfinished breakpoints
     // found in the working directory and show the exact re-run hint. Never resumes by itself,
     // and stays silent under --quiet so scripts are unaffected.
     if !cli.quiet {
@@ -292,7 +292,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    // Phase 4.3: serial — enumerate local COM ports (offline, no device handshake).
+    // `serial` — enumerate local COM ports (offline, no device handshake).
     if cmd == "serial" {
         return crate::cmd::serial::cmd_serial().map_err(|e| e.to_string().into());
     }
@@ -353,7 +353,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         return cmd_avb_offline(&app_config.cmd_args);
     }
 
-    // Phase 3.2: replay <file.jsonl> — offline analysis of traces exported by --dump-trace (no device).
+    // `replay <file.jsonl>` — offline analysis of traces exported by --dump-trace (no device).
     if cmd == "replay" {
         let path = app_config
             .cmd_args

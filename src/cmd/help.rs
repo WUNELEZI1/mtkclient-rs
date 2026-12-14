@@ -211,7 +211,7 @@ pub fn print_help() {
     );
 }
 
-/// Extended options cheat sheet (Phase 4.3 helpall).
+/// Extended options cheat sheet (`helpall`).
 ///
 /// Lists newer/diagnostic flags not covered by `print_help()`; pure data table, easy to test for completeness.
 pub(crate) const EXTENDED_OPTIONS: &[(&str, &str)] = &[

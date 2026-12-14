@@ -6,7 +6,7 @@
 //! system" foundation: a new planner only has to implement the trait and register
 //! a [`PlanDomain`] — the drive loop, scoring and rendering stay unchanged.
 //!
-//! **M0 is deliberately not registered.** The R9 solver has its own strict,
+//! **The baseline solver is deliberately not registered.** It has its own strict,
 //! write-class-excluded semantics; folding it into the generic registry would
 //! dilute its proof. Callers drive M0 directly via [`crate::planning::m0`].
 //!

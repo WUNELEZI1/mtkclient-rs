@@ -1,4 +1,4 @@
-//! `--replay`: offline replay/analysis of JSONL traces (Phase 3.2).
+//! `--replay`: offline replay/analysis of JSONL traces.
 //!
 //! Input: JSONL exported by `--dump-trace` (one `LogEntry` per line), or a hand-built trace.
 //! Capabilities (all pure functions, zero device dependency):

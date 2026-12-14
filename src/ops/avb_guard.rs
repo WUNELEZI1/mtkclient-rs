@@ -1,4 +1,4 @@
-//! Post-write AVB verification status check (Phase 1.3).
+//! Post-write AVB verification status check.
 //!
 //! After flashing partitions that participate in AVB verification (such as `boot` /
 //! `system`), if device verification is still enabled the boot will fail: at best it

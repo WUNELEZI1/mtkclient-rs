@@ -7,7 +7,7 @@ use super::state::{mode_label, real_device_state};
 
 /// Execute an op through the capability-driven path (on real hardware).
 ///
-/// Uses the same chain as `printgpt`: RealSession (DA already uploaded by Phase1) → Executor →
+/// Uses the same chain as `printgpt`: RealSession (DA already uploaded by the initial handshake) → Executor →
 /// Orchestrator decisions → step execution + capability checks. Confirmation comes from `--yes` (auto-approve) or interactive y/N.
 pub(crate) fn run_op<O: crate::ops::Op>(
     da: &mut DAXFlash,

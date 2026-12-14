@@ -1,6 +1,6 @@
-//! Fixed-capacity ring buffer (base data structure for Phase 3 fail_trace).
+//! Fixed-capacity ring buffer (base data structure for fail_trace).
 //!
-//! Design constraints (from the Phase 3 roadmap):
+//! Design constraints:
 //! - **Fixed memory ceiling**: under a 5MB budget, allocated once at construction, never grows;
 //! - **Continuous sequence**: even when overwritten, seq keeps increasing (detects missed/replay gaps);
 //! - **Never truncate silently**: a failed write (capacity 0) returns an error, never fakes success.
@@ -38,7 +38,7 @@ impl std::fmt::Display for RingError {
     }
 }
 
-#[allow(dead_code)] // Phase 3 skeleton API: fail_trace/replay not wired yet, interface first
+#[allow(dead_code)] // Skeleton API: fail_trace/replay not wired yet, interface first
 impl<T> RingBuffer<T> {
     /// Create a ring buffer of `capacity` (single allocation).
     pub fn new(capacity: usize) -> Self {

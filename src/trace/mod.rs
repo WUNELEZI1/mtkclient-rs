@@ -1,17 +1,17 @@
-//! Observability and failure replay (Phase 3 skeleton).
+//! Observability and failure replay.
 //!
 //! Dependency direction: `trace` is a pure data layer, referencing no `da` / `transport` / `usb`,
 //! so it can be written by Executor and read by log/replay without breaking layering.
 //!
 //! Currently landed: `ring` (fixed-capacity ring buffer, full implementation + tests).
-//! Phase 3.2 adds `fail_trace` / `replay` here.
+//! `fail_trace` / `replay` are added here.
 
 pub mod log_entry;
 pub mod replay;
 pub mod ring;
 
-#[allow(unused_imports)] // used by Phase 3.2 replay and diagnostic export
+#[allow(unused_imports)] // used by replay and diagnostic export
 pub use log_entry::{EntryLevel, EntryParseError, LogEntry};
 #[allow(unused_imports)]
-// Phase 3 skeleton API, for later fail_trace/Replay and diagnostic commands
+// Skeleton API, for later fail_trace/replay and diagnostic commands
 pub use ring::{RingBuffer, RingError, Sequenced};

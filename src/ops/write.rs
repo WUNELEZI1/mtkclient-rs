@@ -75,7 +75,7 @@ impl Op for WriteOp {
             )?;
         }
 
-        // Resume: dual check of GPT hash + chunk CRCs (Phase 1.2)
+        // Resume: dual check of GPT hash + chunk CRCs
         // A changed device GPT means the layout may differ, so addresses are untrusted → abort instead of resuming.
         let gpt_crc = ctx.session.gpt().map(super::checkpoint::crc32).unwrap_or(0);
         let cp =
@@ -148,7 +148,7 @@ impl Op for WriteOp {
                         };
                         match c.save(&file) {
                             Ok(()) => {
-                                // Phase 1.5.3: register the just-persisted snapshot so a panic hook
+                                // Register the just-persisted snapshot so a panic hook
                                 // can re-save it; only fully-persisted data is ever registered.
                                 super::self_heal::register_checkpoint(&c, &file);
                             }
@@ -211,7 +211,7 @@ impl Op for WriteOp {
         WriteCheckpoint::clear(&self.file);
         super::self_heal::clear_checkpoint();
 
-        // Phase 1.3: after writing an AVB-protected partition run a forced check; warn in red if verify is on (non-blocking).
+        // After writing an AVB-protected partition run a forced check; warn in red if verify is on (non-blocking).
         super::avb_guard::warn_after_write(ctx.session, &self.part);
 
         info!(

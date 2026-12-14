@@ -107,7 +107,7 @@ pub fn dispatch_cmd(
     Ok(())
 }
 
-/// Execute a single DA command (no Phase1/Phase2 handling)
+/// Execute a single DA command (no handshake or dispatch handling)
 ///
 /// Thin wrapper: delegates actual dispatch to `dispatch_cmd`.
 pub fn execute_single_command(

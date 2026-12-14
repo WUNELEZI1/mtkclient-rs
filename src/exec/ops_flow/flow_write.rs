@@ -51,7 +51,7 @@ fn write_rejects_image_larger_than_partition() {
     assert!(err.contains("refusing to write"), "actual: {}", err);
 }
 
-/// Phase 1.2: when the checkpoint prefix CRC does not match the device's actual content, it must **abort with an error**,
+/// When the checkpoint prefix CRC does not match the device's actual content, it must **abort with an error**,
 /// never continuing to write after bad data ("absolute defense").
 #[test]
 fn resume_rejects_corrupted_prefix() {

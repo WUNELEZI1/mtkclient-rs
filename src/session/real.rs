@@ -21,7 +21,7 @@ pub struct RealSession<'a, 'b> {
 }
 
 impl<'a, 'b> RealSession<'a, 'b> {
-    /// `da_loaded` means the caller has already uploaded the DA (done by Phase1 of `handle_command`),
+    /// `da_loaded` means the caller has already uploaded the DA (done by the initial handshake of `handle_command`),
     /// so the planner will only plan "open storage → parse GPT" and will not request `da_load` again.
     pub fn new(da: &'a mut DAXFlash<'b>, state: DeviceState, da_loaded: bool) -> Self {
         Self {
@@ -131,7 +131,7 @@ impl Session for RealSession<'_, '_> {
             cid: info.cid,
             slot: self.state.current_slot,
             security: self.state.safety,
-            // Phase 1.5.2: the current DA EMMC-info query (0x00040001) returns 104 bytes and
+            // The current DA EMMC-info query (0x00040001) returns 104 bytes and
             // carries no EXT_CSD health bytes. There is no verified standard CMD8 channel in
             // the real backend yet, so health stays Unknown rather than being guessed healthy.
             // The parser (core::flash_health) is already validated in simulation; wiring the

@@ -91,14 +91,13 @@ impl FsToolkit for FsToolkitApi {
         for (idx, p) in partitions.iter().enumerate() {
             if p.size_lba == 0 {
                 return Err(FsError::InvalidInput(format!(
-                                        "size_lba of partition {} must not be 0",
+                    "size_lba of partition {} must not be 0",
                     p.name
                 )));
             }
-            let last_lba = p
-                .start_lba
-                .checked_add(p.size_lba - 1)
-                                .ok_or_else(|| FsError::InvalidInput(format!("LBA overflow for partition {}", p.name)))?;
+            let last_lba = p.start_lba.checked_add(p.size_lba - 1).ok_or_else(|| {
+                FsError::InvalidInput(format!("LBA overflow for partition {}", p.name))
+            })?;
             last_lba_end = last_lba_end.max(last_lba);
             entries.push(GptEntry {
                 type_guid: BASIC_DATA_GUID,
@@ -112,7 +111,7 @@ impl FsToolkit for FsToolkitApi {
         // 34 sectors: backup GPT header + its 32-sector table + alignment slack.
         let disk_sectors = last_lba_end
             .checked_add(34)
-                        .ok_or_else(|| FsError::InvalidInput("GPT disk sector count overflow".to_string()))?;
+            .ok_or_else(|| FsError::InvalidInput("GPT disk sector count overflow".to_string()))?;
         guard::check_image_size("gpt image", disk_sectors.saturating_mul(512))?;
         gpt::build(&entries, disk_sectors, 512).map_err(Self::map_err)
     }
@@ -250,7 +249,7 @@ impl<'a> SpecCursor<'a> {
             .pos
             .checked_add(len)
             .filter(|&e| e <= self.data.len())
-                        .ok_or_else(|| FsError::InvalidInput("super spec truncated".to_string()))?;
+            .ok_or_else(|| FsError::InvalidInput("super spec truncated".to_string()))?;
         let slice = &self.data[self.pos..end];
         self.pos = end;
         Ok(slice)
@@ -270,7 +269,7 @@ fn parse_super_spec(spec: &[u8]) -> Result<(LpMetadataSpec, u64), FsError> {
     let mut c = SpecCursor { data: spec, pos: 0 };
     if c.take(4)? != SUPER_SPEC_MAGIC {
         return Err(FsError::InvalidInput(
-                        "super spec bad magic (expected SUPS)".to_string(),
+            "super spec bad magic (expected SUPS)".to_string(),
         ));
     }
     let block_size = match c.u32()? {
@@ -288,7 +287,7 @@ fn parse_super_spec(spec: &[u8]) -> Result<(LpMetadataSpec, u64), FsError> {
     let total_size = c.u64()?;
     if total_size <= SUPER_DATA_START {
         return Err(FsError::InvalidInput(format!(
-                        "super image too small: {total_size} <= data area start {SUPER_DATA_START}"
+            "super image too small: {total_size} <= data area start {SUPER_DATA_START}"
         )));
     }
     let count = c.u32()?;
@@ -296,16 +295,21 @@ fn parse_super_spec(spec: &[u8]) -> Result<(LpMetadataSpec, u64), FsError> {
     let mut cursor = SUPER_DATA_START;
     for _ in 0..count {
         let name_len = c.u32()? as usize;
-        let name = String::from_utf8(c.take(name_len)?.to_vec())
-                        .map_err(|_| FsError::InvalidInput("super partition name is not valid UTF-8".to_string()))?;
+        let name = String::from_utf8(c.take(name_len)?.to_vec()).map_err(|_| {
+            FsError::InvalidInput("super partition name is not valid UTF-8".to_string())
+        })?;
         let size = c.u64()?;
         if size == 0 {
-                        return Err(FsError::InvalidInput(format!("partition {name} has size 0")));
+            return Err(FsError::InvalidInput(format!(
+                "partition {name} has size 0"
+            )));
         }
         let end = cursor
             .checked_add(size)
             .filter(|&e| e <= total_size)
-                        .ok_or_else(|| FsError::InvalidInput(format!("partition {name} exceeds super capacity")))?;
+            .ok_or_else(|| {
+                FsError::InvalidInput(format!("partition {name} exceeds super capacity"))
+            })?;
         partitions.push(LpPartitionSpec {
             name,
             attributes: 0,

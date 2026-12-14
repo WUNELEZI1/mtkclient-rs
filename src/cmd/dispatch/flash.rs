@@ -17,7 +17,7 @@ pub(super) fn dispatch_printgpt(
     app_config: &AppConfig,
 ) -> Result<(), crate::error::AppError> {
     // Capability-driven entry: plan → execute → verify capabilities, no hard-coded flow.
-    // DA was uploaded by handle_command's Phase1, so RealSession directly declares
+    // DA was uploaded by handle_command's initial handshake, so RealSession directly declares
     // DaLoaded and the Planner only plans "open storage → parse GPT".
     let state = real_device_state(da);
     let mode = crate::core::plan::Mode::parse(mode_label(app_config))

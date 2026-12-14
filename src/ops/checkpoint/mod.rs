@@ -20,7 +20,7 @@ pub use tracker::CrcTracker;
 /// Checkpoint version (incremented when the format changes; old files are invalidated automatically).
 ///
 /// v1: offset only.
-/// v2: added the GPT CRC and per-chunk CRC list (Phase 1.2).
+/// v2: added the GPT CRC and per-chunk CRC list.
 const VERSION: u32 = 2;
 
 /// Resume state file suffix.

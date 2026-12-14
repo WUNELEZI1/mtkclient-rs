@@ -1,4 +1,4 @@
-//! Breakpoint self-healing: panic hook + startup `.resume` discovery (Phase 1.5.3).
+//! Breakpoint self-healing: panic hook + startup `.resume` discovery.
 //!
 //! Design goals (all under the project's "absolute defense" rule):
 //! - Normal progress is already persisted every 8 MiB by [`super::checkpoint::WriteCheckpoint`].

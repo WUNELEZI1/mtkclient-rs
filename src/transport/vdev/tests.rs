@@ -236,4 +236,4 @@ fn state_load_rejects_bad_magic_and_version() {
     let _ = std::fs::remove_file(&bad);
 }
 
-// ── Phase 1.1 Chaos injection ─────────────────────────────────────────
+// ── Chaos injection ───────────────────────────────────────────────────
