@@ -1,4 +1,4 @@
-//! Process-wide fixed-capacity ring log (Phase 3.1).
+//! Process-wide fixed-capacity ring log.
 //!
 //! Goal: constant memory regardless of runtime; on failure export the last N structured logs for diagnosis/replay.
 //! - Single global buffer; the logger writes one `LogEntry` per record;

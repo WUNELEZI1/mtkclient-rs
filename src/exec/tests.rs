@@ -10,7 +10,7 @@ fn sim(preset: &str) -> SimSession {
 
 #[test]
 fn device_info_security_reflects_profile_safety_flags() {
-    // Phase 1.5.1: security flags must flow from the vdev profile all the way to DeviceInfo.
+    // Security flags must flow from the vdev profile all the way to DeviceInfo.
     let mut s = sim("v5-sla"); // safety=0x2 (SLA)
     // Security flags are known before DA load; v5-sla refuses DA without a bypass,
     // so open storage directly to test the info path.
@@ -40,7 +40,7 @@ fn device_info_security_is_none_on_clean_device() {
 
 #[test]
 fn device_info_health_reflects_profile_ext_csd() {
-    // Phase 1.5.2: EXT_CSD health bytes must flow from the vdev profile to DeviceInfo,
+    // EXT_CSD health bytes must flow from the vdev profile to DeviceInfo,
     // and an aging device must carry a warning-grade health snapshot.
     let mut s = sim("v5-eol-warning"); // PRE_EOL=0x02 → Warning
     s.load_da().unwrap();

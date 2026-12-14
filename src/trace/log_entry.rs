@@ -1,9 +1,9 @@
-//! Structured log / failure-trace entry (data contract shared by Phase 3.1 + 3.2).
+//! Structured log / failure-trace entry (data contract shared by ring log and replay).
 //!
 //! Design constraints:
 //! - **Zero external deps**: no serde; strict JSON string escaping is hand-written;
 //! - **Replayable**: each has a monotonic `seq`; `to_json_line()` emits line-parsable JSONL,
-//!   `from_json_line()` parses back (consumed directly by Phase 3.2 `--replay`);
+//!   `from_json_line()` parses back (consumed directly by `--replay`);
 //! - **Absolute defense**: invalid JSON always returns an error, no guesses, no silent field drops.
 
 use std::fmt;
@@ -29,7 +29,7 @@ impl EntryLevel {
         }
     }
 
-    #[allow(dead_code)] // used by Phase 3.2 --replay JSONL parsing
+    #[allow(dead_code)] // used by --replay JSONL parsing
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "ERROR" => Some(Self::Error),
@@ -56,7 +56,7 @@ pub struct LogEntry {
     pub message: String,
 }
 
-#[allow(dead_code)] // error type parsed by Phase 3.2 --replay
+#[allow(dead_code)] // error type parsed by --replay
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntryParseError {
     /// Not a valid JSON object line
@@ -104,7 +104,7 @@ fn json_escape(s: &str) -> String {
 }
 
 /// Extract a value from a JSON string field (first `"..."` after `"key"`, handling escapes).
-#[allow(dead_code)] // used by Phase 3.2 from_json_line
+#[allow(dead_code)] // used by from_json_line
 fn extract_string_field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     let marker = format!("\"{}\"", key);
     let key_pos = line.find(&marker)?;
@@ -127,7 +127,7 @@ fn extract_string_field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
 }
 
 /// Unescape a JSON string (restore \" \\ \n \r \t \b \f \uXXXX).
-#[allow(dead_code)] // used by Phase 3.2 from_json_line
+#[allow(dead_code)] // used by from_json_line
 fn json_unescape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars();
@@ -173,7 +173,7 @@ impl LogEntry {
     }
 
     /// Parse from one JSON line; missing/invalid fields always return a structured error (absolute defense).
-    #[allow(dead_code)] // used by Phase 3.2 --replay
+    #[allow(dead_code)] // used by --replay
     pub fn from_json_line(line: &str) -> Result<Self, EntryParseError> {
         let line = line.trim();
         if !line.starts_with('{') || !line.ends_with('}') {
@@ -199,7 +199,7 @@ impl LogEntry {
 }
 
 /// Extract an unquoted numeric field after `"key":`.
-#[allow(dead_code)] // used by Phase 3.2 from_json_line
+#[allow(dead_code)] // used by from_json_line
 fn extract_u64_field(line: &str, key: &str) -> Result<u64, EntryParseError> {
     let marker = format!("\"{}\"", key);
     let key_pos = line.find(&marker).ok_or(EntryParseError::MissingField)?;

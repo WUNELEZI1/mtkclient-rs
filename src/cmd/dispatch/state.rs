@@ -5,7 +5,7 @@ use crate::system::config::AppConfig;
 
 /// Extract the state needed for planning from the connected device.
 ///
-/// Security flags were handled in Phase1 (bypassed if needed), so report them as "resolved" here;
+/// Security flags were handled in the initial handshake (bypassed if needed), so report them as "resolved" here;
 /// when the protocol version cannot be read from the DA file, `DeviceState::is_v6` infers it from the da_code list.
 pub(super) fn real_device_state(da: &DAXFlash) -> crate::core::device::DeviceState {
     let chip = da.preloader.chip.as_ref();

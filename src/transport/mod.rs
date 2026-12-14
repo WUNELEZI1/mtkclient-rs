@@ -169,7 +169,7 @@ mod tests {
         assert!(!PortError::NotSupported("x").retryable());
     }
 
-    // ── Phase 1.1b: bounded retry ────────────────────────────────
+    // ── Bounded retry ───────────────────────────────────────────
 
     /// Programmable port: emits errors / bytes in scripted order, for precisely verifying retry semantics.
     struct FlakyPort {

@@ -118,7 +118,7 @@ pub fn cmd_strategy(args: &[String]) -> Result<(), String> {
         }
         "m0" => {
             println!(
-                "[strategy] R9 M0 deterministic pessimistic planner (SSP + exponential utility, no belief, write-class excluded from auto-planning)\n"
+                "[strategy] deterministic pessimistic planner (SSP + exponential utility, no belief, write-class excluded from auto-planning)\n"
             );
             // `--verify` runs the G1–G5 / AS1–AS6 acceptance audit instead of a plan.
             if flag(args, "--verify") {

@@ -1,7 +1,7 @@
 //! Single-command execution entry (handle_command)
 //!
-//! Handles Phase1 (preloader dump / Kamakiri2 bypass / EMI load / upload_da)
-//! and Phase2 (DA command dispatch); it is the top-level entry called directly by main.rs.
+//! Handles the initial handshake (preloader dump / Kamakiri2 bypass / EMI load / upload_da)
+//! and DA command dispatch; it is the top-level entry called directly by main.rs.
 
 use crate::color::Colorize;
 use log::{debug, info, warn};

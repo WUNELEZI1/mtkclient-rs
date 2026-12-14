@@ -58,7 +58,7 @@ fn carbonara_hardened_plan_never_selects_carbonara() {
     );
 }
 
-/// Phase 1.2: silent corruption caused by chaos bit flips must be caught by read-back verification, not passed off as success.
+/// Silent corruption caused by chaos bit flips must be caught by read-back verification, not passed off as success.
 #[test]
 fn chaos_bitflip_write_is_detected_by_verify() {
     use crate::transport::vdev::ChaosConfig;

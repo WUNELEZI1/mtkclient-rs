@@ -106,7 +106,7 @@ fn chaos_glitch_is_transient_not_latched() {
     assert_eq!(dev.chaos_counts().3, 1);
 }
 
-/// Phase 1.1b acceptance: real silence (link down) must fail **immediately**, never retry and wait in vain on a dead device.
+/// Acceptance: real silence (link down) must fail **immediately**, never retry and wait in vain on a dead device.
 #[test]
 fn chaos_silence_fails_fast_without_retry() {
     use crate::da::engine::{DaEngine, EngineError};
@@ -132,7 +132,7 @@ fn chaos_silence_fails_fast_without_retry() {
     );
 }
 
-/// Phase 1.1b acceptance: when a data block loses bytes (length mismatch), recover by clearing the input buffer + resending the
+/// Acceptance: when a data block loses bytes (length mismatch), recover by clearing the input buffer + resending the
 /// whole READ_DATA command — byte-level resume cannot recover lost bytes.
 #[test]
 fn chaos_drop_recovers_via_read_command_retry() {
@@ -158,7 +158,7 @@ fn chaos_drop_recovers_via_read_command_retry() {
     );
 }
 
-/// Phase 1.1b acceptance: chaos transient timeouts are absorbed by bounded retries; DA loading must not be interrupted by a single glitch.
+/// Acceptance: chaos transient timeouts are absorbed by bounded retries; DA loading must not be interrupted by a single glitch.
 #[test]
 fn chaos_glitch_is_absorbed_by_bounded_retry() {
     use crate::da::engine::DaEngine;

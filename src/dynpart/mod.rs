@@ -1,4 +1,4 @@
-//! Android dynamic partition unpack/pack (Phase 2 skeleton).
+//! Android dynamic partition unpack/pack.
 //!
 //! Dependency direction: `dynpart` depends only on `partition::lp` (metadata parsing), not DA / USB / Session,
 //! so it works as an offline CLI (`lunpack` / `lpack`) and can be called by Executor.
@@ -10,7 +10,7 @@
 //!
 //! Stubs always return [`DynPartError::NotImplemented`], never fabricated success data.
 
-// Phase 2 skeleton: the command layer (cmd/dynpart.rs) is wired in Phase 2.3; interfaces and defense primitives come first.
+// Skeleton: the command layer (cmd/dynpart.rs) is wired later; interfaces and defense primitives come first.
 #![allow(dead_code)]
 
 pub mod pack;
@@ -18,7 +18,7 @@ pub mod unpack;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DynPartError {
-    /// This capability is not implemented in this Phase (Phase 2.3)
+    /// This capability is not implemented yet
     NotImplemented(&'static str),
     /// The image is not a valid super/metadata payload, or the requested
     /// partition is absent / its layout is inconsistent.
@@ -36,9 +36,11 @@ impl std::fmt::Display for DynPartError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             DynPartError::NotImplemented(what) => {
-                write!(f, "{} not yet implemented (Phase 2.3)", what)
+                write!(f, "{} not yet implemented", what)
             }
-                        DynPartError::InvalidImage(msg) => write!(f, "invalid dynamic partition image: {}", msg),
+            DynPartError::InvalidImage(msg) => {
+                write!(f, "invalid dynamic partition image: {}", msg)
+            }
             DynPartError::InvalidExtent {
                 partition,
                 offset,

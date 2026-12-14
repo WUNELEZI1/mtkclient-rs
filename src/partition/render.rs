@@ -264,7 +264,7 @@ mod tests {
 
     #[test]
     fn pad_display_width_counts_chinese_as_double_width() {
-                let padded = pad_display_width("起始地址", 10, false);
+        let padded = pad_display_width("起始地址", 10, false);
 
         assert_eq!(crate::util::display_width(padded.as_str()), 10);
     }

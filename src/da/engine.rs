@@ -37,7 +37,7 @@ pub struct DaEngine {
     phase: Phase,
     info: Option<BromInfo>,
     storage: Option<StorageInfo>,
-    /// Bounded retry policy for transient timeouts (Phase 1.1b). Defaults to 3 attempts; writes are not retried.
+    /// Bounded retry policy for transient timeouts. Defaults to 3 attempts; writes are not retried.
     retry: RetryPolicy,
 }
 

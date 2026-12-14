@@ -27,7 +27,7 @@ pub mod diff;
 pub mod exploit;
 pub mod frame;
 pub mod fs;
-/// R9 deterministic-pessimistic planner (risk-sensitive SSP over capability DAG).
+/// Deterministic-pessimistic planner (risk-sensitive SSP over capability DAG).
 /// See [`m0`] module docs for the axiom layer and the algorithm.
 pub mod m0;
 pub mod os;

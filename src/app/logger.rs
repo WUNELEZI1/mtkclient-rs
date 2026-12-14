@@ -87,7 +87,7 @@ impl log::Log for TerminalLogger {
         };
         let timestamp = get_local_timestamp();
 
-        // Phase 3.1: write to the process-wide ring log (for failure diagnosis/replay).
+        // Write to the process-wide ring log (for failure diagnosis/replay).
         // Record only here: TeeLogger::log calls terminal.log, so no duplicate recording.
         let entry_level = match record.level() {
             log::Level::Error => crate::trace::EntryLevel::Error,

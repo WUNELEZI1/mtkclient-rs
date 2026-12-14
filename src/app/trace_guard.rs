@@ -1,6 +1,6 @@
 //! Ring-log export on normal exit.
 
-/// Phase 3.1: RAII guard that exports the in-process ring log to JSONL on normal main exit (including `?` propagation).
+/// RAII guard that exports the in-process ring log to JSONL on normal main exit (including `?` propagation).
 /// The `std::process::exit` path skips Drop, which is expected (those branches are deliberate failure exits).
 pub(crate) struct TraceDumpGuard {
     pub(crate) path: Option<std::path::PathBuf>,

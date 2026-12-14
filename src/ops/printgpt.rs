@@ -66,9 +66,9 @@ impl Op for PrintGptOp {
             info.user as f64 / 1_048_576.0,
             info.block
         );
-        // Phase 1.5.1: unified security summary from the single DeviceInfo.security field.
+        // Unified security summary from the single DeviceInfo.security field.
         println!("{}", format_security_line(info.security));
-        // Phase 1.5.2: flash health summary (advisory; adds a warning on aging).
+        // Flash health summary (advisory; adds a warning on aging).
         println!("{}", format_health_line(info.health));
 
         let gpt = ctx
@@ -122,7 +122,7 @@ impl Op for PrintGptOp {
     }
 }
 
-/// Phase 1.5.1: render the unified device security summary.
+/// Render the unified device security summary.
 ///
 /// Kept as a pure function so the exact wording is assertable in tests (the whole point of a
 /// "single display entry" is that real and simulated backends produce the same text).
@@ -159,7 +159,7 @@ fn format_security_line(security: crate::core::safety::SafetyFlags) -> String {
     )
 }
 
-/// Phase 1.5.2: render the flash health summary (advisory only, never gates an op).
+/// Render the flash health summary (advisory only, never gates an op).
 ///
 /// Pure function so the exact wording is assertable. The bricking-risk warning is only
 /// emitted for warning/critical grades — an `Unknown` snapshot is explicitly labelled

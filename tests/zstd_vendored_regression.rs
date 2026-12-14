@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 fn fixture_path(name: &str) -> PathBuf {
-        // Reuse the batch-0 regression fixture from the sibling fs_toolkit-rs workspace.
+    // Reuse the batch-0 regression fixture from the sibling fs_toolkit-rs workspace.
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
@@ -20,10 +20,15 @@ fn vendored_zstd_huffman_fse_weights_decodes_exactly() {
     let compressed = std::fs::read(fixture_path("huff_fse_o60.zst")).expect("fixture zst");
     let expected = std::fs::read(fixture_path("huff_fse_o60.plain")).expect("fixture plain");
 
-        let decoded = fs_toolkit::compress::zstd_decompress(&compressed).expect("zstd decompression should succeed");
-        assert_eq!(decoded.len(), expected.len(), "decompressed length mismatch");
+    let decoded = fs_toolkit::compress::zstd_decompress(&compressed)
+        .expect("zstd decompression should succeed");
+    assert_eq!(
+        decoded.len(),
+        expected.len(),
+        "decompressed length mismatch"
+    );
     assert_eq!(
         decoded, expected,
-                "decompressed bytes differ from expected (Huffman weight decoding regression)"
+        "decompressed bytes differ from expected (Huffman weight decoding regression)"
     );
 }

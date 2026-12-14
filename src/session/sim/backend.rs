@@ -137,7 +137,7 @@ impl Session for SimSession {
             .open_storage(&mut self.dev)
             .map_err(SimSession::map_err)?;
         self.storage = Some(storage);
-        // Phase 1.5.2: assemble a JEDEC EXT_CSD block from the injected fields and feed it
+        // Assemble a JEDEC EXT_CSD block from the injected fields and feed it
         // through the SAME parser the real CMD8 path will use. Simulation therefore validates
         // the exact production parsing path. Unreported fields stay 0x00 (undefined) — never
         // fabricated as healthy.

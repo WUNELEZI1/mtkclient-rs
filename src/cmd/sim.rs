@@ -74,7 +74,7 @@ pub fn run_sim(
         }
     };
 
-    // Phase 1.1b: bounded retry on transient timeouts (applies only to the read direction; disconnects/silence fail immediately).
+    // Bounded retry on transient timeouts (applies only to the read direction; disconnects/silence fail immediately).
     let retry = RetryPolicy::with_max_retries(app_config.max_retries);
     if app_config.max_retries > 0 {
         println!(
