@@ -38,7 +38,7 @@ impl std::fmt::Display for DynPartError {
             DynPartError::NotImplemented(what) => {
                 write!(f, "{} not yet implemented (Phase 2.3)", what)
             }
-            DynPartError::InvalidImage(msg) => write!(f, "动态分区镜像无效: {}", msg),
+                        DynPartError::InvalidImage(msg) => write!(f, "invalid dynamic partition image: {}", msg),
             DynPartError::InvalidExtent {
                 partition,
                 offset,

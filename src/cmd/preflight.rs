@@ -9,7 +9,7 @@
 //! (from a prior real-device read) to decode real health bytes; without it the
 //! health stays `Unknown` — explicitly **not** "healthy". The real EXT_CSD read
 //! channel is not wired yet (see `session::real`), so this command is the
-//! offline/仿真 face of the framework. It never writes to a device.
+//! offline/simulation face of the framework. It never writes to a device.
 
 use crate::core::flash_health::FlashHealth;
 use crate::core::imgcheck::check_header;
