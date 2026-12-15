@@ -4,20 +4,54 @@
 //! ```text
 //! rpmb info                              show RPMB capacity and session availability
 //! rpmb init [--rpmbkey <hex>]            init RPMB session (optionally program key first)
-//! rpmb set-key <hex|random> --yes        program a 32-byte RPMB key (irreversible)
+//! rpmb set-key <hex|random> --confirm "<word>"   program a 32-byte RPMB key (irreversible)
 //! rpmb read `<file>` [--sector N] [--sectors N]
-//! rpmb write `<file>` [--sector N] --yes
+//! rpmb write `<file>` [--sector N] --confirm "<word>"
 //! ```
 //!
 //! Note: once written, the RPMB key **cannot be read back**, and it cannot be changed
-//! without erasing the RPMB partition, so `set-key` / `write` require an explicit `--yes`
-//! before any command is actually sent.
+//! without erasing the RPMB partition. `set-key` / `write` are L3 Critical: `--yes`
+//! cannot approve them. The command prints the exact confirmation word to pass via
+//! `--confirm` (fingerprint check), which is scope-bound to the RPMB write operation.
 
 use crate::color::Colorize;
 use log::info;
 
+use crate::auth::{self, AuthLevel, Operation, Resource};
 use crate::da::DAXFlash;
 use crate::da::xflash::protocol::rpmb as proto;
+
+/// Extract `--confirm <word>` from args, returning (word, args-without-option).
+fn take_confirm(args: &[String]) -> (Option<String>, Vec<String>) {
+    let mut out = Vec::with_capacity(args.len());
+    let mut i = 0;
+    let mut word = None;
+    while i < args.len() {
+        if args[i] == "--confirm" && i + 1 < args.len() {
+            word = Some(args[i + 1].clone());
+            i += 2;
+        } else {
+            out.push(args[i].clone());
+            i += 1;
+        }
+    }
+    (word, out)
+}
+
+/// M0: RPMB writes are L3 Critical. `--yes` can no longer approve them; the
+/// caller must supply the exact fingerprint confirmation word. On denial we
+/// print the required word so the user can re-run with `--confirm <word>`.
+fn require_rpmb_auth(confirm: Option<&str>, what: &str) -> Result<(), String> {
+    let resource = Resource::Partition("rpmb".into());
+    let expected =
+        auth::direct_confirmation(resource.clone(), Operation::Write, AuthLevel::Critical);
+    match auth::authorize_direct(AuthLevel::Critical, resource, Operation::Write, confirm) {
+        Ok(_) => Ok(()),
+        Err(e) => Err(format!(
+            "{what} requires strict authorization (L3). Re-run with --confirm \"{expected}\" ({e})"
+        )),
+    }
+}
 
 /// Parse an option of the form `--key value`, returning (value, remaining args)
 fn take_opt<'a>(args: &'a [String], name: &str) -> Option<(&'a str, Vec<String>)> {
@@ -110,13 +144,13 @@ fn cmd_init(da: &mut DAXFlash, args: &[String]) -> Result<(), String> {
 }
 
 fn cmd_set_key(da: &mut DAXFlash, args: &[String]) -> Result<(), String> {
+    let (confirm, args) = take_confirm(args);
     let positional: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    let confirmed = positional.iter().any(|s| *s == "--yes" || *s == "-y");
     let spec = positional
         .iter()
         .find(|s| !s.starts_with("--"))
         .copied()
-        .ok_or("Usage: rpmb set-key <32-byte hex|random> --yes")?;
+        .ok_or("Usage: rpmb set-key <32-byte hex|random> --confirm \"<word>\"")?;
 
     let key = if spec.eq_ignore_ascii_case("random") {
         let k = proto::generate_key();
@@ -130,16 +164,8 @@ fn cmd_set_key(da: &mut DAXFlash, args: &[String]) -> Result<(), String> {
         proto::parse_key_hex(spec)?
     };
 
-    if !confirmed {
-        println!(
-            "{}",
-            "Warning: RPMB key write is irreversible; append --yes to re-run once confirmed"
-                .yellow()
-                .bold()
-        );
-        println!("  key to write: {}", proto_hex(&key));
-        return Ok(());
-    }
+    require_rpmb_auth(confirm.as_deref(), "RPMB key write")?;
+    println!("  key to write: {}", proto_hex(&key));
 
     da.custom_rpmb_set_key(&key)?;
     println!("{}", "RPMB key written and echo-verified".green().bold());
@@ -194,11 +220,11 @@ fn cmd_write(da: &mut DAXFlash, args: &[String]) -> Result<(), String> {
         Some((v, a)) => (parse_u32(v, "--sector")?, a),
         None => (0, args.to_vec()),
     };
-    let confirmed = args.iter().any(|s| s == "--yes" || s == "-y");
+    let (confirm, args) = take_confirm(&args);
     let file = args
         .iter()
         .find(|s| !s.starts_with("--"))
-        .ok_or("Usage: rpmb write <file> [--sector N] --yes")?;
+        .ok_or("Usage: rpmb write <file> [--sector N] --confirm \"<word>\"")?;
 
     let mut data = std::fs::read(file).map_err(|e| format!("Failed to read {}: {}", file, e))?;
     if !data.len().is_multiple_of(proto::RPMB_FRAME_LEN) {
@@ -214,19 +240,17 @@ fn cmd_write(da: &mut DAXFlash, args: &[String]) -> Result<(), String> {
         data.resize(data.len() + pad, 0);
     }
 
-    if !confirmed {
-        println!(
-            "{}",
-            format!(
-                "Warning: about to write {} bytes to RPMB sector 0x{:X}; append --yes to confirm",
-                data.len(),
-                sector
-            )
-            .yellow()
-            .bold()
-        );
-        return Ok(());
-    }
+    require_rpmb_auth(confirm.as_deref(), "RPMB write")?;
+    println!(
+        "{}",
+        format!(
+            "About to write {} bytes to RPMB sector 0x{:X}",
+            data.len(),
+            sector
+        )
+        .yellow()
+        .bold()
+    );
 
     da.custom_rpmb_write(sector, &data)?;
     println!(
