@@ -5,6 +5,11 @@ import android.content.ClipboardManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -20,8 +25,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -65,7 +72,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
@@ -155,30 +161,10 @@ fun MainScreen(ctl: MtkController) {
         Box(Modifier.weight(1f)) {
         Scaffold(
             topBar = {
-                TopAppBar(
-                    title = if (tab == Tab.PERMISSION) {
-                        stringResource(R.string.tab_permission)
-                    } else {
-                        stringResource(R.string.app_name)
-                    },
-                    actions = {
-                        if (tab == Tab.HOME) {
-                            IconButton(onClick = { ctl.refresh() }) {
-                                Icon(
-                                    imageVector = MiuixIcons.Useful.Update,
-                                    contentDescription = stringResource(R.string.action_refresh_desc),
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-                        IconButton(onClick = { showAbout = true }) {
-                            Icon(
-                                imageVector = MiuixIcons.Useful.More,
-                                contentDescription = stringResource(R.string.about_title),
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
+                MtkTopBar(
+                    tab = tab,
+                    onRefresh = { ctl.refresh() },
+                    onAbout = { showAbout = true }
                 )
             },
             containerColor = MiuixTheme.colorScheme.background,
@@ -202,7 +188,7 @@ fun MainScreen(ctl: MtkController) {
                 ) {
                     StatusCard(state)
 
-                    SmallTitle(stringResource(R.string.section_actions))
+                    SectionHeader(stringResource(R.string.section_actions))
                     ActionGrid(
                         enabled = !state.running && state.phase != Phase.SCANNING,
                         onAction = { id ->
@@ -219,7 +205,7 @@ fun MainScreen(ctl: MtkController) {
                         }
                     )
 
-                    SmallTitle(stringResource(R.string.section_custom))
+                    SectionHeader(stringResource(R.string.section_custom))
                     CustomCommandCard(
                         value = custom,
                         onValueChange = { custom = it },
@@ -228,7 +214,7 @@ fun MainScreen(ctl: MtkController) {
                         onCancel = { ctl.cancel() }
                     )
 
-                    SmallTitle(stringResource(R.string.section_log))
+                    SectionHeader(stringResource(R.string.section_log))
                     LogCard(ctl)
 
                     Spacer(Modifier.height(16.dp))
@@ -380,40 +366,115 @@ fun MainScreen(ctl: MtkController) {
 // --------------------------------------------------------------- navigation ---
 
 @Composable
-private fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
+private fun MtkTopBar(tab: Tab, onRefresh: () -> Unit, onAbout: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MiuixTheme.colorScheme.background)
-            .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+            .background(MiuixTheme.colorScheme.surface)
+            .statusBarsPadding()
+            .padding(start = 18.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Tab.values().forEach { tab ->
-            val selected = tab == current
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(CircleShape)
-                    .clickable { onSelect(tab) }
-                    .padding(vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = if (tab == Tab.HOME) {
+                    stringResource(R.string.app_name)
+                } else {
+                    stringResource(R.string.tab_permission)
+                },
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.2.sp
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = if (tab == Tab.HOME) {
+                    stringResource(R.string.brand_subtitle)
+                } else {
+                    stringResource(R.string.tab_permission_sub)
+                },
+                fontSize = 11.sp,
+                color = MiuixTheme.colorScheme.onBackgroundVariant
+            )
+        }
+        if (tab == Tab.HOME) {
+            IconButton(onClick = onRefresh) {
                 Icon(
-                    imageVector = tab.icon,
-                    contentDescription = stringResource(tab.labelRes),
+                    imageVector = MiuixIcons.Useful.Update,
+                    contentDescription = stringResource(R.string.action_refresh_desc),
+                    modifier = Modifier.size(22.dp),
+                    tint = MiuixTheme.colorScheme.primary
+                )
+            }
+        }
+        IconButton(onClick = onAbout) {
+            Icon(
+                imageVector = MiuixIcons.Useful.More,
+                contentDescription = stringResource(R.string.about_title),
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MiuixTheme.colorScheme.surface)
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(MiuixTheme.colorScheme.dividerLine)
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Tab.values().forEach { tab ->
+                val selected = tab == current
+                Row(
                     modifier = Modifier
-                        .size(22.dp)
-                        .alpha(if (selected) 1f else 0.55f)
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = stringResource(tab.labelRes),
-                    fontSize = 11.sp,
-                    color = if (selected) Color(0xFF3482FF) else MiuixTheme.colorScheme.onBackgroundVariant,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                )
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            if (selected) MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)
+                            else Color.Transparent
+                        )
+                        .clickable { onSelect(tab) }
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = tab.icon,
+                        contentDescription = stringResource(tab.labelRes),
+                        modifier = Modifier.size(19.dp),
+                        tint = if (selected) {
+                            MiuixTheme.colorScheme.primary
+                        } else {
+                            MiuixTheme.colorScheme.onBackgroundVariant
+                        }
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(tab.labelRes),
+                        fontSize = 12.sp,
+                        color = if (selected) {
+                            MiuixTheme.colorScheme.primary
+                        } else {
+                            MiuixTheme.colorScheme.onBackgroundVariant
+                        },
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                    )
+                }
             }
         }
     }
@@ -445,8 +506,8 @@ private fun PermissionPage(
             .imePadding()
             .padding(bottom = 24.dp)
     ) {
-        SmallTitle(stringResource(R.string.section_access_status))
-        Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp), cornerRadius = 22.dp) {
+        SectionHeader(stringResource(R.string.section_access_status))
+        Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), cornerRadius = 22.dp) {
             Column(Modifier.padding(16.dp)) {
                 if (access == null) {
                     LinearProgressIndicator(
@@ -483,8 +544,8 @@ private fun PermissionPage(
             }
         }
 
-        SmallTitle(stringResource(R.string.access_root))
-        Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp), cornerRadius = 22.dp) {
+        SectionHeader(stringResource(R.string.access_root))
+        Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), cornerRadius = 22.dp) {
             Column(Modifier.padding(16.dp)) {
                 Text(
                     text = stringResource(
@@ -520,8 +581,8 @@ private fun PermissionPage(
             }
         }
 
-        SmallTitle(stringResource(R.string.access_shell))
-        Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp), cornerRadius = 22.dp) {
+        SectionHeader(stringResource(R.string.access_shell))
+        Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), cornerRadius = 22.dp) {
             Column(Modifier.padding(16.dp)) {
                 Text(
                     text = stringResource(R.string.access_shell_hint),
@@ -581,8 +642,8 @@ private fun PermissionPage(
             }
         }
 
-        SmallTitle(stringResource(R.string.section_permission_tip))
-        Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp), cornerRadius = 22.dp) {
+        SectionHeader(stringResource(R.string.section_permission_tip))
+        Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), cornerRadius = 22.dp) {
             Text(
                 text = stringResource(R.string.access_usb_hint),
                 fontSize = 12.sp,
@@ -624,25 +685,66 @@ private fun AccessLine(label: String, value: String, ok: Boolean) {
 
 @Composable
 private fun StatusCard(state: UiState) {
-    Card(
+    val ready = state.deviceReady
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp),
-        cornerRadius = 22.dp
+            .padding(horizontal = 16.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(
+                Brush.linearGradient(
+                    if (ready) listOf(Color(0xFF2563EB), Color(0xFF1E40AF))
+                    else listOf(Color(0xFF60A5FA), Color(0xFF2563EB))
+                )
+            )
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
+        // Soft decorative ring, kept subtle so text stays readable.
+        Box(
+            modifier = Modifier
+                .size(190.dp)
+                .align(Alignment.TopEnd)
+                .offset(x = 70.dp, y = -70.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.07f))
+        )
+        Column(Modifier.padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                PlanetMark(54.dp)
-                Spacer(Modifier.width(14.dp))
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(15.dp))
+                        .background(Color.White.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "MTK",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+                }
+                Spacer(Modifier.width(13.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = if (state.deviceReady) {
+                        text = stringResource(
+                            if (ready) R.string.device_connected else R.string.device_waiting
+                        ),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White.copy(alpha = 0.75f),
+                        letterSpacing = 1.5.sp
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = if (ready) {
                             state.deviceLabel
                         } else {
                             stringResource(R.string.device_none)
                         },
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -652,45 +754,82 @@ private fun StatusCard(state: UiState) {
                             stringResource(R.string.device_hint)
                         },
                         fontSize = 11.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        color = Color.White.copy(alpha = 0.82f),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                PhaseChip(state.phase, state.countdown)
+                HeroPhaseChip(state.phase, state.countdown)
             }
 
             if (state.phase == Phase.SCANNING || state.running) {
-                Spacer(Modifier.height(14.dp))
-                LinearProgressIndicator(
-                    progress = null,
-                    modifier = Modifier.fillMaxWidth(),
-                    height = 4.dp
-                )
+                Spacer(Modifier.height(16.dp))
+                PulsingBar()
             }
         }
     }
 }
 
 @Composable
-private fun PhaseChip(phase: Phase, countdown: Int) {
-    val (label, color) = when (phase) {
-        Phase.IDLE -> stringResource(R.string.phase_idle) to Color(0xFF8C93B0)
-        Phase.SCANNING -> stringResource(R.string.phase_scanning) to Color(0xFFE09A00)
-        Phase.RUNNING -> stringResource(R.string.phase_running) to Color(0xFF3482FF)
-        Phase.FINISHED -> stringResource(R.string.phase_done) to Color(0xFF2E9E5B)
-        Phase.NO_DEVICE -> stringResource(R.string.phase_no_device) to Color(0xFFCB4343)
-        Phase.FAILED -> stringResource(R.string.phase_failed) to Color(0xFFCB4343)
+private fun HeroPhaseChip(phase: Phase, countdown: Int) {
+    val label = when (phase) {
+        Phase.IDLE -> stringResource(R.string.phase_idle)
+        Phase.SCANNING -> stringResource(R.string.phase_scanning)
+        Phase.RUNNING -> stringResource(R.string.phase_running)
+        Phase.FINISHED -> stringResource(R.string.phase_done)
+        Phase.NO_DEVICE -> stringResource(R.string.phase_no_device)
+        Phase.FAILED -> stringResource(R.string.phase_failed)
+    }
+    val dot = when (phase) {
+        Phase.IDLE -> Color(0xFFCBD5E1)
+        Phase.SCANNING -> Color(0xFFFBBF24)
+        Phase.RUNNING -> Color(0xFF93C5FD)
+        Phase.FINISHED -> Color(0xFF4ADE80)
+        Phase.NO_DEVICE, Phase.FAILED -> Color(0xFFFCA5A5)
     }
     val text = if (phase == Phase.SCANNING && countdown > 0) "$label ${countdown}s" else label
-    Box(
+    Row(
         modifier = Modifier
             .clip(CircleShape)
-            .background(color.copy(alpha = 0.14f))
-            .padding(horizontal = 12.dp, vertical = 5.dp)
+            .background(Color.White.copy(alpha = 0.2f))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text = text, fontSize = 11.sp, color = color, fontWeight = FontWeight.Medium)
+        Box(Modifier.size(6.dp).clip(CircleShape).background(dot))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = text,
+            fontSize = 10.5.sp,
+            color = Color.White,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun PulsingBar() {
+    val transition = rememberInfiniteTransition(label = "scan")
+    val alpha by transition.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(850), RepeatMode.Reverse),
+        label = "scan-alpha"
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(3.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.22f))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.45f)
+                .height(3.dp)
+                .alpha(alpha)
+                .background(Color.White)
+        )
     }
 }
 
@@ -740,23 +879,24 @@ private data class ActionSpec(
     val id: ActionId,
     val titleRes: Int,
     val descRes: Int,
-    val icon: ImageVector
+    val icon: ImageVector,
+    val accent: Color
 )
 
 private val ACTIONS = listOf(
-    ActionSpec(ActionId.GPT, R.string.action_printgpt, R.string.action_printgpt_desc, MiuixIcons.Useful.Scan),
-    ActionSpec(ActionId.READ, R.string.action_read, R.string.action_read_desc, MiuixIcons.Useful.Save),
-    ActionSpec(ActionId.WRITE, R.string.action_write, R.string.action_write_desc, MiuixIcons.Useful.Update),
-    ActionSpec(ActionId.ERASE, R.string.action_erase, R.string.action_erase_desc, MiuixIcons.Useful.Delete),
-    ActionSpec(ActionId.UNLOCK, R.string.action_unlock, R.string.action_unlock_desc, MiuixIcons.Useful.Confirm),
-    ActionSpec(ActionId.FRP, R.string.action_frp, R.string.action_frp_desc, MiuixIcons.Useful.Info),
-    ActionSpec(ActionId.DUMP_PRELOADER, R.string.action_dumppreloader, R.string.action_dumppreloader_desc, MiuixIcons.Useful.Copy),
-    ActionSpec(ActionId.REBOOT, R.string.action_reboot, R.string.action_reboot_desc, MiuixIcons.Useful.Reboot),
+    ActionSpec(ActionId.GPT, R.string.action_printgpt, R.string.action_printgpt_desc, MiuixIcons.Useful.Scan, Color(0xFF2563EB)),
+    ActionSpec(ActionId.READ, R.string.action_read, R.string.action_read_desc, MiuixIcons.Useful.Save, Color(0xFF16A34A)),
+    ActionSpec(ActionId.WRITE, R.string.action_write, R.string.action_write_desc, MiuixIcons.Useful.Update, Color(0xFF4F46E5)),
+    ActionSpec(ActionId.ERASE, R.string.action_erase, R.string.action_erase_desc, MiuixIcons.Useful.Delete, Color(0xFFDC2626)),
+    ActionSpec(ActionId.UNLOCK, R.string.action_unlock, R.string.action_unlock_desc, MiuixIcons.Useful.Confirm, Color(0xFFD97706)),
+    ActionSpec(ActionId.FRP, R.string.action_frp, R.string.action_frp_desc, MiuixIcons.Useful.Info, Color(0xFF0D9488)),
+    ActionSpec(ActionId.DUMP_PRELOADER, R.string.action_dumppreloader, R.string.action_dumppreloader_desc, MiuixIcons.Useful.Copy, Color(0xFF7C3AED)),
+    ActionSpec(ActionId.REBOOT, R.string.action_reboot, R.string.action_reboot_desc, MiuixIcons.Useful.Reboot, Color(0xFFEA580C)),
 )
 
 @Composable
 private fun ActionGrid(enabled: Boolean, onAction: (ActionId) -> Unit) {
-    Column(Modifier.padding(horizontal = 12.dp)) {
+    Column(Modifier.padding(horizontal = 16.dp)) {
         ACTIONS.chunked(2).forEachIndexed { index, row ->
             if (index > 0) Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -782,33 +922,79 @@ private fun ActionTile(
     onClick: () -> Unit
 ) {
     Card(
-        modifier = modifier.alpha(if (enabled) 1f else 0.45f),
+        modifier = modifier.alpha(if (enabled) 1f else 0.4f),
         cornerRadius = 18.dp,
         pressFeedbackType = PressFeedbackType.Sink,
         onClick = if (enabled) onClick else null
     ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 14.dp)) {
-            Icon(
-                imageVector = spec.icon,
-                contentDescription = null,
-                modifier = Modifier.size(22.dp),
-                tint = MiuixTheme.colorScheme.primary
-            )
-            Spacer(Modifier.height(9.dp))
+        Row(
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(spec.accent.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = spec.icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(19.dp),
+                    tint = spec.accent
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(spec.titleRes),
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = stringResource(spec.descRes),
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp,
+                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String, trailing: String? = null) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .width(3.dp)
+                .height(14.dp)
+                .clip(CircleShape)
+                .background(MiuixTheme.colorScheme.primary)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = title,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f)
+        )
+        if (trailing != null) {
             Text(
-                text = stringResource(spec.titleRes),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = stringResource(spec.descRes),
-                fontSize = 11.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                text = trailing,
+                fontSize = 10.sp,
+                color = MiuixTheme.colorScheme.onBackgroundVariant
             )
         }
     }
@@ -827,7 +1013,7 @@ private fun CustomCommandCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 16.dp),
         cornerRadius = 20.dp
     ) {
         Column(Modifier.padding(14.dp)) {
@@ -888,7 +1074,7 @@ private fun LogCard(ctl: MtkController) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 16.dp),
         cornerRadius = 20.dp
     ) {
         Column(Modifier.padding(vertical = 12.dp)) {
@@ -899,10 +1085,25 @@ private fun LogCard(ctl: MtkController) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    listOf(
+                        Color(0xFFEF4444),
+                        Color(0xFFF59E0B),
+                        Color(0xFF22C55E)
+                    ).forEach { dot ->
+                        Box(
+                            Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(dot)
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
                 Text(
                     text = stringResource(R.string.section_log),
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(
@@ -942,7 +1143,7 @@ private fun LogCard(ctl: MtkController) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(232.dp)
-                            .padding(horizontal = 12.dp)
+                            .padding(horizontal = 16.dp)
                     ) {
                         items(state.logs) { line ->
                             Text(
