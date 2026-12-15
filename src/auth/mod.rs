@@ -17,10 +17,14 @@
 #![allow(dead_code)]
 #![allow(unused_imports)]
 
+pub mod authorizer;
 pub mod identify;
 pub mod policy;
 pub mod role;
 
+pub use authorizer::{
+    AuthBackend, AuthError, AuthGrant, Authorizer, DenyBackend, deny_authorizer, scope_key,
+};
 pub use identify::{Identification, Signal, SignalStrength, classify};
 pub use policy::{apply_override, capability_for, required_level};
 pub use role::{AuthLevel, Capability, Confidence, Operation, Resource, Role};

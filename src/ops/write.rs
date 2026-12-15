@@ -16,7 +16,8 @@ use log::{info, warn};
 use super::checkpoint::{
     CRC_CHUNK, ChunkCrc, Crc32, CrcTracker, PERSIST_INTERVAL, WriteCheckpoint,
 };
-use super::{Op, OpCtx, OpOutcome, danger_for_partition, is_critical_partition};
+use super::{Op, OpCtx, OpOutcome};
+use crate::auth::Operation;
 use crate::core::capability::{Capability, CapabilitySet};
 
 /// Read-back verify chunk size.
@@ -63,17 +64,11 @@ impl Op for WriteOp {
             file_size + (512 - file_size % 512)
         };
 
-        // Danger confirmation: critical partitions must be confirmed
-        if is_critical_partition(&self.part) {
-            ctx.confirm_action(
-                "write",
-                danger_for_partition(&self.part),
-                &format!(
-                    "Writing critical partition {} ({} bytes)",
-                    self.part, file_size
-                ),
-            )?;
-        }
+        // M0: every write goes through the authorization sandbox. The role is
+        // derived from the partition name (magic/GUID refinement arrives with
+        // M0-3); the level is recomputed inside the Authorizer, so this cannot
+        // be bypassed by `--yes` for elevated/critical partitions.
+        ctx.authorize_partition(&self.part, Operation::Write)?;
 
         // Resume: dual check of GPT hash + chunk CRCs
         // A changed device GPT means the layout may differ, so addresses are untrusted → abort instead of resuming.

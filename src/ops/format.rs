@@ -9,7 +9,8 @@
 
 use log::info;
 
-use super::{Op, OpCtx, OpOutcome, danger_for_partition};
+use super::{Op, OpCtx, OpOutcome};
+use crate::auth::Operation;
 use crate::core::capability::{Capability, CapabilitySet};
 
 /// Format a partition to the specified filesystem.
@@ -38,17 +39,7 @@ impl Op for FormatOp {
 
         let image = crate::fs::format_image_as(&self.fs, span.size)?;
 
-        ctx.confirm_action(
-            "format",
-            danger_for_partition(&self.part),
-            &format!(
-                "Format {} as {} ({} byte image written to {} byte partition; original data is unrecoverable)",
-                self.part,
-                self.fs,
-                image.len(),
-                span.size
-            ),
-        )?;
+        ctx.authorize_partition(&self.part, Operation::Format)?;
 
         info!(
             "Format {} as {}: image {} bytes @ 0x{:X}",

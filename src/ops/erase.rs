@@ -9,7 +9,8 @@
 
 use log::{info, warn};
 
-use super::{Op, OpCtx, OpOutcome, danger_for_partition};
+use super::{Op, OpCtx, OpOutcome};
+use crate::auth::Operation;
 use crate::core::capability::{Capability, CapabilitySet};
 
 /// Erase a partition.
@@ -36,13 +37,9 @@ impl Op for EraseOp {
             return Err(format!("Partition {} has size 0; cannot erase", self.part));
         }
 
-        // Erase always requires confirmation (data cannot be recovered); unrecoverable partitions need a token every time
-        let danger = danger_for_partition(&self.part);
-        ctx.confirm_action(
-            "erase",
-            danger,
-            &format!("Erasing {} ({} bytes)", self.part, span.size),
-        )?;
+        // Erase is state-changing: always authorized by the sandbox. Erase of
+        // an unknown/custom partition fails closed to Critical.
+        ctx.authorize_partition(&self.part, Operation::Erase)?;
 
         info!(
             "Erasing {} @ 0x{:X} ({} bytes)",

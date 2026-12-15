@@ -28,7 +28,9 @@ fn tmpdir(tag: &str) -> std::path::PathBuf {
 }
 
 fn exec_yes() -> Executor {
-    Executor::new(Mode::Auto).with_assume_yes(true)
+    Executor::new(Mode::Auto)
+        .with_assume_yes(true)
+        .with_approve_all()
 }
 
 #[cfg(test)]
