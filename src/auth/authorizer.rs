@@ -152,6 +152,34 @@ impl<B: AuthBackend> Authorizer<B> {
         self.grants.insert(scope.into());
     }
 
+    /// The exact confirmation word a user must type to authorize a critical
+    /// operation. It includes the resource label so a confirmed grant cannot be
+    /// replayed against a different partition or address.
+    pub fn expected_confirmation(cap: &Capability) -> String {
+        format!("{} {}", cap.operation.as_str(), cap.resource.label())
+    }
+
+    /// M0-3 strict confirmation for L2/L3: the caller must supply the exact
+    /// confirmation word derived from the capability. Only then is a scoped
+    /// grant registered. This is the fingerprint check — a typo or a mismatch
+    /// fails closed.
+    pub fn confirm_fingerprint(
+        &mut self,
+        cap: &Capability,
+        typed: &str,
+    ) -> Result<AuthGrant, AuthError> {
+        if !matches!(cap.level, AuthLevel::Elevated | AuthLevel::Critical) {
+            return Err(AuthError::GrantMismatch);
+        }
+        let expected = Self::expected_confirmation(cap);
+        if typed.trim() != expected {
+            return Err(AuthError::GrantMismatch);
+        }
+        let scope = scope_key(cap);
+        self.grants.insert(scope.clone());
+        Ok(AuthGrant::new(cap.level, scope))
+    }
+
     /// Recompute the required level from the fused identification and check it.
     ///
     /// `check` is the *only* correct way to authorize: callers pass raw
@@ -257,6 +285,47 @@ mod tests {
         );
         // `--yes` cannot auto-approve; Poke is floored to Critical via backend denial.
         assert!(a.check(poke).is_err());
+    }
+
+    #[test]
+    fn fingerprint_confirmation_unlocks_critical() {
+        let mut a = deny_authorizer(false);
+        let c = cap(AuthLevel::Critical);
+        let word = Authorizer::<DenyBackend>::expected_confirmation(&c);
+        // Wrong word fails.
+        assert_eq!(
+            a.confirm_fingerprint(&c, "y"),
+            Err(AuthError::GrantMismatch)
+        );
+        // Correct word grants, and the grant then covers the capability.
+        assert!(a.confirm_fingerprint(&c, &word).is_ok());
+        assert!(a.check(c).is_ok());
+    }
+
+    #[test]
+    fn fingerprint_confirmation_is_scope_bound() {
+        let mut a = deny_authorizer(false);
+        let c = cap(AuthLevel::Critical);
+        let word = Authorizer::<DenyBackend>::expected_confirmation(&c);
+        a.confirm_fingerprint(&c, &word).unwrap();
+        // A different resource must not be covered by the same confirmation.
+        let other = Capability::new(
+            AuthLevel::Critical,
+            Resource::Partition("seccfg".into()),
+            Operation::Write,
+        );
+        assert!(a.check(other).is_err());
+    }
+
+    #[test]
+    fn fingerprint_confirmation_rejected_for_low_level() {
+        let mut a = deny_authorizer(false);
+        let c = cap(AuthLevel::Auto);
+        let word = Authorizer::<DenyBackend>::expected_confirmation(&c);
+        assert_eq!(
+            a.confirm_fingerprint(&c, &word),
+            Err(AuthError::GrantMismatch)
+        );
     }
 
     #[test]
