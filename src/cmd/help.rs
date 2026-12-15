@@ -112,7 +112,7 @@ pub fn print_help() {
         "  plan <op>                     show the offline plan result (>=2 paths + selection rationale, no device connection)"
     );
     println!(
-        "  rpmb info|init|read|write     RPMB key provisioning and partition I/O (set-key needs --yes, irreversible)"
+        "  rpmb info|init|read|write     RPMB key provisioning and partition I/O (writes are L3: --confirm <word>)"
     );
     println!("  multi \"<cmd1>;<cmd2>;...\"    run several commands in one DA session");
     println!("  run <script.json>             run commands in batch from a JSON script file");

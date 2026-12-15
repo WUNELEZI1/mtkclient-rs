@@ -12,7 +12,7 @@
 //! interactive backend, so no command behaviour is lost during the migration.
 
 use super::policy;
-use super::role::{AuthLevel, Capability};
+use super::role::{AuthLevel, Capability, Resource};
 use std::collections::HashSet;
 use std::fmt;
 
@@ -225,6 +225,36 @@ pub fn deny_authorizer(assume_yes: bool) -> Authorizer<DenyBackend> {
     Authorizer::new(assume_yes, DenyBackend)
 }
 
+/// Authorize a low-level command that runs outside `OpCtx` (rpmb / peek / poke).
+/// These are L2/L3 operations, so `--yes` is irrelevant: the caller must supply
+/// the exact fingerprint confirmation word (`expected_confirmation`). Returns
+/// the required confirmation word in the error so the CLI can display it.
+pub fn authorize_direct(
+    level: AuthLevel,
+    resource: Resource,
+    operation: super::role::Operation,
+    confirm_word: Option<&str>,
+) -> Result<AuthGrant, AuthError> {
+    let cap = Capability::new(level, resource, operation);
+    match confirm_word {
+        Some(word) => {
+            let mut a = deny_authorizer(false);
+            a.confirm_fingerprint(&cap, word)?;
+            a.check(cap)
+        }
+        None => Err(AuthError::NeedGrant(level)),
+    }
+}
+
+/// The confirmation word a direct low-level command must display and require.
+pub fn direct_confirmation(
+    resource: Resource,
+    operation: super::role::Operation,
+    level: AuthLevel,
+) -> String {
+    Authorizer::<DenyBackend>::expected_confirmation(&Capability::new(level, resource, operation))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -326,6 +356,29 @@ mod tests {
             a.confirm_fingerprint(&c, &word),
             Err(AuthError::GrantMismatch)
         );
+    }
+
+    #[test]
+    fn direct_authorization_requires_fingerprint_not_yes() {
+        use crate::auth::{Operation, Resource};
+        let res = Resource::Partition("rpmb".into());
+        // No confirmation word -> NeedGrant, regardless of --yes (not even an option here).
+        assert!(
+            authorize_direct(AuthLevel::Critical, res.clone(), Operation::Write, None).is_err()
+        );
+        // Wrong word -> rejected.
+        assert!(
+            authorize_direct(
+                AuthLevel::Critical,
+                res.clone(),
+                Operation::Write,
+                Some("yes")
+            )
+            .is_err()
+        );
+        // Exact word -> granted.
+        let word = direct_confirmation(res.clone(), Operation::Write, AuthLevel::Critical);
+        assert!(authorize_direct(AuthLevel::Critical, res, Operation::Write, Some(&word)).is_ok());
     }
 
     #[test]

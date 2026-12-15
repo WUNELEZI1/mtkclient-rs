@@ -24,7 +24,8 @@ pub mod policy;
 pub mod role;
 
 pub use authorizer::{
-    AuthBackend, AuthError, AuthGrant, Authorizer, DenyBackend, deny_authorizer, scope_key,
+    AuthBackend, AuthError, AuthGrant, Authorizer, DenyBackend, authorize_direct, deny_authorizer,
+    direct_confirmation, scope_key,
 };
 pub use identify::{Identification, Signal, SignalStrength, classify};
 pub use policy::{apply_override, capability_for, required_level};
