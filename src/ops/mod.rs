@@ -72,6 +72,57 @@ impl OpCtx<'_> {
     }
 }
 
+impl OpCtx<'_> {
+    /// M0: authorize a capability through the sandbox (the single enforcement
+    /// point). The required level is recomputed from `role/op/confidence` via
+    /// `auth::policy`, so a caller cannot forge a low level. `--yes` only
+    /// auto-approves L0/L1; elevated/critical levels fall back to the interactive
+    /// backend held in this context.
+    pub fn authorize(
+        &mut self,
+        role: crate::auth::Role,
+        confidence: crate::auth::Confidence,
+        resource: crate::auth::Resource,
+        operation: crate::auth::Operation,
+    ) -> Result<crate::auth::AuthGrant, crate::auth::AuthError> {
+        use crate::auth::{AuthLevel, Authorizer};
+        let level: AuthLevel = crate::auth::required_level(role, operation, confidence);
+        let cap = crate::auth::Capability::new(level, resource, operation);
+        // Read `--yes` before taking a mutable borrow of the backend. The
+        // Authorizer enforces that it only auto-approves L0/L1; the backend
+        // (require_force) cannot be short-circuited for L2/L3.
+        let assume_yes = self.confirm.assume_yes();
+        #[cfg(not(test))]
+        let mut authorizer = Authorizer::new(assume_yes, &mut *self.confirm);
+        #[cfg(test)]
+        let mut authorizer = {
+            let approve_all = self.confirm.approve_all;
+            Authorizer::new(assume_yes, &mut *self.confirm).with_approve_all(approve_all)
+        };
+        authorizer.check(cap)
+    }
+
+    /// Authorize an operation on a partition by name, resolving its role via
+    /// [`role_for_partition`]. Returns a human-readable error on denial.
+    pub fn authorize_partition(
+        &mut self,
+        partition: &str,
+        operation: crate::auth::Operation,
+    ) -> Result<(), String> {
+        use crate::auth::Resource;
+        let (role, confidence) = role_for_partition(partition);
+        match self.authorize(
+            role,
+            confidence,
+            Resource::Partition(partition.to_string()),
+            operation,
+        ) {
+            Ok(_) => Ok(()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+}
+
 /// Strip the A/B slot suffix (`boot_a` → `boot`).
 ///
 /// Only strips `_a`/`_b` or a directly adjacent single-letter suffix; **never blindly `trim_end_matches('a')`** —
@@ -90,6 +141,7 @@ fn strip_slot(name: &str) -> &str {
 ///
 /// Rule: partitions that **cannot be recovered by the device** after a bad write, or that hold
 /// rollback/calibration data. Normal data partitions (super sub-partitions, vendor, etc.) are excluded.
+#[cfg(test)]
 pub fn is_critical_partition(name: &str) -> bool {
     const EXACT: [&str; 25] = [
         "preloader",
@@ -156,11 +208,45 @@ pub fn is_irreversible_partition(name: &str) -> bool {
 }
 
 /// Danger level for writing/erasing this partition.
+#[cfg(test)]
 pub fn danger_for_partition(name: &str) -> Danger {
     if is_irreversible_partition(name) {
         Danger::Irreversible
     } else {
         Danger::High
+    }
+}
+
+/// M0: infer an authorization role from a partition name at the ops layer,
+/// where only the name is available (content magic / GPT GUID are not loaded
+/// here). This is deliberately conservative: recognised names that map to a
+/// security/boot-critical role are treated as high confidence; anything
+/// unrecognised falls back to `Unknown`, which fails closed to Critical for
+/// state-changing operations. M0-3 will layer `partitions.toml` overrides on
+/// top of this for vendor-customised layouts.
+pub fn role_for_partition(name: &str) -> (crate::auth::Role, crate::auth::Confidence) {
+    use crate::auth::{Confidence, Role, identify};
+    // Hard safety net: known brick-risk names stay critical regardless of the
+    // alias table (which is intentionally vendor-agnostic and may miss them).
+    if is_irreversible_partition(name) {
+        let role = match strip_slot(name) {
+            "seccfg" => Role::SecCfg,
+            "nvram" | "nvdata" | "nvcfg" | "persist" | "proinfo" | "protect1" | "protect2"
+            | "frp" => Role::Nvram,
+            n if n.starts_with("preloader") => Role::BootChain,
+            _ => Role::Unknown,
+        };
+        return (role, Confidence::High);
+    }
+    if name.starts_with("rpmb") {
+        return (Role::Rpmb, Confidence::High);
+    }
+    match identify::name_alias_signal(name) {
+        // The alias table is a reviewed, deterministic mapping; an exact hit
+        // is high-confidence for authorization even though the *signal* is
+        // weak for multi-signal voting in `identify::classify`.
+        Some(sig) => (sig.role, Confidence::High),
+        None => (Role::Unknown, Confidence::Unknown),
     }
 }
 
@@ -282,6 +368,48 @@ pub fn op_static_name(op: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn m0_partition_roles_and_write_levels() {
+        use crate::auth::{Confidence, Operation, Role};
+        let check = |name: &str, role: Role| {
+            let (r, conf) = role_for_partition(name);
+            assert_eq!(r, role, "role for {name}");
+            assert_eq!(conf, Confidence::High, "confidence for {name}");
+            crate::auth::required_level(r, Operation::Write, conf)
+        };
+        // expdb: durable, write L0 (auto)
+        assert_eq!(check("expdb", Role::Durable), crate::auth::AuthLevel::Auto);
+        // boot: boot image, write L1 (standard)
+        assert_eq!(
+            check("boot_a", Role::BootImage),
+            crate::auth::AuthLevel::Standard
+        );
+        // super: dynamic, write L1
+        assert_eq!(
+            check("super", Role::Dynamic),
+            crate::auth::AuthLevel::Standard
+        );
+        // lk: boot chain, write L2 (elevated)
+        assert_eq!(
+            check("lk", Role::BootChain),
+            crate::auth::AuthLevel::Elevated
+        );
+        // rpmb: L3 (critical)
+        assert_eq!(check("rpmb", Role::Rpmb), crate::auth::AuthLevel::Critical);
+    }
+
+    #[test]
+    fn m0_unknown_partition_write_is_critical() {
+        use crate::auth::{Confidence, Operation, Role};
+        let (r, conf) = role_for_partition("vendor_custom_magic_loader");
+        assert_eq!(r, Role::Unknown);
+        assert_eq!(conf, Confidence::Unknown);
+        assert_eq!(
+            crate::auth::required_level(r, Operation::Write, conf),
+            crate::auth::AuthLevel::Critical
+        );
+    }
 
     #[test]
     fn printgpt_is_read_only() {

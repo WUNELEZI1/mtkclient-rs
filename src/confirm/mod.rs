@@ -49,6 +49,18 @@ impl Danger {
     }
 }
 
+// M0: map the sandbox levels onto the legacy warning labels so `DangerConfirm`
+// can serve as an interactive AuthBackend without changing its own API.
+impl From<crate::auth::AuthLevel> for Danger {
+    fn from(level: crate::auth::AuthLevel) -> Self {
+        use crate::auth::AuthLevel;
+        match level {
+            AuthLevel::Auto | AuthLevel::Standard => Danger::High,
+            AuthLevel::Elevated | AuthLevel::Critical => Danger::Irreversible,
+        }
+    }
+}
+
 /// Confirmation context.
 #[derive(Debug, Clone)]
 pub struct ConfirmContext {
@@ -78,6 +90,36 @@ pub struct DangerConfirm {
     interactive: bool,
     /// Test-injected yes/no answer source; when `None`, stdin is used lazily (locked per read to avoid nested deadlocks).
     injected: Option<Box<dyn BufRead>>,
+    /// Test-only: pre-approve every authorization level (flow tests run headless).
+    #[cfg(test)]
+    pub(crate) approve_all: bool,
+}
+
+// M0: adapt the legacy confirmer as an interactive authorization backend.
+// `Authorizer` owns the `--yes` policy, so this backend always prompts when
+// asked; the namespace collision on `assume_yes` inside DangerConfirm is harmless
+// because Authorizer only calls `prompt` for L2/L3, where it enforces its own rule.
+impl crate::auth::AuthBackend for DangerConfirm {
+    fn prompt(
+        &mut self,
+        cap: &crate::auth::Capability,
+        level: crate::auth::AuthLevel,
+    ) -> Result<(), crate::auth::AuthError> {
+        use crate::auth::AuthError;
+        let ctx = ConfirmContext {
+            serial: "AUTH".to_string(),
+            fingerprint: cap.resource.label(),
+            timestamp: crate::util::now_iso8601(),
+        };
+        // `require_force` bypasses the backend's own `--yes` short-circuit: the
+        // Authorizer has already decided this level needs a prompt, so `--yes`
+        // must not silently approve it here.
+        match self.require_force("authorized operation", Danger::from(level), &ctx) {
+            Ok(()) => Ok(()),
+            Err(ConfirmError::NeedConfirmation) => Err(AuthError::NeedConfirmation(level)),
+            Err(ConfirmError::Declined) => Err(AuthError::Declined),
+        }
+    }
 }
 
 impl DangerConfirm {
@@ -86,6 +128,8 @@ impl DangerConfirm {
             assume_yes,
             interactive: false,
             injected: None,
+            #[cfg(test)]
+            approve_all: false,
         }
     }
 
@@ -99,6 +143,11 @@ impl DangerConfirm {
     /// Set in place (other fields are kept; calling it after `--yes` in the CLI does not lose the flag).
     pub fn set_interactive(&mut self, on: bool) {
         self.interactive = on;
+    }
+
+    /// Whether `--yes` was passed (the Authorizer uses this to auto-approve L0/L1).
+    pub fn assume_yes(&self) -> bool {
+        self.assume_yes
     }
 
     /// Test-only: inject a yes/no answer source.
@@ -122,7 +171,17 @@ impl DangerConfirm {
             // Programmatic call: proceed silently
             return Ok(());
         }
+        self.require_force(action, danger, ctx)
+    }
 
+    /// Force a prompt regardless of `--yes`. Used by the authorization backend
+    /// for levels the sandbox has decided always need confirmation.
+    fn require_force(
+        &mut self,
+        action: &'static str,
+        danger: Danger,
+        ctx: &ConfirmContext,
+    ) -> Result<(), ConfirmError> {
         eprintln!(
             "Warning: {} is a {} operation and may damage the device. {}",
             action,

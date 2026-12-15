@@ -99,6 +99,13 @@ impl Executor {
         self
     }
 
+    /// Test-only: pre-approve every authorization level (headless flow tests).
+    #[cfg(test)]
+    pub fn with_approve_all(mut self) -> Self {
+        self.confirm.approve_all = true;
+        self
+    }
+
     /// Allow interactive confirmation (enabled by the CLI when stdin is a terminal).
     pub fn with_interactive(mut self, on: bool) -> Self {
         self.confirm.set_interactive(on);
