@@ -10,6 +10,7 @@ pub use logging::{
 // is needed here (and adding one would collide with the exports).
 
 mod app;
+mod auth;
 mod cancel;
 mod cmd;
 mod color;
