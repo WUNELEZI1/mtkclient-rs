@@ -1,6 +1,8 @@
 -- Per-item signature check: run after lake build
 --   LEAN_PATH=.lake/build/lib/lean lean check_signatures.lean
 -- All 27 theorems should appear in the #check output with no errors.
+-- The AuthFormal subproject registers its own theorems separately in
+-- AuthFormal/check_signatures.lean (build it with `cd AuthFormal && lake build`).
 import M0Formal
 
 -- L1 capability lattice (9)

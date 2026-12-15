@@ -1,0 +1,6 @@
+name = "authformal"
+version = "0.1.0"
+defaultTargets = ["AuthFormal"]
+
+[[lean_lib]]
+name = "AuthFormal"
