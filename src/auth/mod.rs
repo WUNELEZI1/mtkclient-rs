@@ -19,6 +19,7 @@
 
 pub mod authorizer;
 pub mod identify;
+pub mod overrides;
 pub mod policy;
 pub mod role;
 

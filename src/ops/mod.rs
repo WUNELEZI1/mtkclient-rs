@@ -84,9 +84,13 @@ impl OpCtx<'_> {
         confidence: crate::auth::Confidence,
         resource: crate::auth::Resource,
         operation: crate::auth::Operation,
+        min_level: Option<crate::auth::AuthLevel>,
     ) -> Result<crate::auth::AuthGrant, crate::auth::AuthError> {
         use crate::auth::{AuthLevel, Authorizer};
-        let level: AuthLevel = crate::auth::required_level(role, operation, confidence);
+        let level: AuthLevel = crate::auth::policy::apply_override(
+            crate::auth::required_level(role, operation, confidence),
+            min_level,
+        );
         let cap = crate::auth::Capability::new(level, resource, operation);
         // Read `--yes` before taking a mutable borrow of the backend. The
         // Authorizer enforces that it only auto-approves L0/L1; the backend
@@ -109,13 +113,20 @@ impl OpCtx<'_> {
         partition: &str,
         operation: crate::auth::Operation,
     ) -> Result<(), String> {
-        use crate::auth::Resource;
-        let (role, confidence) = role_for_partition(partition);
+        use crate::auth::{Resource, overrides};
+        let (builtin_role, builtin_conf) = role_for_partition(partition);
+        let applied = overrides::global().apply(partition, builtin_role, builtin_conf);
+        // Emit override audit entries (stderr) so both novice and expert can see
+        // why a role was pinned or a level tightened.
+        for entry in &applied.audit {
+            eprintln!("[auth] partition={partition} {entry}");
+        }
         match self.authorize(
-            role,
-            confidence,
+            applied.role,
+            applied.confidence,
             Resource::Partition(partition.to_string()),
             operation,
+            applied.min_level,
         ) {
             Ok(_) => Ok(()),
             Err(e) => Err(e.to_string()),
