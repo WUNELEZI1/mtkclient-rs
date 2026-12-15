@@ -1,11 +1,12 @@
 # mtkclient-rs · formal verification (Lean 4)
 
-This directory hosts two **mutually independent** Lean 4 subprojects, each machine-checking one mathematical or property model:
+This directory hosts three **mutually independent** Lean 4 subprojects, each machine-checking one mathematical or property model:
 
 | Subproject | Rust module | Proof target | Theorems |
 |---|---|---|---|
 | `M0Formal/` | `src/planning/m0/` | Frozen axiomatic model of the R9-M0 planner (risk-sensitive SSP) | 27 |
 | `udecrypt/` | `src/crypto/fscrypt*`, `src/partition/explorer/ext4`, `src/ops/fsshell` | Cipher-mode constructions and layered composition for offline userdata decryption | 43 |
+| `AuthFormal/` | `src/auth/` | Role-based authorization: signal fusion, fail-closed policy and override safety | 28 |
 
 > **Model ↔ interpretation**: what is proved here are theorems about a mathematical model, not the absence of bugs in the Rust implementation.
 > Implementation correctness is backed by **822 unit tests + 5 integration tests** on the Rust side; formal verification **checks the model, not the physics**.
@@ -36,6 +37,12 @@ mtkclient-rs/
     │   ├── Capability.lean   L1 capability lattice (9 theorems)
     │   ├── Graph.lean        L2 graph/DP (11 theorems)
     │   └── SSP.lean          L3 algebraic solving (7 theorems)
+    ├── AuthFormal/           subproject C: role-based authorization model (28 theorems)
+    │   ├── AuthFormal.lean   entry point
+    │   └── AuthFormal/
+    │       ├── Model.lean    vocabulary, base-level table, required_level, override
+    │       ├── Signals.lean  signal order, fusion, determinism, confidence monotonicity
+    │       └── Policy.lean   monotone/fail-closed/order/override safety theorems
     └── udecrypt/             subproject B: userdata decryption model (43 theorems)
         ├── UDecrypt.lean     entry point
         ├── README.md         modeling boundaries and per-module notes
