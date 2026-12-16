@@ -14,6 +14,7 @@
 use super::guard::check_size;
 use super::key_provider::{KEY_LEN, KeyProvider, WeaverPresence};
 use crate::error::FsError;
+use zeroize::Zeroize;
 
 /// Maximum accepted size of a key blob (Keystore blobs are typically 100-200 B).
 const MAX_BLOB_BYTES: u64 = 64 * 1024;
@@ -32,6 +33,17 @@ impl std::fmt::Debug for StaticKeyProvider {
             .field("metadata_key", &"<redacted>")
             .field("ce_key", &"<redacted>")
             .finish()
+    }
+}
+
+/// Wipe both plaintext keys from memory when the provider is dropped. This
+/// closes the "keys never persist" red line for the offline static path:
+/// key bytes exist only for the lifetime of this object and are zeroized on
+/// scope exit (including on error unwinding), not left in freed heap pages.
+impl Drop for StaticKeyProvider {
+    fn drop(&mut self) {
+        self.metadata_key.zeroize();
+        self.ce_key.zeroize();
     }
 }
 

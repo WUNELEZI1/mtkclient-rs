@@ -22,6 +22,44 @@ pub(crate) fn crc32c(data: &[u8]) -> u32 {
     !crc
 }
 
+/// Identify a known plaintext magic (or a printable-text heuristic) in a
+/// decrypted file-content data unit. Used by the L5 content check of
+/// `verify-key`. Returns a short human label when the content looks valid, or
+/// `None` when it looks like random bytes (a strong signal of a wrong FBE key).
+pub(crate) fn detect_content_magic(plain: &[u8]) -> Option<&'static str> {
+    const MAGICS: &[(&[u8], &str)] = &[
+        (b"\x7fELF", "ELF executable"),
+        (b"\x89PNG\r\n\x1a\n", "PNG image"),
+        (b"\xff\xd8\xff", "JPEG image"),
+        (b"GIF87a", "GIF87a image"),
+        (b"GIF89a", "GIF89a image"),
+        (b"%PDF-", "PDF document"),
+        (b"PK\x03\x04", "ZIP archive"),
+        (b"\x1f\x8b", "gzip stream"),
+        (b"\xfd7zXZ\x00", "xz stream"),
+        (b"\x28\xb5\x2f\xfd", "zstd frame"),
+        (b"SQLite format 3\x00", "SQLite database"),
+        (b"ANDROID!", "Android boot image"),
+    ];
+    for (magic, label) in MAGICS {
+        if plain.starts_with(magic) {
+            return Some(label);
+        }
+    }
+    // Text heuristic: mostly printable ASCII / whitespace over the sample.
+    let sample = &plain[..plain.len().min(256)];
+    if !sample.is_empty() {
+        let printable = sample
+            .iter()
+            .filter(|&&b| b == b'\n' || b == b'\r' || b == b'\t' || (0x20..=0x7e).contains(&b))
+            .count();
+        if printable as f64 / sample.len() as f64 > 0.9 {
+            return Some("printable text");
+        }
+    }
+    None
+}
+
 /// One layer's verdict in `verify-key`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifyLayer {
@@ -66,7 +104,9 @@ impl VerifyKeyReport {
 /// - L3 FBE: if an inode carries a policy, does any supplied FBE key match its
 ///   identifier? If flags are unsupported, say so explicitly.
 /// - L4 filenames: decrypt a couple of names; are they printable?
-/// - L5 contents: if a known file is available, check magic; otherwise skip.
+/// - L5 contents: decrypt the first data unit of an encrypted regular file and
+///   check for a known magic / printable text; reported as informational (a
+///   missing sample or unrecognized binary never downgrades the key verdict).
 pub(crate) fn verify_key_layers(
     path: &str,
     key: &[u8; 64],
@@ -75,8 +115,8 @@ pub(crate) fn verify_key_layers(
 ) -> Result<VerifyKeyReport, String> {
     use crate::crypto::xts_io::XtsBlockReader;
     use crate::partition::explorer::ext4::{
-        ROOT_INODE, get_inode_mode, parse_dir, read_ext4_superblock, read_inode, read_inode_data,
-        read_inode_fscrypt_policy,
+        ROOT_INODE, get_inode_mode, get_inode_size, parse_dir, read_ext4_superblock, read_inode,
+        read_inode_data, read_inode_data_units, read_inode_fscrypt_policy,
     };
     use crate::partition::explorer::lp::LpTranslator;
 
@@ -178,6 +218,10 @@ pub(crate) fn verify_key_layers(
     let mut flags_unsupported = false;
     let mut printable = 0usize;
     let mut names_checked = 0usize;
+    // L5: content-magic check on the first encrypted regular file we find.
+    let mut content_checked = false;
+    let mut content_ok = false;
+    let mut content_detail = String::from("no suitable encrypted regular file found");
     for e in entries.iter().take(16) {
         let child = read_inode(&mut dec, &lp, &sb, e.inode).unwrap_or_default();
         let policy = read_inode_fscrypt_policy(&mut dec, &lp, &sb, &child).unwrap_or(None);
@@ -191,8 +235,52 @@ pub(crate) fn verify_key_layers(
                     label: "verify",
                     key: k,
                 }];
-                if crate::crypto::fscrypt_io::select_master_key(&pol, &cands).is_ok() {
+                if let Ok(sel) = crate::crypto::fscrypt_io::select_master_key(&pol, &cands) {
                     id_hit = true;
+                    // L5: regular file (0x8000), non-empty, one readable data unit.
+                    if !content_checked
+                        && (get_inode_mode(&child) & 0xf000) == 0x8000
+                        && get_inode_size(&child) > 0
+                    {
+                        content_checked = true;
+                        let unit = pol.data_unit_size().map(|n| n as usize).unwrap_or(4096);
+                        let units = read_inode_data_units(&mut dec, &lp, &sb, &child);
+                        match units {
+                            Ok(mut units) => {
+                                if let Some((lblk, bytes, is_zero)) = units.first_mut()
+                                    && !*is_zero
+                                    && bytes.len() == unit
+                                {
+                                    match crate::crypto::fscrypt_io::decrypt_content_block(
+                                        &pol,
+                                        sel.key,
+                                        &sb.uuid,
+                                        e.inode as u64,
+                                        *lblk,
+                                        bytes,
+                                    ) {
+                                        Ok(()) => {
+                                            if let Some(label) = detect_content_magic(bytes) {
+                                                content_ok = true;
+                                                content_detail =
+                                                    format!("recognized plaintext: {label}");
+                                            } else {
+                                                content_detail =
+                                                    "decrypted but no known magic (inconclusive)"
+                                                        .into();
+                                            }
+                                        }
+                                        Err(e) => {
+                                            content_detail = format!("content decrypt failed: {e}");
+                                        }
+                                    }
+                                } else {
+                                    content_detail = "no non-zero data unit in sampled file".into();
+                                }
+                            }
+                            Err(e) => content_detail = format!("data-unit read failed: {e}"),
+                        }
+                    }
                 }
             }
         }
@@ -244,6 +332,11 @@ pub(crate) fn verify_key_layers(
             ok: true,
             detail: "No decryption needed (not encrypted)".into(),
         });
+        layers.push(VerifyLayer {
+            name: "File content magic",
+            ok: true,
+            detail: "informational: no FBE encryption (content is plaintext)".into(),
+        });
         return Ok(VerifyKeyReport {
             layers,
             verdict: "OK (block layer correct, no FBE encryption detected)".into(),
@@ -270,6 +363,18 @@ pub(crate) fn verify_key_layers(
         name: "Filename printable ratio",
         ok: l4_ok,
         detail: format!("Decrypted printable names {}/{}", printable, names_checked),
+    });
+    // L5 content magic is informational: a known magic is strong confirmation,
+    // but "inconclusive" (binary content, no sample) never downgrades the key
+    // verdict on its own.
+    layers.push(VerifyLayer {
+        name: "File content magic",
+        ok: true,
+        detail: if content_ok {
+            format!("OK ({content_detail})")
+        } else {
+            format!("informational: {content_detail}")
+        },
     });
 
     let verdict = if !l3_ok {

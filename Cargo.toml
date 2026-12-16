@@ -44,6 +44,9 @@ siphasher = "1"
 # safe to cross-compile. serde derive is required by toml's deserializer.
 serde = { version = "1", features = ["derive"] }
 toml = "0.9"
+# Secret-key hygiene for offline userdata decryption. Zeroizing<T> wipes key
+# material on drop; pure Rust with no C dependency, safe to cross-compile.
+zeroize = "1"
 # Progress bar (custom implementation, see src/progress.rs).
 
 # Windows-only dependencies. wdi-rs refuses to compile on other platforms.
