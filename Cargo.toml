@@ -47,6 +47,10 @@ toml = "0.9"
 # Secret-key hygiene for offline userdata decryption. Zeroizing<T> wipes key
 # material on drop; pure Rust with no C dependency, safe to cross-compile.
 zeroize = "1"
+# Data-parallel accelerations for pure CPU work only (M9 Step 1). Device I/O,
+# write/erase and the authorization layer stay strictly synchronous; rayon is
+# used solely for order-preserving maps over independent slices/files.
+rayon = "1"
 # Progress bar (custom implementation, see src/progress.rs).
 
 # Windows-only dependencies. wdi-rs refuses to compile on other platforms.

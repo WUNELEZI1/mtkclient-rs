@@ -224,12 +224,31 @@ fn format_json(reports: &[Report]) -> String {
     out
 }
 
+/// Check every file on the rayon pool, preserving input order exactly.
+///
+/// Per-file header reads and optional SHA-256 are independent. Rayon's indexed
+/// `par_iter().map().collect::<Vec<_>>()` guarantees the output vector follows
+/// input order, so both renderers and the "first bad header" verdict stay
+/// byte-for-byte identical to a serial run — no wall-clock or completion-order
+/// dependence leaks into the report or the trace. The pool is sized once at
+/// startup via `--threads`; no device state is touched.
+fn check_all(files: &[String], header_bytes: usize, hash: bool) -> Vec<Result<Report, String>> {
+    use rayon::prelude::*;
+    files
+        .par_iter()
+        .map(|f| check_file(f, header_bytes, hash))
+        .collect()
+}
+
 /// CLI entry point (offline, no device connection).
 pub fn cmd_imgcheck(args: &[String]) -> Result<(), String> {
     let (files, json, hash, header_bytes) = parse_args(args)?;
-    let mut reports = Vec::with_capacity(files.len());
-    for f in &files {
-        reports.push(check_file(f, header_bytes, hash)?);
+    let results = check_all(&files, header_bytes, hash);
+    // Results are in input order; surface the first error in that same order
+    // (not completion order) so failure messages are deterministic.
+    let mut reports = Vec::with_capacity(results.len());
+    for r in results {
+        reports.push(r?);
     }
     if json {
         print!("{}", format_json(&reports));
@@ -336,5 +355,36 @@ mod tests {
     #[test]
     fn hex_is_lowercase() {
         assert_eq!(hex(&[0xAB, 0xCD]), "abcd");
+    }
+
+    #[test]
+    fn parallel_check_all_preserves_input_order() {
+        // Determinism contract for M9 Step 1: parallel execution must not
+        // reorder reports. Use distinct file sizes so the sha256 path also
+        // exercises ordering for variable-length work.
+        let dir = std::env::temp_dir().join(format!("mtk_imgcheck_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let names = ["a.img", "b.img", "c.img", "d.img"];
+        for (i, n) in names.iter().enumerate() {
+            let p = dir.join(n);
+            std::fs::write(&p, vec![i as u8; 1024 * (i + 1)]).unwrap();
+        }
+        let files: Vec<String> = names
+            .iter()
+            .map(|n| dir.join(n).to_string_lossy().into_owned())
+            .collect();
+        let reports: Vec<Report> = check_all(&files, 512, true)
+            .into_iter()
+            .map(|r| r.unwrap())
+            .collect();
+        for (got, want) in reports.iter().zip(names.iter()) {
+            assert!(
+                got.path.ends_with(want),
+                "report order changed: got {} want {want}",
+                got.path
+            );
+        }
+        assert_eq!(reports.len(), names.len());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

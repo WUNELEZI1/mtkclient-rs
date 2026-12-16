@@ -167,6 +167,16 @@ pub fn parse_from(argv: Vec<String>) -> Result<Cli, ParseError> {
             "--data-dir" => str_opt!(data_dir, "--data-dir"),
             "--yes" => bool_flag!(yes, "--yes"),
             "--expert" => bool_flag!(expert, "--expert"),
+            "--threads" => {
+                let v = take_value(args, &mut i, inline, "--threads")?;
+                let n = parse_typed::<usize>(v, "--threads")?;
+                // A generous upper bound prevents accidental oversubscription
+                // (e.g. `--threads 100000`) while leaving real many-core hosts usable.
+                if n > 1024 {
+                    return Err(ParseError("--threads must be in 0..=1024".into()));
+                }
+                cli.threads = Some(n);
+            }
             "--sim" | "--port" => str_opt!(sim, "--sim"),
             "--sim-state" => str_opt!(sim_state, "--sim-state"),
             "--sim-chaos" => bool_flag!(sim_chaos, "--sim-chaos"),
@@ -211,6 +221,7 @@ mod tests {
         assert_eq!(cli.da_x_speed, 3);
         assert!(!cli.sim_chaos);
         assert_eq!(cli.max_retries, 3);
+        assert_eq!(cli.threads, None, "threads default to rayon auto");
         assert!(cli.command.is_none());
         assert!(cli.args.is_empty());
         assert!(cli.da2_path.is_none());
@@ -278,6 +289,8 @@ mod tests {
             "carbonara",
             "--da_x_speed",
             "2",
+            "--threads",
+            "8",
             "--skip",
             "userdata,metadata",
             "--data-dir",
@@ -306,6 +319,7 @@ mod tests {
         assert_eq!(cli.mode, "preloader");
         assert_eq!(cli.exploit.as_deref(), Some("carbonara"));
         assert_eq!(cli.da_x_speed, 2);
+        assert_eq!(cli.threads, Some(8));
         assert_eq!(cli.skip_partitions.as_deref(), Some("userdata,metadata"));
         assert_eq!(cli.data_dir.as_deref(), Some("/tmp/data"));
         assert_eq!(cli.sim.as_deref(), Some("v6"));
@@ -443,5 +457,17 @@ mod tests {
     fn typed_overflow_is_an_error() {
         // u8 log level overflows.
         assert!(parse_from(argv(&["--log", "256"])).is_err());
+    }
+
+    #[test]
+    fn threads_is_bounded_and_inline_form_works() {
+        assert_eq!(
+            parse_from(argv(&["--threads", "4"])).unwrap().threads,
+            Some(4)
+        );
+        assert_eq!(parse_from(argv(&["--threads=0"])).unwrap().threads, Some(0));
+        assert!(parse_from(argv(&["--threads", "1025"])).is_err());
+        assert!(parse_from(argv(&["--threads", "abc"])).is_err());
+        assert!(parse_from(argv(&["--threads"])).is_err());
     }
 }

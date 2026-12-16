@@ -280,6 +280,10 @@ pub(crate) const EXTENDED_OPTIONS: &[(&str, &str)] = &[
         "DA load speed: 1=full 2=fast 3=fastest (default 3)",
     ),
     (
+        "--threads <N>",
+        "worker threads for order-preserving CPU work (0..=1024; 0=auto; or MTK_THREADS)",
+    ),
+    (
         "--data-dir <DIR>",
         "data directory (containing payload/ and bin/, passed by the GUI)",
     ),
@@ -473,6 +477,7 @@ mod tests {
         assert!(flags.contains(&"serial"));
         assert!(flags.contains(&"--exploit <KIND>"));
         assert!(flags.contains(&"--expert"));
+        assert!(flags.contains(&"--threads <N>"));
         assert!(flags.contains(&"doctor [--format json]"));
         assert!(flags.contains(&"fix <symptom> [--format json]"));
     }

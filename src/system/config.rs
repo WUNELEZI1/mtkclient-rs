@@ -120,6 +120,12 @@ pub struct AppConfig {
     /// none today, and no new dependency is permitted for this change. Both
     /// audiences can still *run* every command; this only widens help output.
     pub expert: bool,
+    /// Worker threads for order-preserving data-parallel CPU work (`--threads`).
+    /// `None` means rayon auto (logical CPU count). Resolved from the CLI flag,
+    /// the swallowed-args position, or `MTK_THREADS` (CLI wins). A value of 0 is
+    /// clamped to 1 so a global pool is never built with zero workers. Device I/O
+    /// and the write/erase path stay strictly synchronous regardless of this value.
+    pub threads: Option<usize>,
 }
 
 /// Look up a boolean switch (`--flag`) among the positional arguments.
@@ -199,6 +205,18 @@ impl AppConfig {
             expert: cli.expert
                 || has_flag(&cli.args, "--expert")
                 || std::env::var("MTK_EXPERT").ok().as_deref() == Some("1"),
+            // Three override levels, CLI wins: root flag, swallowed args, then env.
+            // `--threads` may be swallowed by the `args` positional too; accept all
+            // positions so a value is never silently ignored. Clamp 0 up to 1.
+            threads: cli
+                .threads
+                .or_else(|| arg_value(&cli.args, "--threads").and_then(|v| v.parse().ok()))
+                .or_else(|| {
+                    std::env::var("MTK_THREADS")
+                        .ok()
+                        .and_then(|v| v.parse().ok())
+                })
+                .map(|n| n.max(1)),
         }
     }
 }
@@ -363,6 +381,34 @@ mod tests {
         let mut cli = crate::cmd::cli::Cli::default();
         cli.expert = true;
         assert!(AppConfig::from_cli(&cli).expert);
+    }
+
+    #[test]
+    fn threads_resolve_cli_wins_and_zero_is_clamped() {
+        // Do not mutate MTK_THREADS here: env is process-global under parallel tests.
+        let base = AppConfig::from_cli(&crate::cmd::cli::Cli::default());
+        assert_eq!(base.threads, None, "threads default to rayon auto");
+
+        let mut cli = crate::cmd::cli::Cli::default();
+        cli.threads = Some(6);
+        cli.args = vec!["imgcheck".into(), "--threads".into(), "2".into()];
+        assert_eq!(AppConfig::from_cli(&cli).threads, Some(6), "root flag wins");
+
+        let mut cli = crate::cmd::cli::Cli::default();
+        cli.args = vec!["imgcheck".into(), "--threads".into(), "3".into()];
+        assert_eq!(
+            AppConfig::from_cli(&cli).threads,
+            Some(3),
+            "swallowed args accepted"
+        );
+
+        let mut cli = crate::cmd::cli::Cli::default();
+        cli.threads = Some(0);
+        assert_eq!(
+            AppConfig::from_cli(&cli).threads,
+            Some(1),
+            "zero clamped to one"
+        );
     }
 
     #[test]
