@@ -73,20 +73,27 @@ pub struct BlockIndex {
 
 impl BlockIndex {
     /// Build an index treating every block of `data` as valid.
+    ///
+    /// Per-block CRC32 values are independent and computed on the rayon pool
+    /// (M9 Step 1). `par_chunks(...).enumerate().collect()` is order-preserving,
+    /// so `spans` is byte-for-byte identical to a serial build — determinism is
+    /// required because a wrong span order yields a wrong differential plan.
     pub fn build_full(data: &[u8], block_size: u64) -> Result<Self, String> {
+        use rayon::prelude::*;
         if block_size == 0 {
             return Err("block_size must be > 0".to_string());
         }
         let fp = ImageFingerprint::of(data);
         let bs = block_size as usize;
-        let mut spans = Vec::new();
-        for (i, chunk) in data.chunks(bs).enumerate() {
-            spans.push(BlockSpan {
+        let spans: Vec<BlockSpan> = data
+            .par_chunks(bs)
+            .enumerate()
+            .map(|(i, chunk)| BlockSpan {
                 start: i as u64,
                 blocks: 1,
                 crc: crc32(chunk),
-            });
-        }
+            })
+            .collect();
         Ok(Self {
             block_size,
             fingerprint: fp,
@@ -101,6 +108,7 @@ impl BlockIndex {
         block_size: u64,
         ranges: &[(u64, u64)],
     ) -> Result<Self, String> {
+        use rayon::prelude::*;
         if block_size == 0 {
             return Err("block_size must be > 0".to_string());
         }
@@ -120,19 +128,19 @@ impl BlockIndex {
             }
         }
         let bs = block_size as usize;
-        let mut spans = Vec::new();
-        for (i, &is_valid) in valid.iter().enumerate() {
-            if !is_valid {
-                continue;
-            }
-            let off = i * bs;
-            let end = (off + bs).min(data.len());
-            spans.push(BlockSpan {
+        // CRC only over valid blocks, parallelized with order preserved. The
+        // filter over the valid mask keeps only in-range indices; `par_chunks`
+        // yields exactly the same byte window as `data[off..end]` above.
+        let spans: Vec<BlockSpan> = data
+            .par_chunks(bs)
+            .enumerate()
+            .filter(|(i, _)| valid.get(*i).copied().unwrap_or(false))
+            .map(|(i, chunk)| BlockSpan {
                 start: i as u64,
                 blocks: 1,
-                crc: crc32(&data[off..end]),
-            });
-        }
+                crc: crc32(chunk),
+            })
+            .collect();
         Ok(Self {
             block_size,
             fingerprint: fp,
@@ -306,12 +314,12 @@ pub fn diff_against(
     baseline: &[u8],
     target: &[u8],
 ) -> Result<DiffPlan, String> {
+    use rayon::prelude::*;
     index.verify(baseline)?; // the device must still match the index baseline
     let bs = index.block_size as usize;
-    let mut target_blocks: Vec<Option<u32>> = vec![None; target.len().div_ceil(bs)];
-    for (i, chunk) in target.chunks(bs).enumerate() {
-        target_blocks[i] = Some(crc32(chunk));
-    }
+    // Per-target-block CRC32 parallelized (M9 Step 1); the indexed collect keeps
+    // block i at slot i, so the changed-block decision and coalescing are unchanged.
+    let target_blocks: Vec<u32> = target.par_chunks(bs).map(crc32).collect();
     let indexed: std::collections::HashMap<u64, u32> = index
         .spans
         .iter()
@@ -319,13 +327,9 @@ pub fn diff_against(
         .collect();
     let mut changed = Vec::new();
     let mut kept = 0u64;
-    for (i, target_crc) in target_blocks.iter().enumerate() {
-        let tc = match target_crc {
-            Some(c) => *c,
-            None => continue,
-        };
+    for (i, tc) in target_blocks.iter().enumerate() {
         match indexed.get(&(i as u64)) {
-            Some(&ic) if ic == tc => kept += 1,
+            Some(&ic) if ic == *tc => kept += 1,
             _ => changed.push(WriteSpan {
                 offset: i as u64 * index.block_size,
                 length: index.block_size,
@@ -563,5 +567,49 @@ mod tests {
             parse_bmap_ranges(xml, 4096),
             vec![(0, 8192), (20480, 12288)]
         );
+    }
+
+    #[test]
+    fn parallel_build_matches_serial_and_keeps_order() {
+        // Determinism contract for M9 Step 1: the parallel CRC map must produce
+        // exactly the same spans (start + crc, in order) as a serial reference.
+        let data = pattern(64 * 1024 + 137); // many blocks + a partial tail
+        let bs = 512usize;
+        let idx = BlockIndex::build_full(&data, bs as u64).unwrap();
+        let mut serial = Vec::new();
+        for (i, chunk) in data.chunks(bs).enumerate() {
+            serial.push(BlockSpan {
+                start: i as u64,
+                blocks: 1,
+                crc: crc32(chunk),
+            });
+        }
+        assert_eq!(idx.spans, serial, "parallel spans must equal serial order");
+
+        // from_ranges (parallel filter+CRC) must also match the serial subset.
+        let ranges = [(0u64, 2048u64), (10_000, 5000), (60_000, 9000)];
+        let sparse = BlockIndex::from_ranges(&data, bs as u64, &ranges).unwrap();
+        let mut nblocks = vec![false; data.len().div_ceil(bs)];
+        for &(start, len) in &ranges {
+            if len == 0 {
+                continue;
+            }
+            let first = start / bs as u64;
+            let last = (start + len - 1) / bs as u64;
+            for b in first..=last.min(nblocks.len() as u64 - 1) {
+                nblocks[b as usize] = true;
+            }
+        }
+        let mut serial_sparse = Vec::new();
+        for (i, chunk) in data.chunks(bs).enumerate() {
+            if nblocks.get(i).copied().unwrap_or(false) {
+                serial_sparse.push(BlockSpan {
+                    start: i as u64,
+                    blocks: 1,
+                    crc: crc32(chunk),
+                });
+            }
+        }
+        assert_eq!(sparse.spans, serial_sparse, "sparse spans must be ordered");
     }
 }

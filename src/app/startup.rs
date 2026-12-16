@@ -151,6 +151,18 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let app_config = crate::system::config::AppConfig::from_cli(&cli);
 
+    // === Data-parallel worker pool (M9 Step 1) ===
+    // Pure CPU maps (offline imgcheck / diff CRC) use rayon. Device I/O, writes,
+    // erases and the authorization layer stay strictly synchronous — no parallel
+    // device access is introduced here. build_global is first-wins like the ring
+    // log; a later call (e.g. library-style reuse in one process) is ignored.
+    if let Some(n) = app_config.threads {
+        let _ = rayon::ThreadPoolBuilder::new()
+            .num_threads(n)
+            .build_global();
+        debug!("Data-parallel pool set to {n} worker threads (--threads)");
+    }
+
     // === Anti-reversing: debugger detection ===
     // Called unconditionally to keep the symbol reachable (satisfying zero dead_code); whether diagnostic output is reduced
     // depends on the build type, avoiding interference with step debugging during development. In release, a detected debugger

@@ -137,6 +137,11 @@ pub struct Cli {
     /// Progressive disclosure: reveal developer commands in help/listings.
     /// Also settable via `MTK_EXPERT=1`; resolved once in `AppConfig::from_cli`.
     pub expert: bool,
+    /// Worker threads for data-parallel pure computation (`--threads`), e.g. 4.
+    /// `None` means rayon's default (logical CPU count). A value of 0 is clamped
+    /// to 1. Only affects order-preserving CPU maps; device I/O never parallelizes.
+    /// Also settable via `MTK_THREADS`; resolved once in `AppConfig::from_cli`.
+    pub threads: Option<usize>,
     /// Offline simulation: a built-in preset name (v5-clean/v5-sla/v5-daa/v6/v6-heapb8/ufs-ab/
     /// flaky/unplug/no-emmc-info/v5-eol-warning/v5-eol-urgent) or a `.sim` profile file; the
     /// `--port mock://<SPEC>` form is also accepted.
@@ -191,6 +196,7 @@ impl Cli {
             data_dir: None,
             yes: false,
             expert: false,
+            threads: None,
             sim: None,
             sim_state: None,
             sim_chaos: false,
