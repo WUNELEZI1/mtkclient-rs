@@ -64,6 +64,13 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Print the version banner
     banner::print_banner();
 
+    // Progressive disclosure: resolve the expert switch once, before AppConfig
+    // exists, so help/help <group>/commands can filter by audience. The same two
+    // levels (CLI flag + MTK_EXPERT=1) are resolved again in
+    // AppConfig::from_cli for the rest of the program.
+    let expert = argv.iter().any(|a| a == "--expert")
+        || std::env::var("MTK_EXPERT").ok().as_deref() == Some("1");
+
     // Help tokens are searched anywhere in argv, not just argv[1]: global flags
     // such as `--no_elevate` or `--language` may precede them. A fixed argv[1]
     // check silently fell through into the device-connect path and hung.
@@ -82,7 +89,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         && let Some(group) = argv.get(pos + 1)
         && !group.starts_with('-')
     {
-        if let Err(e) = crate::cmd::print_group_help(group) {
+        if let Err(e) = crate::cmd::print_group_help_expert(group, expert) {
             eprintln!("{}", e);
             std::process::exit(2);
         }
@@ -100,6 +107,13 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         || argv.get(1).map(|a| a == "help").unwrap_or(false);
     if is_help {
         print!("{}", crate::i18n::help());
+        // Supplementary English note for the M2.5 intent layer. Kept here
+        // instead of editing the per-language i18n HELP tables (out of scope).
+        println!(
+            "\nIntent layer (read-only): doctor = health report with problem/cause/fix; \
+             fix <symptom> = advisory recipe (never executes writes); \
+             help <group> --expert = full developer list."
+        );
         return Ok(());
     }
 
@@ -263,6 +277,16 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         return crate::cmd::preflight::cmd_preflight(&app_config.cmd_args)
             .map_err(|e| e.to_string().into());
     }
+    // M2.5 intent layer: read-only doctor + advisory fix. Both are intercepted
+    // before USB/DA handshake and never write to a device or bypass auth.
+    if cmd == "doctor" {
+        return crate::cmd::cmd_doctor(&app_config.cmd_args, app_config.expert)
+            .map_err(|e| e.to_string().into());
+    }
+    if cmd == "fix" {
+        return crate::cmd::cmd_fix(&app_config.cmd_args, app_config.expert)
+            .map_err(|e| e.to_string().into());
+    }
     // exploit list|probe|cve — offline catalog + structured diagnosis (no device).
     if cmd == "exploit" {
         return crate::cmd::exploit::cmd_exploit(&app_config.cmd_args)
@@ -306,7 +330,8 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             .and_then(|p| a.get(p + 1))
             .map(|s| s.as_str());
         let json = a.iter().any(|x| x == "--json");
-        return crate::cmd::print_commands(group, json).map_err(|e| e.to_string().into());
+        return crate::cmd::print_commands_expert(group, json, expert)
+            .map_err(|e| e.to_string().into());
     }
 
     // zyb detect needs no device connection; go straight to Preloader serial probing

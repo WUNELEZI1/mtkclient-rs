@@ -1,5 +1,7 @@
 //! Help text printing
 
+use crate::cmd::spec::CommandGroup;
+
 pub fn print_help() {
     use crate::color::Colorize;
 
@@ -35,6 +37,21 @@ pub fn print_help() {
     println!("  --quiet_dump          quiet dump (no progress bar)");
     println!("  --usb_log             enable USB traffic trace log (writes usb_debug.log)");
     println!("  --no_elevate          skip administrator rights check");
+    println!("  --expert              reveal full command details and developer commands");
+    println!(
+        "                              (also set MTK_EXPERT=1; help is filtered by audience otherwise)"
+    );
+    println!();
+    println!("{}", "Beginner helpers (intent layer):".bold());
+    println!(
+        "  doctor [--format json]       read-only health report: problem -> cause -> suggested fix"
+    );
+    println!(
+        "  fix <symptom> [--format json] advisory recipe: primitive commands + authorization hints"
+    );
+    println!(
+        "  help <group>                 layered help; add --expert for the full developer list"
+    );
     println!();
     println!("{}", "Partition operations:".bold());
     println!(
@@ -270,6 +287,18 @@ pub(crate) const EXTENDED_OPTIONS: &[(&str, &str)] = &[
         "--yes",
         "allow dangerous operations without interactive confirmation (scripted use)",
     ),
+    (
+        "--expert",
+        "reveal developer commands in help/commands (or set MTK_EXPERT=1)",
+    ),
+    (
+        "doctor [--format json]",
+        "read-only health check with problem / cause / suggested fix",
+    ),
+    (
+        "fix <symptom> [--format json]",
+        "advisory symptom-to-recipe map; prints primitives but never executes them",
+    ),
 ];
 
 /// `helpall`: print basic help + extended-options cheat sheet.
@@ -283,13 +312,95 @@ pub fn print_help_all() {
     }
 }
 
-/// C3: `commands [--group G] [--json]` — developer-facing command inventory.
-/// `group_token` is an optional group name; `json` selects machine-readable output.
-/// Returns Err with the list of valid group tokens when the group is unknown.
-pub fn cmd_commands(group_token: Option<&str>, json: bool) -> Result<(), String> {
-    use crate::cmd::spec::{self, CommandGroup};
-    let group = match group_token {
-        Some(t) => Some(CommandGroup::parse(t).ok_or_else(|| {
+// --- Progressive disclosure: help filtering by Audience ----------------------
+//
+// The registry is the single source of truth. A non-expert (novice) sees only
+// `Novice`/`Both` commands; `--expert` (or MTK_EXPERT=1, resolved by AppConfig)
+// additionally reveals `Developer` commands. This filters *display only* and
+// never gates execution — both audiences may run every command.
+
+fn audience_visible(audience: crate::cmd::spec::Audience, expert: bool) -> bool {
+    expert
+        || matches!(
+            audience,
+            crate::cmd::spec::Audience::Novice | crate::cmd::spec::Audience::Both
+        )
+}
+
+/// Audience-filtered human table. Mirrors `spec::format_table` but hides
+/// developer commands unless `expert` is set.
+fn format_table_expert(group: Option<CommandGroup>, show_group: bool, expert: bool) -> String {
+    use crate::cmd::spec::{RiskTier, by_group};
+    let groups: Vec<CommandGroup> = match group {
+        Some(g) => vec![g],
+        None => CommandGroup::ALL.to_vec(),
+    };
+    let mut out = String::new();
+    for g in groups {
+        let specs = by_group(g);
+        out.push_str(&format!("[{}] {}\n", g.token(), g.label()));
+        for spec in specs {
+            if !audience_visible(spec.audience, expert) {
+                continue;
+            }
+            let alias_hint = if spec.aliases.is_empty() {
+                String::new()
+            } else {
+                format!("  (alias: {})", spec.aliases.join(", "))
+            };
+            let prefix = if show_group {
+                format!("{:<12}", format!("{} {}", g.token(), spec.name))
+            } else {
+                format!("{:<12}", spec.name)
+            };
+            out.push_str(&format!(
+                "  {}{}  {}{}\n",
+                prefix,
+                if spec.risk == RiskTier::Danger {
+                    "(!) "
+                } else {
+                    "    "
+                },
+                spec.summary,
+                alias_hint
+            ));
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// Audience-filtered strict-JSON inventory. Mirrors `spec::to_json`.
+fn to_json_expert(group: Option<CommandGroup>, expert: bool) -> String {
+    use crate::cmd::spec::{COMMANDS, audience_token, by_group};
+    let specs: Vec<_> = match group {
+        Some(g) => by_group(g),
+        None => COMMANDS.iter().collect(),
+    }
+    .into_iter()
+    .filter(|s| audience_visible(s.audience, expert))
+    .collect();
+    let mut out = String::from("[\n");
+    for (i, spec) in specs.iter().enumerate() {
+        let aliases: Vec<String> = spec.aliases.iter().map(|a| format!("\"{}\"", a)).collect();
+        out.push_str(&format!(
+            "  {{\"name\":\"{}\",\"aliases\":[{}],\"group\":\"{}\",\"risk\":\"{}\",\"audience\":\"{}\",\"summary\":\"{}\"}}{}\n",
+            spec.name,
+            aliases.join(","),
+            spec.group.token(),
+            spec.risk.token(),
+            audience_token(spec.audience),
+            spec.summary,
+            if i + 1 == specs.len() { "" } else { "," }
+        ));
+    }
+    out.push_str("]\n");
+    out
+}
+
+fn parse_group(group_token: Option<&str>) -> Result<Option<CommandGroup>, String> {
+    match group_token {
+        Some(t) => Ok(Some(CommandGroup::parse(t).ok_or_else(|| {
             format!(
                 "unknown group '{}' (valid: {})",
                 t,
@@ -299,38 +410,54 @@ pub fn cmd_commands(group_token: Option<&str>, json: bool) -> Result<(), String>
                     .collect::<Vec<_>>()
                     .join(", ")
             )
-        })?),
-        None => None,
-    };
+        })?)),
+        None => Ok(None),
+    }
+}
+
+/// C3: `commands [--group G] [--json]` — developer-facing command inventory.
+/// Kept for internal compatibility; uses the unfiltered (full) inventory.
+#[allow(dead_code)]
+pub fn cmd_commands(group_token: Option<&str>, json: bool) -> Result<(), String> {
+    cmd_commands_expert(group_token, json, false)
+}
+
+/// Expert-aware variant of [`cmd_commands`].
+pub fn cmd_commands_expert(
+    group_token: Option<&str>,
+    json: bool,
+    expert: bool,
+) -> Result<(), String> {
+    let group = parse_group(group_token)?;
     if json {
-        print!("{}", spec::to_json(group));
+        // Machine-readable tooling keeps the full inventory: progressive
+        // disclosure widens the human help view, not a script's data feed.
+        print!("{}", to_json_expert(group, true));
     } else {
-        print!("{}", spec::format_table(group, true));
+        print!("{}", format_table_expert(group, true, expert));
     }
     Ok(())
 }
 
 /// C3: `help <group>` — layered, beginner-friendly help for one command group.
-/// Returns Err when the group token is unknown (with the valid list).
+/// Kept for internal compatibility; uses the novice (unfiltered) audience.
+#[allow(dead_code)]
 pub fn print_group_help(group_token: &str) -> Result<(), String> {
-    use crate::cmd::spec::{self, CommandGroup};
-    let group = CommandGroup::parse(group_token).ok_or_else(|| {
-        format!(
-            "unknown group '{}' (valid: {})",
-            group_token,
-            CommandGroup::ALL
-                .iter()
-                .map(|g| g.token())
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
-    })?;
+    print_group_help_expert(group_token, false)
+}
+
+/// Expert-aware variant of [`print_group_help`].
+pub fn print_group_help_expert(group_token: &str, expert: bool) -> Result<(), String> {
+    let group = parse_group(Some(group_token))?.ok_or_else(|| "no group".to_string())?;
     println!("Command group: {} — {}", group.token(), group.label());
     println!();
-    print!("{}", spec::format_table(Some(group), false));
+    print!("{}", format_table_expert(Some(group), false, expert));
     println!(
         "Tip: (!) marks irreversible / high-risk operations; confirm your backup before running."
     );
+    if !expert {
+        println!("Tip: pass --expert (or set MTK_EXPERT=1) to reveal developer commands.");
+    }
     Ok(())
 }
 
@@ -345,5 +472,33 @@ mod tests {
         assert!(flags.contains(&"replay <FILE> [--filter <K>]"));
         assert!(flags.contains(&"serial"));
         assert!(flags.contains(&"--exploit <KIND>"));
+        assert!(flags.contains(&"--expert"));
+        assert!(flags.contains(&"doctor [--format json]"));
+        assert!(flags.contains(&"fix <symptom> [--format json]"));
+    }
+
+    #[test]
+    fn novice_help_hides_developer_commands() {
+        let novice = format_table_expert(Some(CommandGroup::Info), false, false);
+        assert!(novice.contains("doctor"), "{novice}");
+        assert!(novice.contains("guide"), "{novice}");
+        assert!(
+            !novice.contains("dumpbrom"),
+            "novice leaked developer: {novice}"
+        );
+        let expert = format_table_expert(Some(CommandGroup::Info), false, true);
+        assert!(expert.contains("dumpbrom"), "{expert}");
+    }
+
+    #[test]
+    fn novice_json_hides_developer_commands() {
+        let novice = to_json_expert(Some(CommandGroup::Info), false);
+        assert!(novice.contains("\"name\":\"doctor\""), "{novice}");
+        assert!(
+            !novice.contains("\"name\":\"dumpbrom\""),
+            "novice leaked developer: {novice}"
+        );
+        let expert = to_json_expert(Some(CommandGroup::Info), true);
+        assert!(expert.contains("\"name\":\"dumpbrom\""), "{expert}");
     }
 }

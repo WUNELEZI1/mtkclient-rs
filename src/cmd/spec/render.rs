@@ -23,13 +23,33 @@ pub(crate) fn json_escape(s: &str) -> String {
     out
 }
 
+/// Whether a command is visible to the given audience mode.
+///
+/// Progressive disclosure: a non-expert (novice) sees high-frequency safe
+/// commands (`Novice` and `Both`); `--expert` additionally reveals `Developer`
+/// commands. Both audiences can always *run* every command — this only filters
+/// help/listing output and never gates execution.
+pub fn audience_visible(audience: Audience, expert: bool) -> bool {
+    expert || matches!(audience, Audience::Novice | Audience::Both)
+}
+
 /// Serialize all commands (or one group) as a JSON array for scripts/tooling.
 /// Fields: name, aliases, group, risk, audience, summary.
 pub fn to_json(group: Option<CommandGroup>) -> String {
+    // Historical behaviour: full inventory (all audiences). Kept unchanged for
+    // existing callers/tests; expert-aware callers use `to_json_filtered`.
+    to_json_filtered(group, true)
+}
+
+/// Audience-filtered variant of [`to_json`].
+pub fn to_json_filtered(group: Option<CommandGroup>, expert: bool) -> String {
     let specs: Vec<&CommandSpec> = match group {
         Some(g) => by_group(g),
         None => COMMANDS.iter().collect(),
-    };
+    }
+    .into_iter()
+    .filter(|s| audience_visible(s.audience, expert))
+    .collect();
     let mut out = String::from("[\n");
     for (i, spec) in specs.iter().enumerate() {
         let aliases: Vec<String> = spec
@@ -63,6 +83,17 @@ pub fn audience_token(a: Audience) -> &'static str {
 
 /// Render a human-readable command table (English) for one group or all groups.
 pub fn format_table(group: Option<CommandGroup>, show_group: bool) -> String {
+    // Historical behaviour: full inventory (all audiences). Kept unchanged for
+    // existing callers/tests; expert-aware callers use `format_table_filtered`.
+    format_table_filtered(group, show_group, true)
+}
+
+/// Audience-filtered variant of [`format_table`].
+pub fn format_table_filtered(
+    group: Option<CommandGroup>,
+    show_group: bool,
+    expert: bool,
+) -> String {
     let groups: Vec<CommandGroup> = match group {
         Some(g) => vec![g],
         None => CommandGroup::ALL.to_vec(),
@@ -72,6 +103,9 @@ pub fn format_table(group: Option<CommandGroup>, show_group: bool) -> String {
         let specs = by_group(g);
         out.push_str(&format!("[{}] {}\n", g.token(), g.label()));
         for spec in specs {
+            if !audience_visible(spec.audience, expert) {
+                continue;
+            }
             let alias_hint = if spec.aliases.is_empty() {
                 String::new()
             } else {

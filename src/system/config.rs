@@ -111,6 +111,15 @@ pub struct AppConfig {
     /// Explicit exploit choice (`--exploit`), parsed once here so dispatch/orchestration
     /// consume the same normalized value instead of each re-parsing CLI strings.
     pub exploit: Option<crate::cmd::cli::ExploitKind>,
+    /// Progressive disclosure: reveal developer commands in help/listings.
+    ///
+    /// Boundary of this minimal implementation: exactly two override levels are
+    /// supported — the `--expert` CLI flag and `MTK_EXPERT=1` (CLI wins by
+    /// enabling either way). A TOML `profile.expert` level is intentionally out
+    /// of scope: it would introduce a config-file key into a format that carries
+    /// none today, and no new dependency is permitted for this change. Both
+    /// audiences can still *run* every command; this only widens help output.
+    pub expert: bool,
 }
 
 /// Look up a boolean switch (`--flag`) among the positional arguments.
@@ -184,6 +193,12 @@ impl AppConfig {
                     .or(from_args.as_deref())
                     .and_then(crate::cmd::cli::ExploitKind::from_cli)
             },
+            // Two override levels (CLI + environment); see the field docs above.
+            // `--expert` may be swallowed by the `args` positional too, so accept
+            // both positions just like the other global switches.
+            expert: cli.expert
+                || has_flag(&cli.args, "--expert")
+                || std::env::var("MTK_EXPERT").ok().as_deref() == Some("1"),
         }
     }
 }
@@ -338,6 +353,16 @@ mod tests {
             arg_value(&eq_args, "--sim-state").as_deref(),
             Some("/tmp/t.bin")
         );
+    }
+
+    #[test]
+    fn expert_defaults_off_and_cli_enables() {
+        // Do not mutate MTK_EXPERT here: env is process-global under parallel tests.
+        let cfg = AppConfig::from_cli(&crate::cmd::cli::Cli::default());
+        assert!(!cfg.expert);
+        let mut cli = crate::cmd::cli::Cli::default();
+        cli.expert = true;
+        assert!(AppConfig::from_cli(&cli).expert);
     }
 
     #[test]

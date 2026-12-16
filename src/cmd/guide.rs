@@ -13,6 +13,8 @@ pub fn cmd_guide(args: &[String]) -> Result<(), String> {
         Some("unlock") => guide_unlock(),
         Some("flash") | Some("write") => guide_flash(),
         Some("decrypt") | Some("userdata") => guide_decrypt(),
+        Some("doctor") | Some("checkup") => guide_doctor(),
+        Some("fix") | Some("repair") => guide_fix(),
         Some("explore") | Some("browse") => guide_explore(),
         Some("sim") | Some("test") => guide_sim(),
         Some("help") => guide_index(),
@@ -43,6 +45,14 @@ fn guide_index() -> Result<(), String> {
             "write images back (with pre-flash checks, anti-brick)",
         ),
         ("decrypt", "offline userdata decryption and browsing"),
+        (
+            "doctor",
+            "read-only health check: problem / cause / suggested fix",
+        ),
+        (
+            "fix",
+            "symptom to advisory recipe (prints commands, never runs them)",
+        ),
         ("explore", "read-only partition / filesystem browsing"),
         ("sim", "rehearse without real hardware (offline simulation)"),
     ] {
@@ -143,6 +153,33 @@ fn guide_decrypt() -> Result<(), String> {
     Ok(())
 }
 
+fn guide_doctor() -> Result<(), String> {
+    print_header("Health check (read-only, no device)");
+    println!("1) Run the doctor report (Unknown is not 'healthy'):");
+    println!("       mtkclient doctor");
+    println!("2) Machine-readable output for scripts:");
+    println!("       mtkclient doctor --format json");
+    println!("3) Decode a previously captured EXT_CSD dump for real health bytes:");
+    println!("       mtkclient doctor --extcsd extcsd.bin --part-size <bytes>");
+    println!(
+        "\nDoctor never connects to a device. Remedies are suggestions only; run `mtkclient fix <symptom>` for the primitive command list."
+    );
+    Ok(())
+}
+
+fn guide_fix() -> Result<(), String> {
+    print_header("Symptom to advisory recipe (no writes performed)");
+    println!("1) List common symptoms and pick one:");
+    println!("       mtkclient fix --list");
+    println!("2) Print the recipe and its primitive commands:");
+    println!("       mtkclient fix no-port");
+    println!("       mtkclient fix locked --format json");
+    println!(
+        "\nfix is advisory-only in this phase: it never executes a command. Write/erase/unlock steps still require the authorization sandbox (explicit confirmation), and every operation is audited via --dump_trace."
+    );
+    Ok(())
+}
+
 fn guide_explore() -> Result<(), String> {
     print_header("Read-only browsing");
     println!("• Partition table: mtkclient printgpt");
@@ -175,7 +212,8 @@ mod tests {
     #[test]
     fn all_topics_are_available() {
         for topic in [
-            "start", "backup", "unlock", "flash", "decrypt", "explore", "sim", "help",
+            "start", "backup", "unlock", "flash", "decrypt", "doctor", "fix", "explore", "sim",
+            "help",
         ] {
             assert!(
                 cmd_guide(&[topic.into()]).is_ok(),

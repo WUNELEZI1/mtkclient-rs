@@ -134,6 +134,9 @@ pub struct Cli {
     /// directly: skips the prompts and warnings. Meant for scripted/programmatic callers;
     /// interactive use should confirm with y/N.
     pub yes: bool,
+    /// Progressive disclosure: reveal developer commands in help/listings.
+    /// Also settable via `MTK_EXPERT=1`; resolved once in `AppConfig::from_cli`.
+    pub expert: bool,
     /// Offline simulation: a built-in preset name (v5-clean/v5-sla/v5-daa/v6/v6-heapb8/ufs-ab/
     /// flaky/unplug/no-emmc-info/v5-eol-warning/v5-eol-urgent) or a `.sim` profile file; the
     /// `--port mock://<SPEC>` form is also accepted.
@@ -187,6 +190,7 @@ impl Cli {
             command: None,
             data_dir: None,
             yes: false,
+            expert: false,
             sim: None,
             sim_state: None,
             sim_chaos: false,

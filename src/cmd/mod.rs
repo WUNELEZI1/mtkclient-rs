@@ -22,6 +22,8 @@ pub mod cryptinfo;
 pub mod detect;
 /// Offline differential-flash index tooling.
 pub mod diff;
+/// Beginner-facing intent layer: `doctor` (read-only report) and `fix` (advisory recipes).
+pub mod doctor;
 pub mod dump;
 pub mod exploit;
 pub mod genkey;
@@ -58,8 +60,12 @@ mod validate;
 
 // Re-export pub items moved from submodules so `crate::cmd::<name>` paths stay stable
 pub use dispatch::{dispatch_cmd, execute_single_command};
+pub use doctor::{cmd_doctor, cmd_fix};
 pub use handle::handle_command;
-pub use help::{cmd_commands as print_commands, print_group_help, print_help, print_help_all};
+pub use help::{
+    cmd_commands_expert as print_commands_expert, print_group_help_expert, print_help,
+    print_help_all,
+};
 #[cfg(test)]
 pub use resume::pending_read_resume_in_dir;
 pub use resume::{is_transport_error, pending_read_resume_cwd};

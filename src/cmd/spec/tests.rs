@@ -40,6 +40,8 @@ const KNOWN_CANONICAL: &[&str] = &[
     "exploit",
     "strategy",
     "guide",
+    "doctor",
+    "fix",
     "multi",
     "run",
     "helpall",
