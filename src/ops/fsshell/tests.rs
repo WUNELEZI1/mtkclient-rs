@@ -1,5 +1,6 @@
 use super::*;
 use crate::crypto::xts::encrypt_sector;
+use zeroize::Zeroizing;
 
 /// Build an encrypted userdata fixture: a valid minimal ext4 image whose
 /// every 512-byte sector is AES-256-XTS encrypted (the dm-default-key layer).
@@ -374,4 +375,119 @@ fn gate2_ls_decrypts_real_fscrypt_filename() {
     assert_eq!(String::from_utf8_lossy(&plain_name), "secret.txt");
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---- M7: secret hygiene (env sentinel + zeroization) --------------------
+
+#[test]
+fn resolve_key_hex_accepts_literal_and_rejects_bad_length() {
+    let hex = "00".repeat(64);
+    let got = resolve_key_hex(Some(&hex), ENV_METADATA_KEY, "metadata key")
+        .unwrap()
+        .unwrap();
+    assert_eq!(got.len(), 64);
+    // Non-hex literal is a hard error, never silently padded.
+    assert!(
+        resolve_key_hex(Some("zz"), ENV_METADATA_KEY, "metadata key").is_err(),
+        "non-hex key must be rejected"
+    );
+    // None -> None (optional keys such as --fbe-key).
+    assert!(
+        resolve_key_hex(None, ENV_FBE_KEY, "FBE key")
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn resolve_key_hex_env_missing_is_hard_error() {
+    // Use a name that is guaranteed not to exist in the test environment.
+    const ABSENT: &str = "MTK_TEST_ENV_KEY_THAT_IS_NEVER_SET_9F3A";
+    assert!(std::env::var(ABSENT).is_err(), "test precondition");
+    let err: String = match resolve_key_hex(Some("env"), ABSENT, "metadata key") {
+        Err(e) => e,
+        Ok(_) => panic!("env sentinel must fail when the variable is unset"),
+    };
+    assert!(
+        err.contains(ABSENT),
+        "error must name the missing variable: {err}"
+    );
+}
+
+#[test]
+fn key64_from_validates_length() {
+    let good = Zeroizing::new(vec![0xABu8; 64]);
+    assert_eq!(*key64_from(&good, "k").unwrap(), [0xABu8; 64]);
+    let short = Zeroizing::new(vec![0xABu8; 32]);
+    assert!(
+        key64_from(&short, "k").is_err(),
+        "short key must be rejected"
+    );
+}
+
+#[test]
+fn zeroizing_guard_wipes_bytes_on_drop() {
+    // Zeroizing<T> overwrites its buffer with zeros when it leaves scope (and
+    // `zeroize()` invokes the same primitive explicitly). M7 relies on this so
+    // key bytes are never left in freed heap pages.
+    use zeroize::Zeroize;
+    let mut secret = Zeroizing::new(vec![0xABu8; 64]);
+    assert!(secret.iter().all(|&b| b == 0xAB));
+    secret.zeroize(); // identical to what Drop calls
+    assert!(secret.iter().all(|&b| b == 0), "secret bytes must be wiped");
+}
+
+#[test]
+fn static_key_provider_wipes_on_drop() {
+    use crate::fskit::{KeyProvider, StaticKeyProvider};
+    // The provider hands out plain arrays; its own stored copy is wiped on drop.
+    // We cannot inspect post-drop memory safely, but we can assert the trait
+    // still returns the configured bytes (no accidental zeroization while live).
+    let p = StaticKeyProvider::new([0x11u8; 32], [0x22u8; 32]);
+    assert_eq!(p.unwrap_metadata_key(&[]).unwrap(), [0x11u8; 32]);
+    drop(p); // Drop impl runs zeroize; no UB, no leak.
+}
+
+#[test]
+fn content_magic_detects_known_formats() {
+    assert_eq!(
+        detect_content_magic(b"\x7fELF\x02\x01\x01"),
+        Some("ELF executable")
+    );
+    assert_eq!(
+        detect_content_magic(b"\x89PNG\r\n\x1a\n...."),
+        Some("PNG image")
+    );
+    assert_eq!(detect_content_magic(b"PK\x03\x04rest"), Some("ZIP archive"));
+    assert_eq!(
+        detect_content_magic(b"SQLite format 3\x00"),
+        Some("SQLite database")
+    );
+    assert_eq!(
+        detect_content_magic(b"ANDROID!boot"),
+        Some("Android boot image")
+    );
+    assert_eq!(
+        detect_content_magic(b"hello world\nsecond line\n"),
+        Some("printable text")
+    );
+    // Random binary must NOT be mistaken for a known format.
+    let noise: Vec<u8> = (0..256).map(|i| ((i * 73 + 19) % 256) as u8).collect();
+    assert_eq!(detect_content_magic(&noise), None);
+}
+
+#[test]
+fn verify_key_report_includes_l5_layer() {
+    // On the standard fixture (no FBE key), verify-key still emits an L5
+    // informational layer rather than omitting it.
+    let key = [0x11u8; 64];
+    let ct = encrypted_ext4_fixture(&key);
+    let img = write_fixture("m7_verify_l5.img", &ct);
+    let report = verify_key_layers(img.to_str().unwrap(), &key, None, 512).unwrap();
+    assert!(
+        report.layers.iter().any(|l| l.name == "File content magic"),
+        "L5 layer must be present in the report: {:?}",
+        report.layers
+    );
+    let _ = std::fs::remove_file(&img);
 }

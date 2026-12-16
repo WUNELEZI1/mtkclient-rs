@@ -2,11 +2,54 @@
 //! entry point for decrypted browsing.
 
 use crate::ops::OpOutcome;
+use zeroize::Zeroizing;
 
 use super::{
     DEFAULT_DM_SECTOR_SIZE, FsAction, browse_decrypted_userdata_ex, verify_key_layers,
     verify_structure,
 };
+
+/// Environment variable used to pass the 64-byte metadata key without exposing
+/// it in the process argv (which is visible via `ps` and shell history).
+pub const ENV_METADATA_KEY: &str = "MTK_USERDATA_KEY";
+/// Environment variable for the 64-byte FBE CE/DE master key.
+pub const ENV_FBE_KEY: &str = "MTK_USERDATA_FBE_KEY";
+
+/// Resolve one 64-byte key from either a literal hex string or an environment
+/// variable reference. A value equal to the sentinel `"env"` (case-insensitive)
+/// means "read the hex from `env_var`"; this keeps the secret out of argv while
+/// keeping the CLI flag shape unchanged (the flag value is just `env`).
+///
+/// Returned bytes are wrapped in [`Zeroizing`] so they are wiped on drop.
+pub(crate) fn resolve_key_hex(
+    value: Option<&str>,
+    env_var: &str,
+    label: &str,
+) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
+    let raw = match value {
+        None => return Ok(None),
+        Some(v) if v.eq_ignore_ascii_case("env") => std::env::var(env_var)
+            .map_err(|_| format!("{label}: {env_var} is not set (required when value is 'env')"))?,
+        Some(v) => v.to_string(),
+    };
+    let bytes = crate::util::parse_hex(&raw).map_err(|e| format!("{label}: {e}"))?;
+    Ok(Some(Zeroizing::new(bytes)))
+}
+
+/// Convert a resolved key buffer into a fixed 64-byte array, wiping the source
+/// buffer on every path (the `Zeroizing` guard handles the success path drop).
+pub(crate) fn key64_from(
+    buf: &Zeroizing<Vec<u8>>,
+    label: &str,
+) -> Result<Zeroizing<[u8; 64]>, String> {
+    let slice = buf.as_slice();
+    if slice.len() != 64 {
+        return Err(format!("{label} must be 64 bytes, got {}", slice.len()));
+    }
+    let mut arr = Zeroizing::new([0u8; 64]);
+    arr.copy_from_slice(slice);
+    Ok(arr)
+}
 
 /// Interactive REPL over a decrypted userdata image.
 ///
@@ -36,20 +79,14 @@ pub fn cmd_fs_shell_userdata_repl(args: &[String]) -> Result<OpOutcome, String> 
             _ => rest.push(a.clone()),
         }
     }
-    let kh = key_hex.ok_or_else(|| "REPL requires --key <hex64>".to_string())?;
-    let key_vec = crate::util::parse_hex(kh)?;
-    let key: [u8; 64] = key_vec
-        .try_into()
-        .map_err(|v: Vec<u8>| format!("metadata key must be 64 bytes, got {}", v.len()))?;
-    let fbe_key: Option<[u8; 64]> = if let Some(fh) = fbe_hex {
-        let v = crate::util::parse_hex(fh)?;
-        Some(
-            v.try_into()
-                .map_err(|v: Vec<u8>| format!("FBE key must be 64 bytes, got {}", v.len()))?,
-        )
-    } else {
-        None
-    };
+    let key_buf = resolve_key_hex(key_hex, ENV_METADATA_KEY, "metadata key")?
+        .ok_or_else(|| "REPL requires --key <hex64|env>".to_string())?;
+    let key = key64_from(&key_buf, "metadata key")?;
+    let fbe_key: Option<Zeroizing<[u8; 64]>> =
+        match resolve_key_hex(fbe_hex, ENV_FBE_KEY, "FBE key")? {
+            Some(v) => Some(key64_from(&v, "FBE key")?),
+            None => None,
+        };
     let image = rest
         .get(1)
         .cloned()
@@ -87,7 +124,7 @@ pub fn cmd_fs_shell_userdata_repl(args: &[String]) -> Result<OpOutcome, String> 
                 match browse_decrypted_userdata_ex(
                     &image,
                     &key,
-                    session_fbe.as_ref(),
+                    session_fbe.as_deref(),
                     sector_size,
                     &FsAction::Info,
                 ) {
@@ -104,7 +141,7 @@ pub fn cmd_fs_shell_userdata_repl(args: &[String]) -> Result<OpOutcome, String> 
                 if let Err(e) = browse_decrypted_userdata_ex(
                     &image,
                     &key,
-                    session_fbe.as_ref(),
+                    session_fbe.as_deref(),
                     sector_size,
                     &action,
                 ) {
@@ -117,7 +154,7 @@ pub fn cmd_fs_shell_userdata_repl(args: &[String]) -> Result<OpOutcome, String> 
                 if let Err(e) = browse_decrypted_userdata_ex(
                     &image,
                     &key,
-                    session_fbe.as_ref(),
+                    session_fbe.as_deref(),
                     sector_size,
                     &action,
                 ) {
@@ -129,7 +166,7 @@ pub fn cmd_fs_shell_userdata_repl(args: &[String]) -> Result<OpOutcome, String> 
                 match browse_decrypted_userdata_ex(
                     &image,
                     &key,
-                    session_fbe.as_ref(),
+                    session_fbe.as_deref(),
                     sector_size,
                     &FsAction::List(target.trim_start_matches('/').to_string()),
                 ) {
@@ -143,7 +180,7 @@ pub fn cmd_fs_shell_userdata_repl(args: &[String]) -> Result<OpOutcome, String> 
                 if let Err(e) = browse_decrypted_userdata_ex(
                     &image,
                     &key,
-                    session_fbe.as_ref(),
+                    session_fbe.as_deref(),
                     sector_size,
                     &action,
                 ) {
@@ -166,11 +203,13 @@ pub fn cmd_fs_shell_userdata_repl(args: &[String]) -> Result<OpOutcome, String> 
             "verify-key" => {
                 if !arg.is_empty() {
                     match crate::util::parse_hex(&arg) {
-                        Ok(v) if v.len() == 64 => session_fbe = Some(v.try_into().unwrap()),
+                        Ok(v) if v.len() == 64 => {
+                            session_fbe = Some(Zeroizing::new(v.try_into().unwrap()))
+                        }
                         _ => println!("  verify-key: FBE key must be 64 bytes of hex"),
                     }
                 }
-                match verify_key_layers(&image, &key, session_fbe.as_ref(), sector_size) {
+                match verify_key_layers(&image, &key, session_fbe.as_deref(), sector_size) {
                     Ok(report) => println!("{}", report.display()),
                     Err(e) => println!("  verify-key failed: {}", e),
                 }
@@ -213,10 +252,15 @@ pub(crate) fn normalize_path(p: &str) -> String {
 
 /// Offline entry point for decrypted userdata browsing (gate 1 + optional gate 2).
 ///
-/// Syntax: `fs_shell userdata <info|ls|cat> <file> [--key <hex64>] [--fbe-key <hex64>] [--sector-size <n>] [path]`
-/// - `--key`       : 64-byte dm-default-key metadata key (gate 1, required).
-/// - `--fbe-key`   : 64-byte CE/DE master key (gate 2, optional).
+/// Syntax: `fs_shell userdata <info|ls|cat> <file> [--key <hex64|env>] [--fbe-key <hex64|env>] [--sector-size <n>] [path]`
+///
+/// - `--key`: 64-byte dm-default-key metadata key (gate 1, required). Use `env` to read the hex
+///   from `MTK_USERDATA_KEY` instead of exposing it in argv.
+/// - `--fbe-key`: 64-byte CE/DE master key (gate 2, optional). `env` reads `MTK_USERDATA_FBE_KEY`.
 /// - `--sector-size`: dm-crypt data unit (default 4096 per spec; 512 for legacy).
+///
+/// Secret hygiene: keys accepted as literal hex (or read from the environment) are held in
+/// [`Zeroizing`] buffers and wiped on drop; the static provider zeroizes on scope exit too.
 ///
 /// Flag pairs may appear anywhere after `userdata`; they are stripped before
 /// parsing. Device-free by design (positioned reads over the image file only).
@@ -241,20 +285,15 @@ pub fn cmd_fs_shell_decrypt(args: &[String]) -> Result<crate::ops::OpOutcome, St
             _ => rest.push(a.clone()),
         }
     }
-    let kh = key_hex.ok_or_else(|| "Decrypted browsing requires --key <hex64>".to_string())?;
-    let key_vec = crate::util::parse_hex(kh)?;
-    let key: [u8; 64] = key_vec
-        .try_into()
-        .map_err(|v: Vec<u8>| format!("metadata key must be 64 bytes, got {} bytes", v.len()))?;
+    let key_buf = resolve_key_hex(key_hex, ENV_METADATA_KEY, "metadata key")?
+        .ok_or_else(|| "Decrypted browsing requires --key <hex64|env>".to_string())?;
+    let key = key64_from(&key_buf, "metadata key")?;
 
-    let fbe_key: Option<[u8; 64]> = if let Some(fh) = fbe_hex {
-        let v = crate::util::parse_hex(fh)?;
-        Some(v.try_into().map_err(|v: Vec<u8>| {
-            format!("FBE master key must be 64 bytes, got {} bytes", v.len())
-        })?)
-    } else {
-        None
-    };
+    let fbe_key: Option<Zeroizing<[u8; 64]>> =
+        match resolve_key_hex(fbe_hex, ENV_FBE_KEY, "FBE master key")? {
+            Some(v) => Some(key64_from(&v, "FBE master key")?),
+            None => None,
+        };
 
     if rest.first().map(|s| s.as_str()) != Some("userdata") {
         return Err("Decrypted browsing only supports the userdata target".to_string());
@@ -273,26 +312,26 @@ pub fn cmd_fs_shell_decrypt(args: &[String]) -> Result<crate::ops::OpOutcome, St
         "ls" => browse_decrypted_userdata_ex(
             &file,
             &key,
-            fbe_key.as_ref(),
+            fbe_key.as_deref(),
             sector_size,
             &FsAction::List(extra),
         ),
         "cat" => browse_decrypted_userdata_ex(
             &file,
             &key,
-            fbe_key.as_ref(),
+            fbe_key.as_deref(),
             sector_size,
             &FsAction::Cat(extra),
         ),
         "info" => browse_decrypted_userdata_ex(
             &file,
             &key,
-            fbe_key.as_ref(),
+            fbe_key.as_deref(),
             sector_size,
             &FsAction::Info,
         ),
         "verify-key" => {
-            let report = verify_key_layers(&file, &key, fbe_key.as_ref(), sector_size)?;
+            let report = verify_key_layers(&file, &key, fbe_key.as_deref(), sector_size)?;
             println!("{}", report.display());
             Ok(OpOutcome {
                 summary: format!("verify-key: {}", report.verdict),

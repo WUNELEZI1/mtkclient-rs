@@ -32,9 +32,11 @@ pub(crate) use browse::{browse_decrypted_userdata, browse_decrypted_userdata_ex,
 pub(crate) use verify::{verify_key_layers, verify_structure};
 // Path/CRC helpers are only referenced from the unit tests.
 #[cfg(test)]
-pub(crate) use repl::{join_path, normalize_path};
+pub(crate) use repl::{
+    ENV_FBE_KEY, ENV_METADATA_KEY, join_path, key64_from, normalize_path, resolve_key_hex,
+};
 #[cfg(test)]
-pub(crate) use verify::crc32c;
+pub(crate) use verify::{crc32c, detect_content_magic};
 
 /// Browse target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
