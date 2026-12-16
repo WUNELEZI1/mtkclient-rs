@@ -44,6 +44,10 @@ pub(crate) const DISPATCHED_TOKENS: &[&str] = &[
     "peek",
     "poke",
     "fs_shell",
+    // Advisory intent-layer commands are also reachable through `multi`/`run`.
+    // They ignore `da`: they are read-only and never touch the device.
+    "doctor",
+    "fix",
 ];
 
 #[path = "dispatch/run.rs"]
@@ -96,6 +100,13 @@ pub fn dispatch_cmd(
         "chain" => chain::dispatch_chain(da, args)?,
         "reboot" | "slot" | "adb" | "peek" | "poke" => fs::dispatch_fs_ops(da, cmd, args)?,
         "fs_shell" => fs::dispatch_fs_shell(da, args, app_config, log_level)?,
+        // Advisory intent layer: read-only, device-independent. `da` is unused
+        // by design; these arms exist so `multi`/`run` share the same command
+        // list (the normal CLI intercepts them before any device handshake).
+        "doctor" => crate::cmd::cmd_doctor(args, app_config.expert)
+            .map_err(crate::error::AppError::Protocol)?,
+        "fix" => crate::cmd::cmd_fix(args, app_config.expert)
+            .map_err(crate::error::AppError::Protocol)?,
         _ => {
             let msg = crate::i18n::tr("unknown_command", &[cmd]);
             error!("{}", msg.clone().red());

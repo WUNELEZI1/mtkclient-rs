@@ -239,6 +239,22 @@ pub static COMMANDS: &[CommandSpec] = &[
         summary: "Beginner-friendly command recipes for common goals (offline)",
     },
     CommandSpec {
+        name: "doctor",
+        aliases: &["checkup", "health"],
+        group: CommandGroup::Info,
+        risk: RiskTier::Safe,
+        audience: Audience::Novice,
+        summary: "Read-only health check: problem -> cause -> suggested fix (offline)",
+    },
+    CommandSpec {
+        name: "fix",
+        aliases: &["repair", "recommend"],
+        group: CommandGroup::Info,
+        risk: RiskTier::Safe,
+        audience: Audience::Novice,
+        summary: "Map a symptom to an advisory recipe of primitive commands (offline)",
+    },
+    CommandSpec {
         name: "replay",
         aliases: &["replay-trace"],
         group: CommandGroup::Offline,

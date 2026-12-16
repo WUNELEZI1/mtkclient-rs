@@ -166,6 +166,7 @@ pub fn parse_from(argv: Vec<String>) -> Result<Cli, ParseError> {
             "--skip" => str_opt!(skip_partitions, "--skip"),
             "--data-dir" => str_opt!(data_dir, "--data-dir"),
             "--yes" => bool_flag!(yes, "--yes"),
+            "--expert" => bool_flag!(expert, "--expert"),
             "--sim" | "--port" => str_opt!(sim, "--sim"),
             "--sim-state" => str_opt!(sim_state, "--sim-state"),
             "--sim-chaos" => bool_flag!(sim_chaos, "--sim-chaos"),
@@ -234,6 +235,16 @@ mod tests {
         assert!(cli.quiet);
         assert!(cli.yes);
         assert!(cli.sim_chaos);
+    }
+
+    #[test]
+    fn expert_flag_is_parsed_before_command() {
+        let cli = parse_from(argv(&["--expert", "doctor", "--format", "json"])).unwrap();
+        assert!(cli.expert);
+        assert_eq!(cli.command.as_deref(), Some("doctor"));
+        // Flags after the command still land in args verbatim (allow_hyphen_values).
+        assert_eq!(cli.args, vec!["--format", "json"]);
+        assert!(!parse_from(argv(&["doctor"])).unwrap().expert);
     }
 
     #[test]
