@@ -23,6 +23,11 @@ pub mod overrides;
 pub mod policy;
 pub mod role;
 
+// Real-device regression corpus (ZYB firmware library). Test-only: the fixture
+// data has no production cost and never ships in the release binary.
+#[cfg(test)]
+mod zyb_regression;
+
 pub use authorizer::{
     AuthBackend, AuthError, AuthGrant, Authorizer, DenyBackend, authorize_direct, deny_authorizer,
     direct_confirmation, scope_key,
