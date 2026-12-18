@@ -126,6 +126,11 @@ pub struct AppConfig {
     /// clamped to 1 so a global pool is never built with zero workers. Device I/O
     /// and the write/erase path stay strictly synchronous regardless of this value.
     pub threads: Option<usize>,
+    /// Machine-readable output format (M2). Root `--format text|json` wins; an
+    /// explicit `--format` after the command is validated by each command's own
+    /// parser. Default `Text`. GUI callers set `json` to get one strict-JSON
+    /// object on stdout with all progress/diagnostics on stderr.
+    pub output_format: crate::output::OutputFormat,
 }
 
 /// Look up a boolean switch (`--flag`) among the positional arguments.
@@ -217,6 +222,17 @@ impl AppConfig {
                         .and_then(|v| v.parse().ok())
                 })
                 .map(|n| n.max(1)),
+            // Root `--format` (resolved by argparse); fall back to a `--format`
+            // token swallowed by the args positional, then to an env default.
+            // Invalid values are ignored here — each command's own parser
+            // reports a precise error so a bad value never fails silently.
+            output_format: cli
+                .format
+                .clone()
+                .or_else(|| arg_value(&cli.args, "--format"))
+                .or_else(|| std::env::var("MTK_FORMAT").ok())
+                .and_then(|v| crate::output::OutputFormat::parse(&v).ok())
+                .unwrap_or_default(),
         }
     }
 }
@@ -488,5 +504,27 @@ mod tests {
         assert!(s.contains("SBC: True"), "{}", s);
         assert!(s.contains("Mem Read Auth: True"), "{}", s);
         assert!(s.contains("Mem Write Auth: False"), "{}", s);
+    }
+
+    #[test]
+    fn output_format_resolves_root_then_swallowed_args() {
+        use crate::output::OutputFormat;
+        // Default is text.
+        assert_eq!(
+            AppConfig::from_cli(&crate::cmd::cli::Cli::default()).output_format,
+            OutputFormat::Text
+        );
+        // Root flag wins.
+        let mut cli = crate::cmd::cli::Cli::default();
+        cli.format = Some("json".into());
+        assert_eq!(AppConfig::from_cli(&cli).output_format, OutputFormat::Json);
+        // A `--format` swallowed by the args positional is still honoured.
+        let mut cli2 = crate::cmd::cli::Cli::default();
+        cli2.args = vec!["--format".into(), "json".into()];
+        assert_eq!(AppConfig::from_cli(&cli2).output_format, OutputFormat::Json);
+        // Invalid value is ignored (each command reports it precisely).
+        let mut cli3 = crate::cmd::cli::Cli::default();
+        cli3.format = Some("yaml".into());
+        assert_eq!(AppConfig::from_cli(&cli3).output_format, OutputFormat::Text);
     }
 }

@@ -61,8 +61,33 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     // crash point survives and print a one-line resume hint. Never resumes automatically.
     crate::ops::self_heal::install_panic_hook();
 
-    // Print the version banner
-    banner::print_banner();
+    // Machine-readable mode: send the human banner to stderr so stdout carries
+    // exactly one strict-JSON object. Detect before AppConfig exists (mirrors
+    // the `--format` resolution in config::AppConfig::from_cli). Invalid values
+    // are ignored here; the command's own parser reports them precisely.
+    let json_mode = {
+        let mut from_argv = None::<String>;
+        let mut k = 0;
+        while k < argv.len() {
+            if argv[k] == "--format" {
+                if let Some(v) = argv.get(k + 1) {
+                    from_argv = Some(v.clone());
+                }
+                k += 1;
+            } else if let Some(v) = argv[k].strip_prefix("--format=") {
+                from_argv = Some(v.to_string());
+            }
+            k += 1;
+        }
+        from_argv
+            .or_else(|| std::env::var("MTK_FORMAT").ok())
+            .and_then(|v| crate::output::OutputFormat::parse(&v).ok())
+            .map(|f| f.is_json())
+            .unwrap_or(false)
+    };
+
+    // Print the version banner (stderr in JSON mode — never pollute stdout)
+    banner::print_banner(json_mode);
 
     // Progressive disclosure: resolve the expert switch once, before AppConfig
     // exists, so help/help <group>/commands can filter by audience. The same two
@@ -302,7 +327,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     // M1 declarative recipes: plan/dry-run/apply/status/rollback transaction engine.
     // Intercepted before handshake; apply enforces the M0 sandbox with no device I/O.
     if cmd == "recipe" {
-        return crate::recipe::cli::cmd_recipe(&app_config.cmd_args)
+        return crate::recipe::cli::cmd_recipe(&app_config.cmd_args, app_config.output_format)
             .map_err(|e| e.to_string().into());
     }
     // exploit list|probe|cve — offline catalog + structured diagnosis (no device).

@@ -55,14 +55,34 @@ pub struct Identification {
 // --- Content magic ---------------------------------------------------------
 
 const ANDROID_BOOT_MAGIC: &[u8; 8] = b"ANDROID!";
-const EMMC_BOOT_MAGIC: &[u8; 4] = b"\x45\x4d\x4d\x43"; // "EMMC" preloader header prefix
+const EMMC_BOOT_MAGIC: &[u8; 4] = b"\x45\x4d\x4d\x43"; // "EMMC" boot-region header prefix
+/// MTK preloader images begin with the Global First Header (GFH) magic `MMM\x01`
+/// followed by a 32-bit header size and the ASCII tag `FILE_INFO` at offset 8.
+/// A preloader is the BL2 stage loaded and verified by BootROM from eMMC boot0 —
+/// the most brick-critical component of the chain, hence a BootChain role.
+/// The fourth byte `0x01` distinguishes it from the `MMMM` seccfg header.
+/// Only the first 8 bytes of the tag (`FILE_INF`) are checked so a 16-byte
+/// truncated header sample still matches; that prefix is already unambiguous.
+const MTK_GFH_MAGIC: &[u8; 4] = b"\x4d\x4d\x4d\x01"; // "MMM\x01"
+const MTK_GFH_FILE_INFO_TAG: &[u8; 8] = b"FILE_INF"; // prefix of "FILE_INFO"
 
 /// Detect MTK-specific boot-chain magic from a raw header slice.
 ///
-/// This complements (does not replace) `core::imgcheck`: preloader images carry
+/// This complements (does not replace) `core::imgcheck`: some boot images carry
 /// an `EMMC_BOOT`-style header whose magic is not among the generic image kinds.
 pub fn mtk_boot_chain_magic(header: &[u8]) -> bool {
     header.starts_with(EMMC_BOOT_MAGIC)
+}
+
+/// Detect the MTK preloader Global First Header (`MMM\x01 ... FILE_INFO`).
+///
+/// Requires both the `MMM\x01` prefix and the `FILE_INFO` tag at offset 8, so a
+/// bare `MMMM` (seccfg) or a coincidental `MMM` prefix is NOT misclassified.
+/// Returns a strong `BootChain` signal when recognised.
+pub fn mtk_preloader_magic(header: &[u8]) -> bool {
+    header.len() >= 16
+        && header.starts_with(MTK_GFH_MAGIC)
+        && &header[8..16] == MTK_GFH_FILE_INFO_TAG
 }
 
 /// Turn an `core::imgcheck::ImageKind` plus its raw header into an optional
@@ -71,6 +91,7 @@ pub fn mtk_boot_chain_magic(header: &[u8]) -> bool {
 ///
 /// - `ANDROID!` => `BootImage` (strong).
 /// - `EMMC_BOOT` prefix => `BootChain` (strong).
+/// - `MMM\x01...FILE_INFO` (MTK preloader GFH) => `BootChain` (strong).
 /// - Filesystem magics (ext4/erofs/f2fs) identify a container, not a role, so
 ///   they deliberately yield no signal — consistent with "never guess".
 pub fn magic_signal(kind_as_str: &str, header: &[u8]) -> Option<Signal> {
@@ -79,6 +100,13 @@ pub fn magic_signal(kind_as_str: &str, header: &[u8]) -> Option<Signal> {
             Role::BootChain,
             SignalStrength::Strong,
             "magic:EMMC_BOOT",
+        ));
+    }
+    if mtk_preloader_magic(header) {
+        return Some(Signal::new(
+            Role::BootChain,
+            SignalStrength::Strong,
+            "magic:MTK_GFH_PRELOADER",
         ));
     }
     match kind_as_str {
@@ -309,5 +337,42 @@ mod tests {
         assert!(mtk_boot_chain_magic(b"EMMC_BOOT\x00header"));
         let id = classify(&[magic_signal("raw", b"EMMC_BOOT header").unwrap()]);
         assert_eq!(id.role, Role::BootChain);
+    }
+
+    #[test]
+    fn mtk_preloader_gfh_is_strong_boot_chain() {
+        // Real MTK preloader header: MMM\x01 + size + FILE_INFO at offset 8.
+        let header = b"\x4d\x4d\x4d\x01\x38\x00\x00\x00FILE_INFOrest";
+        assert!(mtk_preloader_magic(header));
+        let sig = magic_signal("raw", header).expect("preloader GFH must yield a signal");
+        assert_eq!(sig.role, Role::BootChain);
+        assert_eq!(sig.strength, SignalStrength::Strong);
+        assert_eq!(sig.origin, "magic:MTK_GFH_PRELOADER");
+        let id = classify(&[sig]);
+        assert_eq!(id.role, Role::BootChain);
+        assert_eq!(id.confidence, Confidence::High);
+    }
+
+    #[test]
+    fn seccfg_mmmm_is_not_mistaken_for_preloader() {
+        // seccfg starts with `MMMM` (fourth byte 0x4d, not 0x01) and has no
+        // FILE_INFO tag — it must NOT be classified as a preloader/boot chain.
+        let seccfg = b"\x4d\x4d\x4d\x4d\x04\x00\x00\x00\x3c\x00\x00\x00\x01\x00\x00\x00";
+        assert!(!mtk_preloader_magic(seccfg));
+        assert!(magic_signal("raw", seccfg).is_none());
+        // A bare MMM prefix without FILE_INFO is also rejected.
+        assert!(!mtk_preloader_magic(b"\x4d\x4d\x4d\x01short"));
+    }
+
+    #[test]
+    fn preloader_magic_beats_misleading_name() {
+        // A vendor renaming preloader to "boot" (weak -> BootImage) must still
+        // resolve to BootChain via the strong GFH magic.
+        let header = b"\x4d\x4d\x4d\x01\x38\x00\x00\x00FILE_INFOrest";
+        let weak_name = name_alias_signal("boot").unwrap();
+        let strong = magic_signal("raw", header).unwrap();
+        let id = classify(&[weak_name, strong]);
+        assert_eq!(id.role, Role::BootChain);
+        assert_eq!(id.confidence, Confidence::High);
     }
 }

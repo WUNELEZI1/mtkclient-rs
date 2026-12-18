@@ -260,7 +260,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         group: CommandGroup::Offline,
         risk: RiskTier::Careful,
         audience: Audience::Developer,
-        summary: "Declarative recipes: plan/dry-run/apply/status/rollback under the M0 sandbox",
+        summary: "Declarative recipes: plan/dry-run/apply/status/rollback under the M0 sandbox (--format json; destructive steps warn)",
     },
     CommandSpec {
         name: "replay",

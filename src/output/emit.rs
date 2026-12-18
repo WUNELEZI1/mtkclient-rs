@@ -1,0 +1,74 @@
+//! The only stdout/stderr I/O points of the output contract (M2).
+//!
+//! Contract:
+//! - JSON mode: **stdout carries exactly one strict-JSON envelope** (via
+//!   [`data`]). Every progress line, notice and diagnostic goes to stderr, so a
+//!   GUI can parse stdout with a single `serde_json::from_str`.
+//! - Text mode: human output stays on stdout; notices still go to stderr so
+//!   redirecting stdout never mixes warnings into captured data.
+
+use super::{Envelope, OutputFormat, Warning};
+
+/// Emit the machine-readable result. In JSON mode this writes the envelope to
+/// stdout (and nothing else). In text mode it writes the pre-rendered human
+/// text to stdout; callers pass that text in `text_rendered`.
+pub fn data(envelope: &Envelope, format: OutputFormat, text_rendered: &str) {
+    match format {
+        OutputFormat::Json => print!("{}", envelope.render_json()),
+        OutputFormat::Text => print!("{text_rendered}"),
+    }
+}
+
+/// Emit an error result. JSON mode writes an error envelope to stdout plus a
+/// short line on stderr; text mode writes the message on stderr only.
+pub fn error(command: &str, message: &str, format: OutputFormat) {
+    match format {
+        OutputFormat::Json => {
+            print!("{}", Envelope::err(command, message).render_json());
+            eprintln!("error: {message}");
+        }
+        OutputFormat::Text => eprintln!("error: {message}"),
+    }
+}
+
+/// Progress / informational line. Never corrupts the JSON stdout stream.
+pub fn progress(message: &str, format: OutputFormat) {
+    match format {
+        OutputFormat::Json => eprintln!("{message}"),
+        OutputFormat::Text => println!("{message}"),
+    }
+}
+
+/// A warning (e.g. impending data loss). Always surfaced on stderr for humans;
+/// in JSON mode it is also present structurally in the envelope's `warnings`.
+pub fn warning(w: &Warning, format: OutputFormat) {
+    eprintln!("WARNING [{}]: {}", w.step, w.text);
+    let _ = format; // warnings are always on stderr; JSON also embeds them.
+}
+
+/// Emit all explicit warnings to stderr before an action is authorized.
+pub fn warnings(ws: &[Warning], format: OutputFormat) {
+    for w in ws {
+        warning(w, format);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // I/O functions are intentionally not asserted against captured stdout here
+    // (that requires process-level harnesses); the pure renderers in `mod.rs`
+    // carry the testable contract. These only assert the helpers are callable.
+    #[test]
+    fn emit_helpers_callable() {
+        let fmt = OutputFormat::Json;
+        let env = Envelope::ok("test");
+        // Do not call `data`/`error` here: they would write to the test harness
+        // stdout. progress/warning write to stderr and are safe to exercise.
+        let _ = env.render_json();
+        let w = Warning::new("s", "t");
+        warning(&w, fmt);
+        warnings(&[w], OutputFormat::Text);
+    }
+}

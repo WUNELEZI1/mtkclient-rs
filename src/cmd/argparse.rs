@@ -182,6 +182,15 @@ pub fn parse_from(argv: Vec<String>) -> Result<Cli, ParseError> {
             "--sim-chaos" => bool_flag!(sim_chaos, "--sim-chaos"),
             "--sim-chaos-seed" => typed_opt!(sim_chaos_seed, "--sim-chaos-seed", u64),
             "--max-retries" => typed_plain!(max_retries, "--max-retries", u32),
+            "--format" => {
+                let v = take_value(args, &mut i, inline, "--format")?;
+                if !matches!(v.to_ascii_lowercase().as_str(), "text" | "json") {
+                    return Err(ParseError(format!(
+                        "Invalid --format argument '{v}' (text|json)"
+                    )));
+                }
+                cli.format = Some(v.to_ascii_lowercase());
+            }
             // Unknown root flag: mirror clap's strict behavior (error, don't silently ignore).
             other => {
                 return Err(ParseError(format!("Unknown option: {other}")));
@@ -246,6 +255,24 @@ mod tests {
         assert!(cli.quiet);
         assert!(cli.yes);
         assert!(cli.sim_chaos);
+    }
+
+    #[test]
+    fn format_flag_is_parsed_before_command_and_validated() {
+        // Root position: before the command -> parsed into Cli::format.
+        let cli = parse_from(argv(&["--format", "json", "recipe", "list"])).unwrap();
+        assert_eq!(cli.format.as_deref(), Some("json"));
+        assert_eq!(cli.command.as_deref(), Some("recipe"));
+        // `--format=json` form is also accepted.
+        let cli2 = parse_from(argv(&["--format=text", "doctor"])).unwrap();
+        assert_eq!(cli2.format.as_deref(), Some("text"));
+        // Invalid values are rejected at the root.
+        assert!(parse_from(argv(&["--format", "xml", "doctor"])).is_err());
+        // After the command it is swallowed into args verbatim (M2 commands
+        // parse it themselves).
+        let cli3 = parse_from(argv(&["doctor", "--format", "json"])).unwrap();
+        assert_eq!(cli3.format, None);
+        assert_eq!(cli3.args, vec!["--format", "json"]);
     }
 
     #[test]

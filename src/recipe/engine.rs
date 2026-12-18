@@ -11,7 +11,7 @@
 //! layer; tests supply a recording sink. This keeps the whole transaction
 //! state machine pure and offline-verifiable.
 
-use super::model::{OpIntent, Recipe, Step};
+use super::model::{Recipe, Step};
 use crate::auth::{AuthBackend, Authorizer, Capability};
 
 /// A planned step: intent + its recomputed capability, frozen at plan time.
@@ -20,6 +20,8 @@ pub struct PlannedStep {
     pub id: String,
     pub capability: Capability,
     pub reversible: bool,
+    /// Warning carried by this step, frozen at plan time for output integrity.
+    pub warning: Option<String>,
     /// Serialized intent used for scope re-verification at apply time.
     pub intent_key: String,
 }
@@ -69,20 +71,24 @@ impl std::fmt::Display for PlanError {
     }
 }
 
-/// Stable key for an intent: (role, operation, confidence, resource, min_level).
-/// Captured at plan time and re-checked at apply time.
-fn intent_key(intent: &OpIntent) -> String {
+/// Stable key for a step's consent-relevant surface: intent plus the explicit
+/// warning. Captured at plan time and re-checked at apply time so neither the
+/// authorization scope nor the data-loss disclosure can be stripped silently.
+fn intent_key(step: &Step) -> String {
+    let intent = &step.intent;
     let min = match intent.min_level {
         Some(l) => l.as_str(),
         None => "none",
     };
+    let warning = step.warning.as_deref().unwrap_or("none");
     format!(
-        "{}|{}|{}|{}|{}",
+        "{}|{}|{}|{}|{}|{}",
         intent.role.as_str(),
         intent.operation.as_str(),
         intent.confidence.as_str(),
         intent.resource.label(),
         min,
+        warning,
     )
 }
 
@@ -101,7 +107,8 @@ impl Plan {
                 id: step.id.clone(),
                 capability: step.capability(),
                 reversible: step.is_reversible(),
-                intent_key: intent_key(&step.intent),
+                warning: step.warning.clone(),
+                intent_key: intent_key(step),
             })
             .collect();
         let max_level = steps.iter().fold(crate::auth::AuthLevel::Auto, |a, s| {
@@ -128,7 +135,7 @@ impl Plan {
                     expected: "existing step".into(),
                     got: "unknown step".into(),
                 })?;
-        let now_key = intent_key(&step.intent);
+        let now_key = intent_key(step);
         if now_key != planned.intent_key {
             return Err(PlanError::ScopeChanged {
                 step: step.id.clone(),

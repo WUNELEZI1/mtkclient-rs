@@ -12,16 +12,22 @@
 //! - `BOOT_1.img` / `BOOT_2.img` / `boot1.bin` are named "boot" (name alias ->
 //!   `BootImage`, weak) yet carry the `EMMC_BOOT` magic (-> `BootChain`, strong).
 //!   A name-only classifier would mislabel the eMMC boot region as a boot image.
-//! - `preloader_*.bin` carry the MTK `MMM\x01...FILE_INFO` header, a magic the
-//!   current detector does not recognise; the clean scatter `partition_name`
-//!   ("preloader") is then the reliable weak signal — proof that absence of a
-//!   strong signal must degrade gracefully, never fabricate a role.
+//! - `preloader_*.bin` carry the MTK GFH header `MMM\x01...FILE_INFO`. A
+//!   preloader is the BL2 stage BootROM loads from eMMC boot0 and verifies —
+//!   the most brick-critical component — so its magic is now a *strong*
+//!   `BootChain` signal, not a downgraded guess. This was corrected after
+//!   confirming the MTK chain: BootROM -> preloader -> DRAM init -> lk -> kernel.
+//! - `seccfg.img` carries `MMMM`, which the detector deliberately does NOT
+//!   treat as a preloader (fourth byte differs, no FILE_INFO tag); it degrades
+//!   to the clean scatter name — proof that unknown magic never fabricates a role.
 //! - A/B slots (`boot_a`/`boot_b`, `lk_a`/`lk_b`) normalise to one role.
 //!
 //! These are regression tests, not an expansion of the alias table: they lock in
 //! current correct behaviour and document honest coverage boundaries.
 
-use super::identify::{classify, magic_signal, mtk_boot_chain_magic, name_alias_signal};
+use super::identify::{
+    classify, magic_signal, mtk_boot_chain_magic, mtk_preloader_magic, name_alias_signal,
+};
 use super::role::{Confidence, Role};
 
 /// A sample extracted from a real firmware image: first 16 header bytes plus a
@@ -162,35 +168,40 @@ fn real_android_boot_and_ab_slots_normalise() {
     );
 }
 
-/// Real MTK preloader (`MMM\x01...FILE_INFO`) and seccfg (`MMMM`) headers are
-/// NOT recognised by the current magic detector. The system must then lean on
-/// the clean scatter partition name (weak) and stay low-confidence — never
-/// invent a strong role from an unknown magic. This documents an honest
-/// coverage boundary of the current detector, to be revisited if a strong MTK
-/// header parser is added later.
+/// Real MTK preloader (`MMM\x01...FILE_INFO`) headers carry the strongest boot
+/// signal in the whole chain: BootROM loads and verifies this BL2 from eMMC
+/// boot0 before DRAM is even up. It MUST resolve to `BootChain`/High even when
+/// a misleading scatter or file name suggests otherwise.
 #[test]
-fn unknown_real_magic_degrades_to_weak_partition_name() {
-    for s in CORPUS
-        .iter()
-        .filter(|s| s.magic == MMM_PRELOADER || s.magic == MMMM_SECCFG)
-    {
+fn real_preloader_gfh_is_strong_boot_chain() {
+    for s in CORPUS.iter().filter(|s| s.magic == MMM_PRELOADER) {
+        assert!(mtk_preloader_magic(&s.magic), "{}", s.file);
+        let magic = magic_signal("raw", &s.magic).expect("preloader GFH must yield a signal");
+        assert_eq!(magic.role, Role::BootChain, "{}", s.file);
+        // Even a misleading weak name cannot downgrade the strong GFH magic.
+        let weak = name_alias_signal("boot").unwrap();
+        let id = classify(&[weak, magic]);
+        assert_eq!(id.role, Role::BootChain, "{}", s.file);
+        assert_eq!(id.confidence, Confidence::High, "{}", s.file);
+    }
+}
+
+/// Real seccfg (`MMMM`) is deliberately NOT confused with a preloader: the
+/// fourth byte differs and there is no FILE_INFO tag. With no strong signal,
+/// the clean scatter partition name is the reliable weak hint and confidence
+/// stays Low — an honest coverage boundary, never a fabricated strong role.
+#[test]
+fn unknown_seccfg_magic_degrades_to_weak_partition_name() {
+    for s in CORPUS.iter().filter(|s| s.magic == MMMM_SECCFG) {
+        assert!(!mtk_preloader_magic(&s.magic), "{}", s.file);
         assert!(
             magic_signal("raw", &s.magic).is_none(),
-            "{}: unknown MTK header must not fabricate a role",
+            "{}: seccfg must not fabricate a role",
             s.file
         );
         let name = name_alias_signal(s.partition).expect("clean scatter name must be recognised");
         let id = classify(&[name]);
-        assert_eq!(
-            id.role,
-            if s.partition == "preloader" {
-                Role::BootChain
-            } else {
-                Role::SecCfg
-            },
-            "{}",
-            s.file
-        );
+        assert_eq!(id.role, Role::SecCfg, "{}", s.file);
         assert_eq!(
             id.confidence,
             Confidence::Low,
