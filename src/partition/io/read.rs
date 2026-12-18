@@ -97,7 +97,7 @@ impl<'a> DAXFlash<'a> {
              {binary_bytes}/{binary_total_bytes} ({percent}%) \
              {msg} ETA {eta}",
             )
-            .unwrap()
+            .unwrap_or_else(|_| ProgressStyle::default_bar())
             .progress_chars("█▓░"),
         );
         bar.set_message(format!("Reading: {}", part_name));
@@ -242,7 +242,7 @@ impl<'a> DAXFlash<'a> {
              {binary_bytes}/{binary_total_bytes} ({percent}%) \
              {binary_bytes_per_sec} {msg} ETA {eta}",
             )
-            .unwrap()
+            .unwrap_or_else(|_| ProgressStyle::default_bar())
             .progress_chars("█▓░"),
         );
         bar.set_message(format!("Reading: {}", actual_name));

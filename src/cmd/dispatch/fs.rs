@@ -38,7 +38,11 @@ pub(super) fn dispatch_fs_ops(
         "poke" => {
             io::cmd_poke(da, args)?;
         }
-        _ => unreachable!("dispatch_cmd routes only fs_ops commands here"),
+        other => {
+            return Err(crate::error::AppError::Protocol(format!(
+                "unexpected fs subcommand '{other}'"
+            )));
+        }
     }
     Ok(())
 }

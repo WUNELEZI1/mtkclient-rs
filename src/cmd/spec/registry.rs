@@ -255,6 +255,14 @@ pub static COMMANDS: &[CommandSpec] = &[
         summary: "Map a symptom to an advisory recipe of primitive commands (offline)",
     },
     CommandSpec {
+        name: "inspect",
+        aliases: &["identify", "rolecheck"],
+        group: CommandGroup::Offline,
+        risk: RiskTier::Safe,
+        audience: Audience::Both,
+        summary: "Identify a partition's role from content, not name (multi-threaded, --format json)",
+    },
+    CommandSpec {
         name: "recipe",
         aliases: &["recipes"],
         group: CommandGroup::Offline,

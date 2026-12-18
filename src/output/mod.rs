@@ -114,6 +114,12 @@ impl Json {
         Self::Raw(v.into())
     }
 
+    /// Render this value to a strict-JSON string. Public so commands that build
+    /// nested `data` structures can compose values without hand-rolling escapes.
+    pub fn to_json_string(&self) -> String {
+        self.render()
+    }
+
     fn render(&self) -> String {
         match self {
             Self::Str(s) => jstr(s),

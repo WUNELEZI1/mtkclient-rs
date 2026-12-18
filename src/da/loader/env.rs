@@ -40,7 +40,7 @@ impl<'a> DAXFlash<'a> {
     pub(crate) fn write_with_retry(&mut self, data: &[u8], label: &str) -> Result<(), String> {
         const MAX_RETRY: u32 = 5;
         const RETRY_DELAY_MS: u64 = 100;
-        let mut last_err;
+        let mut last_err = String::new();
         for attempt in 1..=MAX_RETRY {
             if crate::cancel::force_requested() || crate::cancel::requested() {
                 self.preloader.device.cancel_pending_transfers();
@@ -79,7 +79,12 @@ impl<'a> DAXFlash<'a> {
                 }
             }
         }
-        unreachable!()
+        // Defensive fallback: the loop returns on its final attempt, but if
+        // MAX_RETRY were ever configured to 0 this keeps the function total
+        // instead of panicking in production firmware-download code.
+        Err(format!(
+            "{label} write exhausted retries without a terminal result: {last_err}"
+        ))
     }
 
     /// Set up the environment

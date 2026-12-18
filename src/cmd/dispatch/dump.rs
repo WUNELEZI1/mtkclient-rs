@@ -55,7 +55,11 @@ pub(super) fn dispatch_dump(
                 }
             }
         }
-        _ => unreachable!("dispatch_cmd routes only dumppreloader/dumpbrom here"),
+        other => {
+            return Err(crate::error::AppError::Protocol(format!(
+                "unexpected dump subcommand '{other}' (expected dumppreloader/dumpbrom)"
+            )));
+        }
     }
     Ok(())
 }

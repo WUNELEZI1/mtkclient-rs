@@ -30,6 +30,7 @@ pub mod genkey;
 pub mod guide;
 pub mod heapb8;
 pub mod imgcheck;
+pub mod inspect;
 pub mod proinfo;
 // Removed: fastboot is now a separate binary, fastboot-rs
 pub mod io;

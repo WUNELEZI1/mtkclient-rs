@@ -241,11 +241,13 @@ pub fn cmd_read_all(
             ProgressBar::new(entry.size)
         };
         bar.set_style(
+            // Static template: unwrap_or_default keeps a malformed-template
+            // future edit from panicking in the production read path.
             ProgressStyle::with_template(
                 "  {spinner:.green} [{elapsed_precise}] [{wide_bar:.cyan/blue}] \
                  {binary_bytes}/{binary_total_bytes} ({percent}%) {msg}",
             )
-            .unwrap()
+            .unwrap_or_else(|_| ProgressStyle::default_bar())
             .progress_chars("█▓░"),
         );
         bar.set_message(format!("Reading: {}", entry.name));
