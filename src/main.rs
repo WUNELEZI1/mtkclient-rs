@@ -37,6 +37,7 @@ mod partition;
 mod planning;
 mod preloader;
 mod progress;
+mod recipe;
 mod resume;
 mod security;
 mod session;
