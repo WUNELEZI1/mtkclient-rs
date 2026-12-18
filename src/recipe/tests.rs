@@ -363,3 +363,81 @@ fn status_reflects_journal_counts() {
     assert!(status.contains("state=Applied"));
     assert!(status.contains("applied=1"));
 }
+
+// --- M2: data-loss warning contract ---------------------------------------
+
+#[test]
+fn zyb_three_stage_carries_data_loss_warning() {
+    let recipe = builtin::zyb_three_stage_recovery();
+    assert!(
+        recipe.has_warnings(),
+        "erase-data must carry an explicit warning"
+    );
+    let warnings = recipe.warnings();
+    assert_eq!(warnings.len(), 1);
+    assert_eq!(warnings[0].0, "erase-data");
+    let text = &warnings[0].1;
+    assert!(text.to_ascii_lowercase().contains("permanent"));
+    assert!(text.to_ascii_lowercase().contains("userdata"));
+    assert!(text.to_ascii_lowercase().contains("cannot be undone"));
+}
+
+#[test]
+fn userdata_erase_is_critical_and_warned() {
+    let recipe = builtin::zyb_three_stage_recovery();
+    let plan = Plan::build(&recipe).unwrap();
+    let erase = plan.steps.iter().find(|p| p.id == "erase-data").unwrap();
+    assert_eq!(erase.capability.level, crate::auth::AuthLevel::Critical);
+    assert!(erase.warning.is_some(), "warning is frozen into the plan");
+    // min_level(Critical) on top of policy: cannot be downgraded.
+    assert_eq!(recipe.max_level(), crate::auth::AuthLevel::Critical);
+}
+
+#[test]
+fn removing_a_warning_between_plan_and_apply_is_rejected() {
+    // A recipe whose destructive warning is silently stripped after planning
+    // must be caught by scope re-verification (informed consent cannot vanish).
+    let with_warning = Recipe::new("w", "warn").with_steps(vec![
+        StepBuilder::new("erase", "e userdata")
+            .intent(OpIntent::new(
+                Role::UserData,
+                Operation::Erase,
+                Confidence::High,
+                Resource::Partition("userdata".into()),
+            ))
+            .warn("PERMANENT DATA LOSS")
+            .build(),
+    ]);
+    let plan = Plan::build(&with_warning).unwrap();
+
+    let stripped = Recipe::new("w", "warn").with_steps(vec![
+        StepBuilder::new("erase", "e userdata")
+            .intent(OpIntent::new(
+                Role::UserData,
+                Operation::Erase,
+                Confidence::High,
+                Resource::Partition("userdata".into()),
+            ))
+            .build(),
+    ]);
+    let mut tx = Transaction::new(plan);
+    let mut sink = RecordingSink::default();
+    let mut auth = Authorizer::new(
+        true,
+        ApprovalBackend {
+            max_level: crate::auth::AuthLevel::Critical,
+        },
+    );
+    let err = tx.apply(&stripped, &mut sink, &mut auth).unwrap_err();
+    assert!(
+        matches!(err, PlanError::ScopeChanged { .. }),
+        "stripped warning must be a scope change: {err:?}"
+    );
+}
+
+#[test]
+fn read_only_recipe_has_no_warnings() {
+    let recipe = builtin::backup_boot_and_vbmeta();
+    assert!(!recipe.has_warnings());
+    assert!(recipe.warnings().is_empty());
+}

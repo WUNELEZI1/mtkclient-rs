@@ -33,6 +33,7 @@ mod fskit;
 mod i18n;
 mod logging;
 mod ops;
+mod output;
 mod partition;
 mod planning;
 mod preloader;

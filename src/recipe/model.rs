@@ -72,6 +72,12 @@ pub struct Step {
     /// Some(undo-command) marks the step as reversible; None means irreversible.
     /// Only reversible steps can be rolled back.
     pub undo: Option<String>,
+    /// Explicit warning for destructive steps (e.g. wiping userdata). Surfaced
+    /// in plans, status and machine-readable envelopes so the user is told the
+    /// exact consequence *before* authorization. Frozen into the plan's scope
+    /// key: a warning removed between plan and apply is detected as tampering,
+    /// so informed consent cannot be silently stripped away.
+    pub warning: Option<String>,
 }
 
 impl Step {
@@ -101,6 +107,7 @@ impl StepBuilder {
                 command: command.into(),
                 intent: OpIntent::read(Role::Firmware, Resource::Partition("device".into())),
                 undo: None,
+                warning: None,
             },
         }
     }
@@ -116,16 +123,21 @@ impl StepBuilder {
     }
 
     /// Mark the step reversible with an explicit undo command.
-    #[allow(dead_code)]
     pub fn reversible(mut self, undo: impl Into<String>) -> Self {
         self.step.undo = Some(undo.into());
         self
     }
 
     /// Tighten the derived level (can never weaken it).
-    #[allow(dead_code)]
     pub fn min_level(mut self, level: AuthLevel) -> Self {
         self.step.intent.min_level = Some(level);
+        self
+    }
+
+    /// Attach an explicit warning shown before this step is authorized. Used
+    /// for irreversible/destructive actions so data-loss consent is informed.
+    pub fn warn(mut self, text: impl Into<String>) -> Self {
+        self.step.warning = Some(text.into());
         self
     }
 
@@ -181,17 +193,29 @@ impl Recipe {
         problems
     }
 
-    #[allow(dead_code)]
     pub fn is_valid(&self) -> bool {
         self.validate().is_empty()
     }
 
     /// Highest authorization level across all steps (L0 when empty).
-    #[allow(dead_code)]
     pub fn max_level(&self) -> AuthLevel {
         self.steps
             .iter()
             .fold(AuthLevel::Auto, |acc, s| acc.max(s.capability().level))
+    }
+
+    /// Explicit warnings attached to destructive steps, in step order. Used by
+    /// plan/apply output and the JSON envelope so data loss is always disclosed.
+    pub fn warnings(&self) -> Vec<(String, String)> {
+        self.steps
+            .iter()
+            .filter_map(|s| s.warning.as_ref().map(|w| (s.id.clone(), w.clone())))
+            .collect()
+    }
+
+    /// True when at least one step carries an explicit destructive-action warning.
+    pub fn has_warnings(&self) -> bool {
+        self.steps.iter().any(|s| s.warning.is_some())
     }
 
     /// Resources touched by the recipe, in step order (deduplicated).

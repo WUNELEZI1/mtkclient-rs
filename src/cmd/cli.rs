@@ -159,6 +159,9 @@ pub struct Cli {
     /// Bounded retry count for transient timeouts (read direction only; disconnects and
     /// silences always fail immediately). Defaults to 3.
     pub max_retries: u32,
+    /// Machine-readable output format (`text` default, `json` for GUI/scripts).
+    /// Also accepted after the command inside `args`; resolved in `AppConfig`.
+    pub format: Option<String>,
     /// Command arguments.
     pub args: Vec<String>,
 }
@@ -202,6 +205,7 @@ impl Cli {
             sim_chaos: false,
             sim_chaos_seed: None,
             max_retries: 3,
+            format: None,
             args: Vec::new(),
         }
     }

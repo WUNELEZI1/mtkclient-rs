@@ -8,19 +8,7 @@
 //! role/op/confidence and must be granted by the authorizer.
 
 use super::model::{OpIntent, Recipe, Step, StepBuilder};
-use crate::auth::{Confidence, Operation, Resource, Role};
-
-fn write_partition(id: &str, part: &str, image: &str, desc: &str) -> Step {
-    StepBuilder::new(id, format!("w {part} {image}"))
-        .describe(desc)
-        .intent(OpIntent::new(
-            Role::BootImage,
-            Operation::Write,
-            Confidence::High,
-            Resource::Partition(part.to_string()),
-        ))
-        .build()
-}
+use crate::auth::{AuthLevel, Confidence, Operation, Resource, Role};
 
 fn read_partition(id: &str, part: &str, out: &str, desc: &str) -> Step {
     StepBuilder::new(id, format!("r {part} {out}"))
@@ -57,6 +45,9 @@ pub fn zyb_three_stage_recovery() -> Recipe {
                 Confidence::High,
                 Resource::Partition("vbmeta".into()),
             ))
+            // Belt-and-suspenders: the policy already derives Elevated here; the
+            // recipe locks that floor so a future policy edit cannot weaken it.
+            .min_level(AuthLevel::Elevated)
             .build(),
         StepBuilder::new("erase-data", "zyb erase_data")
             .describe("Factory reset userdata (irreversible, L3 critical)")
@@ -66,6 +57,13 @@ pub fn zyb_three_stage_recovery() -> Recipe {
                 Confidence::High,
                 Resource::Partition("userdata".into()),
             ))
+            // Lock the authorization floor at Critical independently of policy.
+            .min_level(AuthLevel::Critical)
+            .warn(
+                "PERMANENT DATA LOSS: this erases the userdata partition, including photos, \
+                 messages, accounts and apps. It cannot be undone. Do not run it unless the \
+                 user has been told and explicitly consented; back up important data first.",
+            )
             .build(),
     ];
     Recipe::new(
@@ -116,23 +114,19 @@ pub fn update_boot_with_backup() -> Recipe {
             "boot_a.bak",
             "Snapshot current boot_a",
         ),
-        write_partition(
-            "flash-boot",
-            "boot_a",
-            "boot_a.new.img",
-            "Write the new boot_a image",
-        ),
-    ]
-    .into_iter()
-    .enumerate()
-    .map(|(i, mut step)| {
-        if i == 1 {
-            // Make the write reversible by restoring the snapshot on undo.
-            step.undo = Some("w boot_a boot_a.bak".to_string());
-        }
-        step
-    })
-    .collect();
+        // Make the write reversible by restoring the snapshot on undo, using
+        // the builder API so the undo intent stays declarative.
+        StepBuilder::new("flash-boot", "w boot_a boot_a.new.img")
+            .describe("Write the new boot_a image")
+            .intent(OpIntent::new(
+                Role::BootImage,
+                Operation::Write,
+                Confidence::High,
+                Resource::Partition("boot_a".into()),
+            ))
+            .reversible("w boot_a boot_a.bak")
+            .build(),
+    ];
     Recipe::new(
         "update-boot",
         "Snapshot then update boot_a with an undo path",
