@@ -76,6 +76,16 @@ impl ProgressStyle {
         })
     }
 
+    /// Safe fallback for callers using a static template. `with_template`
+    /// currently never fails, so this is only a defensive default that keeps
+    /// call sites panic-free if validation is introduced later.
+    pub fn default_bar() -> Self {
+        Self {
+            template: String::new(),
+            pchars: ['█', '▓', '░'],
+        }
+    }
+
     pub fn progress_chars(mut self, chars: &str) -> Self {
         let mut it = chars.chars();
         if let (Some(a), Some(b), Some(c)) = (it.next(), it.next(), it.next()) {

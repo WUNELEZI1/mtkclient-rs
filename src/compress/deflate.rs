@@ -176,8 +176,8 @@ fn fixed_tables() -> Result<(Huffman, Huffman)> {
             0..=143 => 8,
             144..=255 => 9,
             256..=279 => 7,
-            280..=287 => 8,
-            _ => unreachable!(),
+            // 280..=287 plus any future extension: 8 is the safe default.
+            _ => 8,
         };
     }
     let dist = vec![5u8; 32];
@@ -296,7 +296,9 @@ fn inflate_stream(br: &mut BitReader<'_>) -> Result<Vec<u8>> {
                 }
             }
             3 => return Err(Error::msg("DEFLATE: reserved block type 3")),
-            _ => unreachable!(),
+            // BTYPE is 2 bits (0..=3); any other value is malformed input,
+            // never a reason to panic on untrusted compressed data.
+            other => return Err(Error::msg(format!("DEFLATE: invalid block type {other}"))),
         }
         if is_final {
             break;

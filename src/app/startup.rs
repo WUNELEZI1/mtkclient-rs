@@ -305,6 +305,12 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         return crate::cmd::imgcheck::cmd_imgcheck(&app_config.cmd_args)
             .map_err(|e| e.to_string().into());
     }
+    // inspect — offline content-based partition role identification (no device).
+    // Reads image bytes and infers function regardless of the file name.
+    if cmd == "inspect" {
+        return crate::cmd::inspect::cmd_inspect(&app_config.cmd_args, app_config.output_format)
+            .map_err(|e| e.to_string().into());
+    }
     // diff — offline differential-flash index build/check/plan (no device).
     if cmd == "diff" {
         return crate::cmd::diff::cmd_diff(&app_config.cmd_args).map_err(|e| e.to_string().into());

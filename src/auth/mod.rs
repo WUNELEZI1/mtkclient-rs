@@ -18,6 +18,7 @@
 #![allow(unused_imports)]
 
 pub mod authorizer;
+pub mod content;
 pub mod identify;
 pub mod overrides;
 pub mod policy;

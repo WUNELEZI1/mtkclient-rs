@@ -50,7 +50,11 @@ pub(super) fn dispatch_security(
                 "  Flashing flow: see mtkclient rpmb key write (DA payload programming)".dimmed()
             );
         }
-        _ => unreachable!("dispatch_cmd routes only security commands here"),
+        other => {
+            return Err(crate::error::AppError::Protocol(format!(
+                "unexpected security subcommand '{other}'"
+            )));
+        }
     }
     Ok(())
 }

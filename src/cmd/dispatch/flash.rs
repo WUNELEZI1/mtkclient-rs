@@ -65,7 +65,11 @@ pub(super) fn dispatch_read(
             let dir = args.first().ok_or(crate::i18n::t("usage_rl"))?;
             partition_table::cmd_read_all(da, dir, app_config)?;
         }
-        _ => unreachable!("dispatch_cmd routes only r/rl here"),
+        other => {
+            return Err(crate::error::AppError::Protocol(format!(
+                "unexpected read subcommand '{other}' (expected r/rl)"
+            )));
+        }
     }
     Ok(())
 }
@@ -114,7 +118,11 @@ pub(super) fn dispatch_write(
                 log_level,
             )?;
         }
-        _ => unreachable!("dispatch_cmd routes only w/wl/e here"),
+        other => {
+            return Err(crate::error::AppError::Protocol(format!(
+                "unexpected write/erase subcommand '{other}' (expected w/wl/e)"
+            )));
+        }
     }
     Ok(())
 }
