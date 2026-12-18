@@ -299,6 +299,12 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         return crate::cmd::cmd_fix(&app_config.cmd_args, app_config.expert)
             .map_err(|e| e.to_string().into());
     }
+    // M1 declarative recipes: plan/dry-run/apply/status/rollback transaction engine.
+    // Intercepted before handshake; apply enforces the M0 sandbox with no device I/O.
+    if cmd == "recipe" {
+        return crate::recipe::cli::cmd_recipe(&app_config.cmd_args)
+            .map_err(|e| e.to_string().into());
+    }
     // exploit list|probe|cve — offline catalog + structured diagnosis (no device).
     if cmd == "exploit" {
         return crate::cmd::exploit::cmd_exploit(&app_config.cmd_args)

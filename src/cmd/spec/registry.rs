@@ -255,6 +255,14 @@ pub static COMMANDS: &[CommandSpec] = &[
         summary: "Map a symptom to an advisory recipe of primitive commands (offline)",
     },
     CommandSpec {
+        name: "recipe",
+        aliases: &["recipes"],
+        group: CommandGroup::Offline,
+        risk: RiskTier::Careful,
+        audience: Audience::Developer,
+        summary: "Declarative recipes: plan/dry-run/apply/status/rollback under the M0 sandbox",
+    },
+    CommandSpec {
         name: "replay",
         aliases: &["replay-trace"],
         group: CommandGroup::Offline,
