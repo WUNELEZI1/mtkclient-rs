@@ -572,6 +572,85 @@ const FIX_WEAR: FixPlan = FixPlan {
     ],
 };
 
+/// ZYB learning tablets: stage ① of the real three-stage recovery case.
+/// Repeated USB plug/unplug sound with a dark screen means the Preloader keeps
+/// re-enumerating (boot bootloop), NOT a hard brick — flash the boot image
+/// during an enumeration window. Captured from a confirmed 2026-11-11 case.
+const FIX_ZYB_NO_SCREEN_USB: FixPlan = FixPlan {
+    symptom: "zyb-no-screen-usb / zyb-dark-usb-repeat",
+    summary: "ZYB tablet dark screen with repeated USB plug/unplug sound",
+    likely_cause: "Boot chain damaged -> bootloop; Preloader re-enumerates on every watchdog reset, not a hard brick.",
+    steps: &[
+        FixStep {
+            description: "Confirm the MTK Preloader/VCOM port and the repeated enumeration (read-only).",
+            command: "mtkclient doctor",
+            needs_authorization: false,
+        },
+        FixStep {
+            description: "Keep power stable (short cable / rear USB / charged tablet), then reflash boot_a during an enumeration window (confirmation required). DA session reuse tolerates unstable links.",
+            command: "mtkclient w boot_a boot_a.img",
+            needs_authorization: true,
+        },
+        FixStep {
+            description: "MANDATORY companion step: disable vbmeta verification, or the modified boot triggers stage ② AVB red-text loop (confirmation required).",
+            command: "mtkclient zyb vbmeta 0",
+            needs_authorization: true,
+        },
+    ],
+};
+
+/// ZYB stage ②: verified boot rejects the modified boot image. This is a
+/// direct real-world case of the generic `FIX_VERITY`, with the ZYB one-shot
+/// primitive named explicitly. `w boot` + `zyb vbmeta 0` MUST be a pair.
+const FIX_ZYB_AVB_RED: FixPlan = FixPlan {
+    symptom: "zyb-avb-red / zyb-dm-verity / zyb-stuck-logo",
+    summary: "ZYB tablet shows AVB red text ('device is corrupt' / dm-verity) and loops at logo",
+    likely_cause: "Only boot was flashed; vbmeta still verifies it. MTK enables AVB by default, so the modified boot is rejected.",
+    steps: &[
+        FixStep {
+            description: "Understand the cause: flashing boot without disabling vbmeta always triggers this loop.",
+            command: "mtkclient doctor",
+            needs_authorization: false,
+        },
+        FixStep {
+            description: "Disable vbmeta verification (ZYB one-shot; confirmation required). Do NOT skip this after flashing boot.",
+            command: "mtkclient zyb vbmeta 0",
+            needs_authorization: true,
+        },
+        FixStep {
+            description: "If red text persists, reflash the stock boot_a for this exact model/version, then repeat vbmeta disable (confirmation required).",
+            command: "mtkclient w boot_a boot_a.img",
+            needs_authorization: true,
+        },
+    ],
+};
+
+/// ZYB stage ③: framework bootloop after AVB is cleared. For a Magisk-patched
+/// stock boot, kernel/ramdisk match system/vendor, so stale data/metadata is
+/// the top cause; `zyb erase_data` resolved the confirmed case.
+const FIX_ZYB_FRAMEWORK_LOOP: FixPlan = FixPlan {
+    symptom: "zyb-framework-loop / zyb-boot-animation-restart / zyb-data-conflict",
+    summary: "ZYB tablet plays boot animation then loops at the logo after AVB is cleared",
+    likely_cause: "Framework bootloop: with a patched stock boot, kernel/ramdisk match; stale data/metadata (encryption/overlay/root residue) conflicts with early-init.",
+    steps: &[
+        FixStep {
+            description: "Confirm boot_a is the stock image for this exact model; if not, replace it before further steps (confirmation required).",
+            command: "mtkclient w boot_a boot_a.img",
+            needs_authorization: true,
+        },
+        FixStep {
+            description: "Double-clear userdata+metadata ('zyb erase_data'); first boot after wipe is slow by design, do not misread it as another loop (confirmation required, WIPES data).",
+            command: "mtkclient zyb erase_data",
+            needs_authorization: true,
+        },
+        FixStep {
+            description: "If still stuck, flash an UNPATCHED stock boot to isolate a patch problem (confirmation required).",
+            command: "mtkclient w boot_a boot_a.img",
+            needs_authorization: true,
+        },
+    ],
+};
+
 /// All symptom plans, in display order.
 pub const FIX_PLANS: &[FixPlan] = &[
     FIX_NOP,
@@ -583,6 +662,9 @@ pub const FIX_PLANS: &[FixPlan] = &[
     FIX_FRP,
     FIX_USERDATA,
     FIX_WEAR,
+    FIX_ZYB_NO_SCREEN_USB,
+    FIX_ZYB_AVB_RED,
+    FIX_ZYB_FRAMEWORK_LOOP,
 ];
 
 /// Resolve a symptom token (canonical or alias) to a verified recipe.
@@ -618,6 +700,15 @@ pub fn symptom_plan(token: &str) -> Option<&'static FixPlan> {
         ("wear", 8),
         ("flashhealth", 8),
         ("eol", 8),
+        ("zybnoscreenusb", 9),
+        ("zybdarkusbrepeat", 9),
+        ("zybusbrepeat", 9),
+        ("zybavbred", 10),
+        ("zybdmverity", 10),
+        ("zybstucklogo", 10),
+        ("zybframeworkloop", 11),
+        ("zybbootanimationrestart", 11),
+        ("zybdataconflict", 11),
     ];
     keys.iter()
         .find(|(k, _)| *k == key)
@@ -821,5 +912,85 @@ mod tests {
         assert!(cmd_fix(&["--list".into()], false).is_ok());
         assert!(cmd_fix(&["locked".into(), "--format".into(), "json".into()], false).is_ok());
         assert!(cmd_fix(&["bogus".into()], false).is_err());
+    }
+
+    // Real ZYB three-stage recovery case (confirmed 2026-11-11), absorbed into
+    // the advisory symptom library. These lock in the "boot + vbmeta pair"
+    // rule and the stage-3 double-clear, all consult-only (never executed).
+
+    #[test]
+    fn zyb_symptoms_resolve_by_canonical_and_alias() {
+        assert_eq!(
+            symptom_plan("zyb-no-screen-usb").unwrap().symptom,
+            FIX_ZYB_NO_SCREEN_USB.symptom
+        );
+        assert_eq!(
+            symptom_plan("ZYB USB Repeat").unwrap().symptom,
+            FIX_ZYB_NO_SCREEN_USB.symptom
+        );
+        assert_eq!(
+            symptom_plan("zyb-avb-red").unwrap().symptom,
+            FIX_ZYB_AVB_RED.symptom
+        );
+        assert_eq!(
+            symptom_plan("zyb-dm-verity").unwrap().symptom,
+            FIX_ZYB_AVB_RED.symptom
+        );
+        assert_eq!(
+            symptom_plan("zyb-framework-loop").unwrap().symptom,
+            FIX_ZYB_FRAMEWORK_LOOP.symptom
+        );
+        assert_eq!(
+            symptom_plan("zyb-data-conflict").unwrap().symptom,
+            FIX_ZYB_FRAMEWORK_LOOP.symptom
+        );
+    }
+
+    #[test]
+    fn zyb_stage_one_pairs_boot_with_vbmeta() {
+        let cmds: Vec<&str> = FIX_ZYB_NO_SCREEN_USB
+            .steps
+            .iter()
+            .map(|s| s.command)
+            .collect();
+        assert!(
+            cmds.iter().any(|c| c.contains("w boot_a")),
+            "stage 1 must reflash boot during the enumeration window"
+        );
+        assert!(
+            cmds.iter().any(|c| c.contains("zyb vbmeta 0")),
+            "stage 1 must pair boot flash with vbmeta disable (real-world rule)"
+        );
+    }
+
+    #[test]
+    fn zyb_stage_two_emphasizes_vbmeta_companion() {
+        let plan = symptom_plan("zyb-avb-red").unwrap();
+        assert!(
+            plan.steps
+                .iter()
+                .any(|s| s.command.contains("zyb vbmeta 0") && s.needs_authorization)
+        );
+        let text = render_fix_text(plan, false);
+        assert!(
+            text.contains("Do NOT skip this"),
+            "must warn against skipping vbmeta"
+        );
+        assert!(text.contains("NOT executed"), "advisory only");
+    }
+
+    #[test]
+    fn zyb_stage_three_uses_double_clear_and_wipes_data() {
+        let plan = symptom_plan("zyb-framework-loop").unwrap();
+        let erase = plan
+            .steps
+            .iter()
+            .find(|s| s.command.contains("zyb erase_data"))
+            .expect("stage 3 must double-clear data/metadata");
+        assert!(
+            erase.needs_authorization,
+            "erase_data wipes data, needs confirmation"
+        );
+        assert!(erase.description.contains("WIPES data"));
     }
 }
