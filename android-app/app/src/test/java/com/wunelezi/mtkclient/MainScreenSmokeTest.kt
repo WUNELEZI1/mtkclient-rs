@@ -52,4 +52,15 @@ class MainScreenSmokeTest {
         compose.onNodeWithContentDescription("主页").performClick()
         compose.onNodeWithText("快捷操作").assertIsDisplayed()
     }
+
+    @Test
+    fun partitionsPageShowsEmptyStateAndPrintGptEntry() {
+        compose.onNodeWithContentDescription("分区").performClick()
+        compose.onNodeWithText("分区管理").assertIsDisplayed()
+        compose.onNodeWithText("还没有分区列表").assertIsDisplayed()
+        compose.onNodeWithText("读取分区表").assertExists()
+
+        compose.onNodeWithContentDescription("主页").performClick()
+        compose.onNodeWithText("快捷操作").assertIsDisplayed()
+    }
 }

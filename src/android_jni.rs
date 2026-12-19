@@ -61,6 +61,30 @@ fn guarded<T>(entry: &str, fallback: T, body: impl FnOnce() -> T) -> T {
     }
 }
 
+/// Strip ANSI SGR escape sequences (`ESC [ ... m`) so terminal-colored log
+/// lines render as plain text in the in-app log view.
+fn strip_ansi(message: &str) -> String {
+    if !message.contains('\x1b') {
+        return message.to_string();
+    }
+    let mut out = String::with_capacity(message.len());
+    let mut chars = message.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' && chars.peek() == Some(&'[') {
+            chars.next();
+            // Skip until the final byte of the CSI sequence (0x40..=0x7E).
+            for c in chars.by_ref() {
+                if ('\x40'..='\x7e').contains(&c) {
+                    break;
+                }
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
 /// Forward one record to the in-app log view (called from any Rust thread).
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub(crate) fn emit_to_ui(level: i32, message: &str) {
@@ -74,7 +98,8 @@ pub(crate) fn emit_to_ui(level: i32, message: &str) {
     let Ok(mut env) = sink.vm.attach_current_thread() else {
         return;
     };
-    let Ok(text) = env.new_string(message) else {
+    let plain = strip_ansi(message);
+    let Ok(text) = env.new_string(plain) else {
         return;
     };
     let _ = env.call_method(
@@ -104,6 +129,11 @@ pub extern "system" fn Java_com_wunelezi_mtkclient_NativeBridge_setUsbFd(
             );
             return JNI_FALSE;
         }
+        // A new hand-off means the old connection may be gone; drop any stored
+        // session. While a command is running the session is out of the slot,
+        // so this never disturbs an active DA session mid-operation.
+        #[cfg(target_os = "android")]
+        crate::android_session::clear();
         set_android_usb_device(Some(AndroidUsbDevice {
             fd,
             vid: vid as u16,
@@ -127,8 +157,34 @@ pub extern "system" fn Java_com_wunelezi_mtkclient_NativeBridge_clearUsbFd(
     _class: JClass,
 ) {
     guarded("clearUsbFd", (), || {
+        #[cfg(target_os = "android")]
+        crate::android_session::clear();
         set_android_usb_device(None);
         log::info!("[android] usb fd cleared");
+    })
+}
+
+/// GPT partitions parsed by the last `printgpt` / partition command.
+///
+/// Returns a JSON array `[{"index","name","start","size"}]` (empty array when
+/// no partition table has been read yet). Used by the partitions page.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_wunelezi_mtkclient_NativeBridge_listPartitionsJson<'local>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) -> jstring {
+    guarded("listPartitionsJson", std::ptr::null_mut(), || {
+        #[cfg(target_os = "android")]
+        let json = crate::android_session::partitions_json();
+        #[cfg(not(target_os = "android"))]
+        let json = "[]".to_string();
+        match env.new_string(json) {
+            Ok(s) => s.into_raw(),
+            Err(e) => {
+                log::error!("[android] cannot allocate partition json: {}", e);
+                std::ptr::null_mut()
+            }
+        }
     })
 }
 

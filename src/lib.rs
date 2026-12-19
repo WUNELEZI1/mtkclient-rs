@@ -56,6 +56,11 @@ mod startup;
 #[cfg(any(target_os = "android", feature = "host-jni-test"))]
 pub mod android_jni;
 
+// Android keeps one DA session alive across UI commands (the device stays in
+// DA VCOM PID 0x2001 after the first command; a new BROM handshake would fail).
+#[cfg(target_os = "android")]
+mod android_session;
+
 /// Entry point shared by the CLI binary and the Android JNI bridge.
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     startup::run()

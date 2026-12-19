@@ -31,10 +31,11 @@ impl Op for PrintGptOp {
     fn run(&self, ctx: &mut OpCtx<'_>) -> Result<OpOutcome, String> {
         let info = ctx.session.device_info()?;
 
-        println!();
-        println!("──────── Device info ────────");
+        let out_line = crate::partition::render::out_line;
+        out_line("");
+        out_line("──────── Device info ────────");
         let emmc_desc = format!("  ({})", info.emmc_type);
-        println!(
+        out_line(&format!(
             "  Chip: {}  hw=0x{:04X}  da=0x{:04X}  {}{}",
             if info.name.is_empty() {
                 "unknown"
@@ -45,31 +46,31 @@ impl Op for PrintGptOp {
             info.da_code,
             info.protocol,
             emmc_desc
-        );
+        ));
         if let Some(slot) = info.slot {
-            println!("  Active slot   : {}", slot);
+            out_line(&format!("  Active slot   : {}", slot));
         }
         if !info.cid.is_empty() {
             let cid: String = info.cid.iter().map(|b| format!("{:02X}", b)).collect();
-            println!("  CID      : {}", cid);
+            out_line(&format!("  CID      : {}", cid));
         }
-        println!(
+        out_line(&format!(
             "  Boot1: 0x{:08X} ({:.2} MB)   Boot2: 0x{:08X} ({:.2} MB)",
             info.boot1,
             info.boot1 as f64 / 1_048_576.0,
             info.boot2,
             info.boot2 as f64 / 1_048_576.0
-        );
-        println!(
+        ));
+        out_line(&format!(
             "  User area: 0x{:08X} ({:.2} MB)   block size: {}",
             info.user,
             info.user as f64 / 1_048_576.0,
             info.block
-        );
+        ));
         // Phase 1.5.1: unified security summary from the single DeviceInfo.security field.
-        println!("{}", format_security_line(info.security));
+        out_line(&format_security_line(info.security));
         // Phase 1.5.2: flash health summary (advisory; adds a warning on aging).
-        println!("{}", format_health_line(info.health));
+        out_line(&format_health_line(info.health));
 
         let gpt = ctx
             .session

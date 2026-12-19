@@ -123,11 +123,26 @@
 
     <!-- 底部导航 -->
     <string name="tab_home">主页</string>
+    <string name="tab_partitions">分区</string>
     <string name="tab_permission">权限</string>
     <string name="brand_subtitle">MediaTek 刷机与维护工具</string>
+    <string name="tab_partitions_title">分区管理</string>
+    <string name="tab_partitions_sub">GPT 分区列表与快捷读写</string>
     <string name="tab_permission_sub">内置 Root / ADB 激活</string>
     <string name="device_connected">设备已连接</string>
     <string name="device_waiting">等待设备</string>
+
+    <!-- 分区页 -->
+    <string name="partitions_count">共 %1$d 个分区</string>
+    <string name="partitions_search_hint">搜索分区名…</string>
+    <string name="partitions_empty_title">还没有分区列表</string>
+    <string name="partitions_empty_hint">先连接设备并点击“读取分区表”（printgpt），解析完成后这里会列出全部 GPT 分区，可直接读取或写入镜像。</string>
+    <string name="partitions_read_gpt">读取分区表</string>
+    <string name="partitions_no_match">没有匹配的分区</string>
+    <string name="partitions_read">读取</string>
+    <string name="partitions_write">写入</string>
+    <string name="partitions_detail">起始 0x%1$s · 大小 %2$s</string>
+    <string name="partitions_tip">点击「读取分区表」后，可在本页按分区名搜索并快速读取 / 写入镜像。</string>
 
     <!-- 权限 / 激活页 -->
     <string name="section_access_status">激活状态</string>

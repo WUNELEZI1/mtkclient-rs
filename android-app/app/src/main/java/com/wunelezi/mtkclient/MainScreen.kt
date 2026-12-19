@@ -17,6 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -96,6 +97,7 @@ import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 private enum class DialogId(val titleRes: Int) {
     READ(R.string.dialog_read_title),
@@ -108,6 +110,7 @@ private enum class DialogId(val titleRes: Int) {
 /** Bottom-navigation destinations. */
 private enum class Tab(val labelRes: Int, val icon: ImageVector) {
     HOME(R.string.tab_home, MiuixIcons.Useful.Scan),
+    PARTITIONS(R.string.tab_partitions, MiuixIcons.Useful.Save),
     PERMISSION(R.string.tab_permission, MiuixIcons.Useful.Confirm),
 }
 
@@ -177,6 +180,24 @@ fun MainScreen(ctl: MtkController) {
                     modifier = Modifier
                         .padding(inner)
                         .fillMaxSize()
+                )
+            } else if (tab == Tab.PARTITIONS) {
+                PartitionsPage(
+                    state = state,
+                    modifier = Modifier
+                        .padding(inner)
+                        .fillMaxSize(),
+                    onReadGpt = { ctl.runCommand("printgpt") },
+                    onRead = { name ->
+                        partName = name
+                        fileName = "$name.img"
+                        dialog = DialogId.READ
+                    },
+                    onWrite = { name ->
+                        partName = name
+                        fileName = "$name.img"
+                        dialog = DialogId.WRITE
+                    }
                 )
             } else {
                 Column(
@@ -377,10 +398,10 @@ private fun MtkTopBar(tab: Tab, onRefresh: () -> Unit, onAbout: () -> Unit) {
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                text = if (tab == Tab.HOME) {
-                    stringResource(R.string.app_name)
-                } else {
-                    stringResource(R.string.tab_permission)
+                text = when (tab) {
+                    Tab.HOME -> stringResource(R.string.app_name)
+                    Tab.PARTITIONS -> stringResource(R.string.tab_partitions_title)
+                    Tab.PERMISSION -> stringResource(R.string.tab_permission)
                 },
                 fontSize = 21.sp,
                 fontWeight = FontWeight.Bold,
@@ -388,10 +409,10 @@ private fun MtkTopBar(tab: Tab, onRefresh: () -> Unit, onAbout: () -> Unit) {
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = if (tab == Tab.HOME) {
-                    stringResource(R.string.brand_subtitle)
-                } else {
-                    stringResource(R.string.tab_permission_sub)
+                text = when (tab) {
+                    Tab.HOME -> stringResource(R.string.brand_subtitle)
+                    Tab.PARTITIONS -> stringResource(R.string.tab_partitions_sub)
+                    Tab.PERMISSION -> stringResource(R.string.tab_permission_sub)
                 },
                 fontSize = 11.sp,
                 color = MiuixTheme.colorScheme.onBackgroundVariant
@@ -477,6 +498,182 @@ private fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
                 }
             }
         }
+    }
+}
+
+// -------------------------------------------------------------- partitions ---
+
+@Composable
+private fun PartitionsPage(
+    state: UiState,
+    modifier: Modifier = Modifier,
+    onReadGpt: () -> Unit,
+    onRead: (String) -> Unit,
+    onWrite: (String) -> Unit
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val busy = state.running || state.phase == Phase.SCANNING
+    val q = query.trim()
+    val filtered = if (q.isEmpty()) {
+        state.partitions.toList()
+    } else {
+        state.partitions.filter { it.name.contains(q, ignoreCase = true) }
+    }
+
+    Column(modifier = modifier) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            cornerRadius = 20.dp
+        ) {
+            Column(Modifier.padding(14.dp)) {
+                Text(
+                    text = if (state.partitions.isEmpty()) {
+                        stringResource(R.string.partitions_empty_title)
+                    } else {
+                        stringResource(R.string.partitions_count, state.partitions.size)
+                    },
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.partitions_tip),
+                    fontSize = 11.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+                if (state.partitions.isEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = stringResource(R.string.partitions_empty_hint),
+                        fontSize = 12.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        lineHeight = 17.sp
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = onReadGpt,
+                        enabled = !busy,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.partitions_read_gpt),
+                            color = MiuixTheme.colorScheme.onPrimary,
+                            fontSize = 14.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        if (state.partitions.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            TextField(
+                value = query,
+                onValueChange = { query = it },
+                label = stringResource(R.string.partitions_search_hint),
+                useLabelAsPlaceholder = true,
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            )
+            Spacer(Modifier.height(8.dp))
+            if (filtered.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.partitions_no_match),
+                    fontSize = 13.sp,
+                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(filtered, key = { it.index }) { part ->
+                        PartitionRow(
+                            part = part,
+                            enabled = !busy,
+                            onRead = { onRead(part.name) },
+                            onWrite = { onWrite(part.name) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PartitionRow(
+    part: PartitionInfo,
+    enabled: Boolean,
+    onRead: () -> Unit,
+    onWrite: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 16.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = part.name,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = stringResource(
+                        R.string.partitions_detail,
+                        part.start.toString(16).uppercase().padStart(16, '0'),
+                        formatPartitionSize(part.size)
+                    ),
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            TextButton(
+                text = stringResource(R.string.partitions_read),
+                onClick = onRead,
+                enabled = enabled
+            )
+            TextButton(
+                text = stringResource(R.string.partitions_write),
+                onClick = onWrite,
+                enabled = enabled,
+                modifier = Modifier.alpha(if (enabled) 1f else 0.5f)
+            )
+        }
+    }
+}
+
+private fun formatPartitionSize(bytes: Long): String {
+    val kb = 1024.0
+    val mb = kb * 1024
+    val gb = mb * 1024
+    return when {
+        bytes >= 1024L * 1024L * 1024L -> String.format(Locale.US, "%.2f GB", bytes / gb)
+        bytes >= 1024L * 1024L -> String.format(Locale.US, "%.2f MB", bytes / mb)
+        bytes >= 1024L -> String.format(Locale.US, "%.2f KB", bytes / kb)
+        else -> "$bytes B"
     }
 }
 

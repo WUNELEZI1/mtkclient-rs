@@ -38,6 +38,13 @@ object NativeBridge {
     @JvmStatic
     external fun run(args: Array<String>): Boolean
 
+    /**
+     * GPT partitions from the last `printgpt`/partition command as a JSON array:
+     * `[{"index":1,"name":"boot_a","start":123,"size":456}]` (`"[]"` when none).
+     */
+    @JvmStatic
+    external fun listPartitionsJson(): String
+
     /** Whether a command is still executing. */
     @JvmStatic
     external fun isRunning(): Boolean

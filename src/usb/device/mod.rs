@@ -270,13 +270,23 @@ impl UsbDevice {
         let (in_ep_handle, out_ep_handle) =
             Self::open_bulk_endpoints(&interface, in_ep_addr, out_ep_addr)?;
 
+        // MediaTek VCOM devices (Preloader 0x2000 / DA 0x2001) are CDC-ACM
+        // gadgets. Android's USB Host stack does not send class requests for
+        // the app, so we must configure the line ourselves before the first
+        // bulk transfer (the Preloader waits only 1-2 s for a handshake).
+        let cdc_comm_iface = if pid == 0x2000 || pid == 0x2001 {
+            Self::find_cdc_comm_interface(&device).or(Some(control_iface_num))
+        } else {
+            None
+        };
+
         let stage = UsbStage::from_pid(pid);
         info!(
             "[USB] opened from fd: VID={:04X} PID={:04X} stage={:?} EP_OUT=0x{:02X} EP_IN=0x{:02X}",
             vid, pid, stage, out_ep_addr, in_ep_addr
         );
 
-        Ok(UsbDevice {
+        let mut dev = UsbDevice {
             interface: Some(interface),
             control_interface: Some(control_interface),
             in_ep_handle: Some(in_ep_handle),
@@ -295,7 +305,72 @@ impl UsbDevice {
             in_buf: Vec::new(),
             timeout: Duration::from_millis(DEFAULT_TIMEOUT_MS),
             closed: false,
-        })
+        };
+        if let Some(comm_iface) = cdc_comm_iface {
+            dev.configure_cdc_acm_vcom(comm_iface);
+        }
+        Ok(dev)
+    }
+
+    /// Find the CDC communication interface (`bInterfaceClass = 0x02`) in the
+    /// active configuration.
+    #[cfg(target_os = "android")]
+    fn find_cdc_comm_interface(device: &nusb::Device) -> Option<u8> {
+        let config = device.active_configuration().ok()?;
+        for iface in config.interfaces() {
+            let alt = iface.first_alt_setting();
+            if alt.class() == 0x02 {
+                return Some(alt.interface_number());
+            }
+        }
+        None
+    }
+
+    /// Configure a MediaTek CDC-ACM VCOM port (921600 8N1, DTR + RTS).
+    ///
+    /// Mirrors the reference implementation: both requests use an 80 ms
+    /// timeout so permission handling never eats the Preloader's short window.
+    /// Failures are logged but never block opening the device (the device may
+    /// already be past the handshake or not be a real CDC gadget).
+    #[cfg(target_os = "android")]
+    fn configure_cdc_acm_vcom(&mut self, comm_iface: u8) {
+        // 921600 baud = 0x000E1000, 1 stop bit, no parity, 8 data bits.
+        const LINE_CODING_921600_8N1: [u8; 7] = [0x00, 0x10, 0x0E, 0x00, 0x00, 0x00, 0x08];
+        let timeout = Duration::from_millis(80);
+        match self.ctrl_out_timed(
+            0x21,
+            0x20, // SET_LINE_CODING
+            0,
+            u16::from(comm_iface),
+            &LINE_CODING_921600_8N1,
+            timeout,
+        ) {
+            Ok(_) => debug!(
+                "[USB] CDC-ACM: SET_LINE_CODING 921600 8N1 sent (comm iface {})",
+                comm_iface
+            ),
+            Err(e) => warn!(
+                "[USB] CDC-ACM: SET_LINE_CODING failed on iface {}: {}",
+                comm_iface, e
+            ),
+        }
+        match self.ctrl_out_timed(
+            0x21,
+            0x22, // SET_CONTROL_LINE_STATE
+            0x0003,
+            u16::from(comm_iface),
+            &[],
+            timeout,
+        ) {
+            Ok(_) => debug!(
+                "[USB] CDC-ACM: SET_CONTROL_LINE_STATE DTR|RTS sent (comm iface {})",
+                comm_iface
+            ),
+            Err(e) => warn!(
+                "[USB] CDC-ACM: SET_CONTROL_LINE_STATE failed on iface {}: {}",
+                comm_iface, e
+            ),
+        }
     }
 
     /// Scan bulk endpoints from the Device's active_configuration

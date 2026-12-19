@@ -191,9 +191,14 @@ pub(crate) fn run_with_args(raw_args: Vec<String>) -> Result<(), Box<dyn std::er
     #[cfg(target_os = "android")]
     {
         // Android has no terminal: log to logcat, keep the ring buffer for traces.
+        // The JNI layer invokes run_with_args once per UI command inside the same
+        // process, so the logger must be installed only once; later commands just
+        // update the global max level below. LogcatLogger accepts everything and
+        // leaves filtering to log::max_level() so --quiet changes still apply.
         let _ = terminal_logger;
-        log::set_boxed_logger(Box::new(LogcatLogger { level: log_level }))
-            .map_err(|e| format!("Failed to set the global logger: {}", e))?;
+        let _ = log::set_boxed_logger(Box::new(LogcatLogger {
+            level: log::LevelFilter::Trace,
+        }));
     }
 
     #[cfg(not(target_os = "android"))]
@@ -220,11 +225,11 @@ pub(crate) fn run_with_args(raw_args: Vec<String>) -> Result<(), Box<dyn std::er
             terminal: terminal_logger,
             file: Mutex::new(file),
         };
-        log::set_boxed_logger(Box::new(tee_logger))
-            .map_err(|e| format!("Failed to set the global logger: {}", e))?;
+        // A second run in the same process (tests, embedded callers) must not
+        // fail just because the process-global logger was already installed.
+        let _ = log::set_boxed_logger(Box::new(tee_logger));
     } else {
-        log::set_boxed_logger(Box::new(terminal_logger))
-            .map_err(|e| format!("Failed to set the global logger: {}", e))?;
+        let _ = log::set_boxed_logger(Box::new(terminal_logger));
     }
     // The global max level takes the maximum of the per-module filter directives (nusb=Warn may exceed the default)
     log::set_max_level(std::cmp::max(log_level, log::LevelFilter::Warn));
@@ -425,6 +430,16 @@ pub(crate) fn run_with_args(raw_args: Vec<String>) -> Result<(), Box<dyn std::er
     let work_mode = app_config.work_mode;
     debug!("[MAIN] working mode: {:?}", work_mode);
 
+    // Android: reuse the DA session kept from the previous UI command, or adopt
+    // a DA that is still running (PID 0x2001) after an app restart. Returns
+    // `None` when a fresh BROM/Preloader handshake is required.
+    #[cfg(target_os = "android")]
+    if let Some(result) =
+        crate::android_session::try_run(&app_config, cli.log_level, cli.quiet_dump)
+    {
+        return result;
+    }
+
     // === DA session reuse is fully disabled ===
     // MTK device DA sessions do not survive across processes: whether BROM (PID=0x0003) or Preloader (PID=0x2000),
     // process exit resets the device and kills the DA; but the PID stays the same (BROM always 0x0003, Preloader always
@@ -480,12 +495,6 @@ pub(crate) fn run_with_args(raw_args: Vec<String>) -> Result<(), Box<dyn std::er
     // Pass the user-specified DA file path to preloader (for background-thread pre-parsing and upload_da)
     preloader.da_path = app_config.da_path.clone().unwrap_or_default();
 
-    let mut da = crate::da::DAXFlash::new(&mut preloader);
-    da.patch_da = cli.patch_da;
-    da.da_x_speed = app_config.da_x_speed;
-
-    // DA session reuse is disabled (see the comment above): upload_da inside handle_command always uses a fresh DA path.
-
     // preloader path priority: user-specified > restored from .state > dump from device
     let effective_preloader_path = if !final_preloader_path.is_empty() {
         final_preloader_path.clone()
@@ -495,16 +504,38 @@ pub(crate) fn run_with_args(raw_args: Vec<String>) -> Result<(), Box<dyn std::er
         String::new()
     };
 
-    // dump + load + bypass + upload_da are all handled inside handle_command
-    // dump_preloader_payload / load_preloader_emi / upload_da are no longer called here
-    crate::cmd::handle_command(
-        &mut da,
-        &app_config,
-        cli.log_level,
-        cli.quiet_dump,
-        &effective_preloader_path,
-        &usb_context,
-    )?;
+    // Android: hand the Preloader/DA to the persistent session so the next UI
+    // command can skip the BROM handshake (the device stays in DA VCOM).
+    #[cfg(target_os = "android")]
+    {
+        crate::android_session::run_new(
+            preloader,
+            &app_config,
+            cli.log_level,
+            cli.quiet_dump,
+            &effective_preloader_path,
+            cli.patch_da,
+            app_config.da_x_speed,
+        )
+    }
 
-    Ok(())
+    #[cfg(not(target_os = "android"))]
+    {
+        let mut da = crate::da::DAXFlash::new(&mut preloader);
+        da.patch_da = cli.patch_da;
+        da.da_x_speed = app_config.da_x_speed;
+
+        // dump + load + bypass + upload_da are all handled inside handle_command
+        // dump_preloader_payload / load_preloader_emi / upload_da are no longer called here
+        crate::cmd::handle_command(
+            &mut da,
+            &app_config,
+            cli.log_level,
+            cli.quiet_dump,
+            &effective_preloader_path,
+            &usb_context,
+        )?;
+
+        Ok(())
+    }
 }

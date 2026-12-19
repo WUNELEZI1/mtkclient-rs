@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -12,10 +13,12 @@ import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.annotation.Keep
@@ -23,17 +26,29 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.json.JSONArray
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** Coarse UI state; the controller below is the only writer. */
 enum class Phase { IDLE, SCANNING, RUNNING, FINISHED, NO_DEVICE, FAILED }
 
 data class LogLine(val level: Int, val text: String)
 
+data class PartitionInfo(
+    val index: Int,
+    val name: String,
+    val start: Long,
+    val size: Long
+)
+
 class UiState {
     var phase by mutableStateOf(Phase.IDLE)
     var statusText by mutableStateOf("")
     var deviceLabel by mutableStateOf("")
+    var deviceMode by mutableStateOf("")
     var deviceReady by mutableStateOf(false)
     var running by mutableStateOf(false)
     var countdown by mutableStateOf(0)
@@ -42,6 +57,7 @@ class UiState {
     var rustVersion by mutableStateOf("")
     var toast by mutableStateOf<String?>(null)
     val logs = mutableStateListOf<LogLine>()
+    val partitions = mutableStateListOf<PartitionInfo>()
 }
 
 /**
@@ -72,8 +88,15 @@ class MtkController(private val activity: ComponentActivity) {
     private var wakeLock: PowerManager.WakeLock? = null
     private var receiverRegistered = false
 
+    /**
+     * Writable work directory. `Android/media/<pkg>` is reachable from the
+     * system file manager on Android 11+ (Android/data is not), matching the
+     * reference app's backup location change.
+     */
     private val workDir: File by lazy {
-        activity.getExternalFilesDir(null) ?: activity.filesDir
+        activity.getExternalMediaDirs().firstOrNull()
+            ?: activity.getExternalFilesDir(null)
+            ?: activity.filesDir
     }
 
     /** Called from Rust worker threads. */
@@ -157,7 +180,8 @@ class MtkController(private val activity: ComponentActivity) {
                 }
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
                     val dev = intent.usbDevice()
-                    appendLogLine(LOG_INFO, activity.getString(R.string.usb_attached))
+                    val mode = dev?.let { modeLabel(it.productId) }.orEmpty()
+                    appendLogLine(LOG_INFO, "检测到 USB 设备${if (mode.isNotEmpty()) "（$mode）" else ""}")
                     if (dev != null) {
                         // During a run this is the BROM -> Preloader -> DA hand-off.
                         if (usb.hasPermission(dev)) openAndRegister(dev) else requestPermission(dev)
@@ -166,8 +190,15 @@ class MtkController(private val activity: ComponentActivity) {
                 }
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     appendLogLine(LOG_INFO, activity.getString(R.string.usb_detached))
-                    dropDevice(keepStatus = false)
-                    state.statusText = activity.getString(R.string.usb_detached)
+                    // DA1 -> DA2 can re-enumerate the device mid-operation. Keep
+                    // the session and the Rust fd registry alive so the reconnect
+                    // loop can pick up the fresh hand-off; only drop when idle.
+                    if (NativeBridge.isRunning() || state.running) {
+                        appendLogLine(LOG_INFO, "命令执行中，保留当前会话等待设备重新枚举")
+                    } else {
+                        dropDevice(keepStatus = false)
+                        state.statusText = activity.getString(R.string.usb_detached)
+                    }
                 }
             }
         }
@@ -177,11 +208,16 @@ class MtkController(private val activity: ComponentActivity) {
         state.deviceLabel = activity.getString(R.string.device_none)
         state.rustVersion = runCatching { NativeBridge.version() }.getOrDefault("?")
         NativeBridge.setLogCallback(logSink)
+        workDir.mkdirs()
         state.workDir = workDir.absolutePath
         NativeBridge.setWorkingDir(state.workDir)
         registerReceiver()
         appendLogLine(LOG_INFO, "MTK 工具箱启动，Rust 核心 ${state.rustVersion}")
         appendLogLine(LOG_INFO, "工作目录：${state.workDir}")
+        // Already-granted devices connect immediately (the Preloader handshake
+        // window is only 1-2 s after plugging in).
+        autoConnectReadyDevice()
+        refreshPartitions()
         handler.post(ticker)
         requestNotificationPermission()
     }
@@ -252,28 +288,62 @@ class MtkController(private val activity: ComponentActivity) {
             toast(activity.getString(R.string.command_busy))
             return
         }
-        state.phase = Phase.IDLE
         val dev = usb.deviceList.values.firstOrNull { it.vendorId == MTK_VID }
         if (dev == null) {
             dropDevice(keepStatus = false)
+            state.phase = Phase.IDLE
             state.statusText = activity.getString(R.string.refresh_no_device)
             toast(activity.getString(R.string.refresh_no_device))
             return
         }
+        if (registered && device?.deviceId == dev.deviceId && usb.hasPermission(dev)) {
+            // Already connected: keep the fd and the Rust DA session untouched.
+            appendLogLine(LOG_INFO, "设备已连接，保持现有 DA 会话")
+            refreshPartitions()
+            toast(activity.getString(R.string.refresh_done))
+            return
+        }
+        state.phase = Phase.IDLE
         if (usb.hasPermission(dev)) {
             openAndRegister(dev)
         } else {
             requestPermission(dev)
         }
+        refreshPartitions()
         toast(activity.getString(R.string.refresh_done))
     }
 
     fun clearLogs() = state.logs.clear()
 
+    /**
+     * Export the log to public Downloads via MediaStore (visible in the file
+     * manager without any storage permission on Android 10+), falling back to
+     * the app work directory if the media store rejects the insert.
+     */
     fun saveLogs(): String? {
         val text = state.logs.joinToString("\n") { "${tag(it.level)} ${it.text}" }
         if (text.isEmpty()) return null
-        val file = File(workDir, "log-${System.currentTimeMillis()}.txt")
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        val fileName = "mtkclient-log-$stamp.txt"
+        val mediaPath = runCatching {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+                put(
+                    MediaStore.Downloads.RELATIVE_PATH,
+                    Environment.DIRECTORY_DOWNLOADS + "/" + LOG_DIR
+                )
+            }
+            val uri = activity.contentResolver
+                .insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: return@runCatching null
+            activity.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(text.toByteArray(Charsets.UTF_8))
+            } ?: return@runCatching null
+            "下载/$LOG_DIR/$fileName"
+        }.getOrNull()
+        if (mediaPath != null) return mediaPath
+        val file = File(workDir, fileName)
         return runCatching {
             file.writeText(text)
             file.absolutePath
@@ -301,7 +371,36 @@ class MtkController(private val activity: ComponentActivity) {
     /** Launching by plugging the cable in: warm up the permission early. */
     fun onUsbAttachedIntent() {
         val dev = usb.deviceList.values.firstOrNull { it.vendorId == MTK_VID } ?: return
+        appendLogLine(LOG_INFO, "通过 USB 接入事件启动（${modeLabel(dev.productId)}）")
         if (!usb.hasPermission(dev)) requestPermission(dev) else openAndRegister(dev)
+    }
+
+    /** Read the GPT partition list parsed by Rust and publish it to the UI. */
+    fun refreshPartitions() {
+        Thread {
+            val parsed = runCatching {
+                val arr = JSONArray(NativeBridge.listPartitionsJson())
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val name = o.optString("name")
+                        if (name.isEmpty()) continue
+                        add(
+                            PartitionInfo(
+                                index = o.optInt("index", size + 1),
+                                name = name,
+                                start = o.optLong("start", 0L),
+                                size = o.optLong("size", 0L)
+                            )
+                        )
+                    }
+                }
+            }.getOrDefault(emptyList())
+            handler.post {
+                state.partitions.clear()
+                state.partitions.addAll(parsed)
+            }
+        }.start()
     }
 
     fun toast(message: String) {
@@ -358,6 +457,13 @@ class MtkController(private val activity: ComponentActivity) {
             if (sawError) "命令结束：存在错误" else "命令结束：成功"
         )
         state.currentCommand = ""
+        // Drop a stale fd if the device rebooted/unplugged during the command.
+        val dev = device
+        if (registered && dev != null && usb.deviceList.values.none { it.deviceId == dev.deviceId }) {
+            dropDevice(keepStatus = false)
+        }
+        // Refresh the partition list (printgpt / r / w may have parsed or reused GPT).
+        refreshPartitions()
     }
 
     private fun openAndRegister(dev: UsbDevice): Boolean {
@@ -367,29 +473,50 @@ class MtkController(private val activity: ComponentActivity) {
             state.statusText = activity.getString(R.string.usb_open_failed)
             return false
         }
-        connection?.let { runCatching { it.close() } }
-        connection = conn
-        device = dev
+        val old = connection
         if (!NativeBridge.setUsbFd(conn.fileDescriptor, dev.vendorId, dev.productId)) {
+            runCatching { conn.close() }
             appendLogLine(LOG_ERROR, "USB fd 注册失败：${dev.vendorId}:${dev.productId}")
             state.statusText = activity.getString(R.string.usb_register_failed)
             dropDevice(keepStatus = true)
             return false
         }
+        old?.let { runCatching { it.close() } }
+        connection = conn
+        device = dev
         registered = true
+        val mode = modeLabel(dev.productId)
+        state.deviceMode = mode
         state.deviceReady = true
         state.deviceLabel = activity.getString(
             R.string.device_registered, dev.vendorId, dev.productId
-        )
+        ) + " · $mode"
         appendLogLine(
             LOG_INFO,
             "USB 设备已连接：${dev.productName ?: dev.deviceName} " +
-                "(VID=0x%04X PID=0x%04X)".format(dev.vendorId, dev.productId)
+                "(VID=0x%04X PID=0x%04X · $mode)".format(dev.vendorId, dev.productId)
         )
         if (state.phase == Phase.SCANNING) state.statusText = activity.getString(R.string.status_connecting)
         acquireWakeLock()
         ensureBatteryExemption()
         return true
+    }
+
+    private fun autoConnectReadyDevice() {
+        val dev = usb.deviceList.values.firstOrNull { it.vendorId == MTK_VID } ?: return
+        if (usb.hasPermission(dev)) {
+            appendLogLine(LOG_INFO, "检测到已授权设备（${modeLabel(dev.productId)}），自动连接")
+            openAndRegister(dev)
+        } else {
+            appendLogLine(LOG_INFO, "检测到未授权设备（${modeLabel(dev.productId)}），等待连接或授权")
+        }
+    }
+
+    private fun modeLabel(pid: Int): String = when (pid) {
+        0x0003 -> "BROM"
+        0x2000 -> "Preloader"
+        0x2001 -> "DA VCOM"
+        else -> "未知模式"
     }
 
     private fun dropDevice(keepStatus: Boolean) {
@@ -399,7 +526,10 @@ class MtkController(private val activity: ComponentActivity) {
         device = null
         registered = false
         state.deviceReady = false
-        if (!keepStatus) state.deviceLabel = activity.getString(R.string.device_none)
+        if (!keepStatus) {
+            state.deviceLabel = activity.getString(R.string.device_none)
+            state.deviceMode = ""
+        }
     }
 
     private fun requestPermission(dev: UsbDevice) {
@@ -525,9 +655,11 @@ class MtkController(private val activity: ComponentActivity) {
     companion object {
         private const val MTK_VID = 0x0E8D
         private const val ACTION_PERMISSION = "com.wunelezi.mtkclient.USB_PERMISSION"
+        private const val LOG_DIR = "MTK工具箱日志"
 
         private const val AUTO_CONNECT_WINDOW_MS = 8_000L
-        private const val SCAN_INTERVAL_MS = 250L
+        // Preloader waits only 1-2 s for the host handshake: poll quickly.
+        private const val SCAN_INTERVAL_MS = 100L
         private const val TICK_MS = 400L
         private const val IDLE_TICK_MS = 2_000L
         private const val FORCE_CANCEL_DELAY_MS = 3_000L

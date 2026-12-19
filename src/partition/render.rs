@@ -10,6 +10,14 @@ use crate::color::Colorize;
 
 use crate::partition::GptInfo;
 
+/// Print one console line. On Android stdout is invisible, so the line is also
+/// mirrored to the in-app log (ANSI codes are stripped by the JNI log sink).
+pub(crate) fn out_line(line: &str) {
+    println!("{}", line);
+    #[cfg(target_os = "android")]
+    log::info!("{}", line);
+}
+
 /// Table rendering reused by the ops layer (keeps output consistent with the legacy `printgpt` command).
 pub fn print_gpt_table_public(
     data: &[u8],
@@ -80,30 +88,30 @@ pub fn print_gpt_table(
 
     let partitions = gpt_info.partitions();
     if let Ok(report) = gpt_info.crc_report() {
-        println!();
-        println!("{}", "GPT verification:".bright_white().bold());
+        out_line("");
+        out_line(&"GPT verification:".bright_white().bold());
         if report.header_ok() {
-            println!(
+            out_line(&format!(
                 "  HeaderCRC: {}",
                 format!("0x{:08X} OK", report.stored_header_crc32).green()
-            );
+            ));
         } else {
-            println!(
+            out_line(&format!(
                 "  HeaderCRC: {}",
                 format!(
                     "Failure: stored=0x{:08X} computed=0x{:08X}",
                     report.stored_header_crc32, report.calculated_header_crc32
                 )
                 .yellow()
-            );
+            ));
         }
         if report.partition_entries_ok() {
-            println!(
+            out_line(&format!(
                 "  partition entry CRC: {}",
                 format!("0x{:08X} OK", report.stored_partition_entries_crc32).green()
-            );
+            ));
         } else {
-            println!(
+            out_line(&format!(
                 "  partition entry CRC: {}",
                 format!(
                     "Failure: stored=0x{:08X} computed=0x{:08X}",
@@ -111,7 +119,7 @@ pub fn print_gpt_table(
                     report.calculated_partition_entries_crc32
                 )
                 .yellow()
-            );
+            ));
         }
     }
 
@@ -158,10 +166,10 @@ pub fn print_gpt_table(
         )
     }
 
-    println!();
-    println!("{}", sep);
-    println!("{}", header_plain.bright_white().bold());
-    println!("{}", sep);
+    out_line("");
+    out_line(&sep);
+    out_line(&header_plain.bright_white().bold());
+    out_line(&sep);
 
     let mut row = 0usize;
 
@@ -176,7 +184,7 @@ pub fn print_gpt_table(
             &format_size(boot1_size),
             &format_bytes_comma(boot1_size),
         );
-        println!("{}", line.dimmed());
+        out_line(&line.dimmed());
     }
     if boot2_size > 0 {
         row += 1;
@@ -188,7 +196,7 @@ pub fn print_gpt_table(
             &format_size(boot2_size),
             &format_bytes_comma(boot2_size),
         );
-        println!("{}", line.dimmed());
+        out_line(&line.dimmed());
     }
 
     // GPT partitions (alternating brightness; format fixed width first, then color the whole row)
@@ -206,9 +214,9 @@ pub fn print_gpt_table(
         );
 
         if i % 2 == 0 {
-            println!("{}", line);
+            out_line(&line);
         } else {
-            println!("{}", line.bright_white());
+            out_line(&line.bright_white());
         }
 
         // When reaching the super partition, expand its logical partitions immediately
@@ -241,21 +249,21 @@ pub fn print_gpt_table(
                     format_size(size),
                     ab_tag,
                 );
-                println!("{}", lp_line.dimmed());
+                out_line(&lp_line.dimmed());
             }
         }
     }
 
     // Bottom separator line + total
-    println!("{}", sep);
+    out_line(&sep);
     let total_label = format!("| {} partitions total", row);
     let sep_display_width = crate::util::display_width(sep.as_str());
     let label_display_width = crate::util::display_width(total_label.as_str());
     let padding_needed = sep_display_width.saturating_sub(label_display_width + 1); // +1 for trailing " |"
     let total_text = format!("{}{} |", total_label, " ".repeat(padding_needed));
-    println!("{}", total_text.green().bold());
-    println!("{}", sep);
-    println!();
+    out_line(&total_text.green().bold());
+    out_line(&sep);
+    out_line("");
 }
 
 #[cfg(test)]
