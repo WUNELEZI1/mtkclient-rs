@@ -8,6 +8,7 @@
 //!   redirecting stdout never mixes warnings into captured data.
 
 use super::{Envelope, OutputFormat, Warning};
+use crate::style::Label;
 
 /// Emit the machine-readable result. In JSON mode this writes the envelope to
 /// stdout (and nothing else). In text mode it writes the pre-rendered human
@@ -21,13 +22,18 @@ pub fn data(envelope: &Envelope, format: OutputFormat, text_rendered: &str) {
 
 /// Emit an error result. JSON mode writes an error envelope to stdout plus a
 /// short line on stderr; text mode writes the message on stderr only.
+///
+/// The stderr diagnostic uses the unified `Label::Error` prefix so every error
+/// across the CLI shares one visual language (M3). It is rendered plain (no
+/// ANSI) so redirected logs and GUI stderr captures stay clean.
 pub fn error(command: &str, message: &str, format: OutputFormat) {
+    let diagnostic = Label::Error.plain(message);
     match format {
         OutputFormat::Json => {
             print!("{}", Envelope::err(command, message).render_json());
-            eprintln!("error: {message}");
+            eprintln!("{diagnostic}");
         }
-        OutputFormat::Text => eprintln!("error: {message}"),
+        OutputFormat::Text => eprintln!("{diagnostic}"),
     }
 }
 
@@ -41,8 +47,9 @@ pub fn progress(message: &str, format: OutputFormat) {
 
 /// A warning (e.g. impending data loss). Always surfaced on stderr for humans;
 /// in JSON mode it is also present structurally in the envelope's `warnings`.
+/// The prefix is the unified `Label::Warn` (M3); rendered plain for clean logs.
 pub fn warning(w: &Warning, format: OutputFormat) {
-    eprintln!("WARNING [{}]: {}", w.step, w.text);
+    eprintln!("{}", Label::Warn.plain(&format!("[{}] {}", w.step, w.text)));
     let _ = format; // warnings are always on stderr; JSON also embeds them.
 }
 

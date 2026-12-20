@@ -47,7 +47,10 @@ pub use parse::{by_group, canonicalize, canonicalize_ref, is_known, lookup, sugg
 #[allow(unused_imports)]
 pub use registry::COMMANDS;
 #[allow(unused_imports)]
-pub use render::{audience_token, format_table, to_json};
+pub use render::{
+    audience_token, audience_visible, format_table, format_table_filtered, to_json,
+    to_json_filtered,
+};
 #[allow(unused_imports)]
 pub use schema::{Audience, CommandGroup, CommandSpec, RiskTier};
 

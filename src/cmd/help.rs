@@ -323,85 +323,6 @@ pub fn print_help_all() {
 // additionally reveals `Developer` commands. This filters *display only* and
 // never gates execution — both audiences may run every command.
 
-fn audience_visible(audience: crate::cmd::spec::Audience, expert: bool) -> bool {
-    expert
-        || matches!(
-            audience,
-            crate::cmd::spec::Audience::Novice | crate::cmd::spec::Audience::Both
-        )
-}
-
-/// Audience-filtered human table. Mirrors `spec::format_table` but hides
-/// developer commands unless `expert` is set.
-fn format_table_expert(group: Option<CommandGroup>, show_group: bool, expert: bool) -> String {
-    use crate::cmd::spec::{RiskTier, by_group};
-    let groups: Vec<CommandGroup> = match group {
-        Some(g) => vec![g],
-        None => CommandGroup::ALL.to_vec(),
-    };
-    let mut out = String::new();
-    for g in groups {
-        let specs = by_group(g);
-        out.push_str(&format!("[{}] {}\n", g.token(), g.label()));
-        for spec in specs {
-            if !audience_visible(spec.audience, expert) {
-                continue;
-            }
-            let alias_hint = if spec.aliases.is_empty() {
-                String::new()
-            } else {
-                format!("  (alias: {})", spec.aliases.join(", "))
-            };
-            let prefix = if show_group {
-                format!("{:<12}", format!("{} {}", g.token(), spec.name))
-            } else {
-                format!("{:<12}", spec.name)
-            };
-            out.push_str(&format!(
-                "  {}{}  {}{}\n",
-                prefix,
-                if spec.risk == RiskTier::Danger {
-                    "(!) "
-                } else {
-                    "    "
-                },
-                spec.summary,
-                alias_hint
-            ));
-        }
-        out.push('\n');
-    }
-    out
-}
-
-/// Audience-filtered strict-JSON inventory. Mirrors `spec::to_json`.
-fn to_json_expert(group: Option<CommandGroup>, expert: bool) -> String {
-    use crate::cmd::spec::{COMMANDS, audience_token, by_group};
-    let specs: Vec<_> = match group {
-        Some(g) => by_group(g),
-        None => COMMANDS.iter().collect(),
-    }
-    .into_iter()
-    .filter(|s| audience_visible(s.audience, expert))
-    .collect();
-    let mut out = String::from("[\n");
-    for (i, spec) in specs.iter().enumerate() {
-        let aliases: Vec<String> = spec.aliases.iter().map(|a| format!("\"{}\"", a)).collect();
-        out.push_str(&format!(
-            "  {{\"name\":\"{}\",\"aliases\":[{}],\"group\":\"{}\",\"risk\":\"{}\",\"audience\":\"{}\",\"summary\":\"{}\"}}{}\n",
-            spec.name,
-            aliases.join(","),
-            spec.group.token(),
-            spec.risk.token(),
-            audience_token(spec.audience),
-            spec.summary,
-            if i + 1 == specs.len() { "" } else { "," }
-        ));
-    }
-    out.push_str("]\n");
-    out
-}
-
 fn parse_group(group_token: Option<&str>) -> Result<Option<CommandGroup>, String> {
     match group_token {
         Some(t) => Ok(Some(CommandGroup::parse(t).ok_or_else(|| {
@@ -436,9 +357,12 @@ pub fn cmd_commands_expert(
     if json {
         // Machine-readable tooling keeps the full inventory: progressive
         // disclosure widens the human help view, not a script's data feed.
-        print!("{}", to_json_expert(group, true));
+        print!("{}", crate::cmd::spec::to_json_filtered(group, true));
     } else {
-        print!("{}", format_table_expert(group, true, expert));
+        print!(
+            "{}",
+            crate::cmd::spec::format_table_filtered(group, true, expert)
+        );
     }
     Ok(())
 }
@@ -455,7 +379,10 @@ pub fn print_group_help_expert(group_token: &str, expert: bool) -> Result<(), St
     let group = parse_group(Some(group_token))?.ok_or_else(|| "no group".to_string())?;
     println!("Command group: {} — {}", group.token(), group.label());
     println!();
-    print!("{}", format_table_expert(Some(group), false, expert));
+    print!(
+        "{}",
+        crate::cmd::spec::format_table_filtered(Some(group), false, expert)
+    );
     println!(
         "Tip: (!) marks irreversible / high-risk operations; confirm your backup before running."
     );
@@ -484,26 +411,27 @@ mod tests {
 
     #[test]
     fn novice_help_hides_developer_commands() {
-        let novice = format_table_expert(Some(CommandGroup::Info), false, false);
+        let novice =
+            crate::cmd::spec::format_table_filtered(Some(CommandGroup::Info), false, false);
         assert!(novice.contains("doctor"), "{novice}");
         assert!(novice.contains("guide"), "{novice}");
         assert!(
             !novice.contains("dumpbrom"),
             "novice leaked developer: {novice}"
         );
-        let expert = format_table_expert(Some(CommandGroup::Info), false, true);
+        let expert = crate::cmd::spec::format_table_filtered(Some(CommandGroup::Info), false, true);
         assert!(expert.contains("dumpbrom"), "{expert}");
     }
 
     #[test]
     fn novice_json_hides_developer_commands() {
-        let novice = to_json_expert(Some(CommandGroup::Info), false);
+        let novice = crate::cmd::spec::to_json_filtered(Some(CommandGroup::Info), false);
         assert!(novice.contains("\"name\":\"doctor\""), "{novice}");
         assert!(
             !novice.contains("\"name\":\"dumpbrom\""),
             "novice leaked developer: {novice}"
         );
-        let expert = to_json_expert(Some(CommandGroup::Info), true);
+        let expert = crate::cmd::spec::to_json_filtered(Some(CommandGroup::Info), true);
         assert!(expert.contains("\"name\":\"dumpbrom\""), "{expert}");
     }
 }

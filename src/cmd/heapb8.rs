@@ -64,7 +64,7 @@ pub fn cmd_heapb8(args: &[String], exploit_hint: Option<ExploitKind>) -> Result<
                 result.plan.overflow_header.len()
             );
             for w in &result.warnings {
-                println!("Warning: {}", w);
+                println!("{}", crate::style::Label::Warn.plain(w));
             }
             println!(
                 "\nPlan generated. For on-device execution use XmlSession::run_heapbait(plan); this offline command sends no device commands."

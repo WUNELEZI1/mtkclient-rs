@@ -6,8 +6,10 @@
 //!   mirroring `colored::control::set_virtual_terminal`), otherwise CMD/PowerShell
 //!   prints escape sequences as literal characters.
 //!
-//! Behavior alignment: always emit colors (the original project called `colored::control::set_override(true)`
-//! to force it on), with no TTY detection, avoiding behavior drift in piped/log scenarios.
+//! Color policy (M3): ANSI is emitted only when [`crate::style::colors_enabled`]
+//! allows it — i.e. stdout is a TTY and `NO_COLOR` is unset. This keeps pipes,
+//! redirected logs and GUI stderr captures free of escape sequences. Tests and
+//! special callers can override the policy via `crate::style::set_force_style`.
 
 /// All coloring methods return [`String`], implementing `Display` like `colored`'s `ColoredString`,
 /// but lighter and naturally usable in `String` operations.
@@ -31,6 +33,9 @@ const RESET: &str = "\x1b[0m";
 /// Chained calls (e.g. `"x".red().bold()`) produce multiple escape layers, but all attributes
 /// before the first `RESET` already apply, so the visual result is correct with no side effects.
 fn paint(s: &str, code: &str) -> String {
+    if !crate::style::colors_enabled() {
+        return s.to_string();
+    }
     format!("\x1b[{code}m{s}{RESET}")
 }
 
