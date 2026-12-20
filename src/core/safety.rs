@@ -157,12 +157,6 @@ impl SafetyFlags {
     }
 }
 
-impl From<crate::system::config::TargetConfig> for SafetyFlags {
-    fn from(t: crate::system::config::TargetConfig) -> Self {
-        SafetyFlags(t.raw)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
