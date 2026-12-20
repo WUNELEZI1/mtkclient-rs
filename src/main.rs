@@ -43,6 +43,7 @@ mod resume;
 mod security;
 mod session;
 mod slot;
+mod style;
 mod system;
 mod trace;
 mod transport;
@@ -56,6 +57,11 @@ mod util;
 #[path = "app/startup.rs"]
 mod startup;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    startup::run()
+fn main() {
+    // Print the top-level error with the same unified label as every other
+    // diagnostic (M3) instead of Rust's default `Error: "..."` debug form.
+    if let Err(e) = startup::run() {
+        eprintln!("{}", style::Label::Error.plain(&e.to_string()));
+        std::process::exit(1);
+    }
 }

@@ -143,7 +143,10 @@ impl Cli {
         match super::argparse::parse_from(argv) {
             Ok(cli) => cli,
             Err(e) => {
-                eprintln!("Argument error: {e}");
+                eprintln!(
+                    "{}",
+                    crate::style::Label::Error.plain(&format!("argument error: {e}"))
+                );
                 std::process::exit(2);
             }
         }

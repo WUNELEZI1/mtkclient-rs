@@ -91,11 +91,13 @@ pub fn render(result: &SolveResult) -> String {
 
 /// Render an acceptance audit.
 pub fn render_audit(checks: &[Check]) -> String {
+    use crate::style::Label;
     let mut out = String::from("M0 acceptance audit:\n");
     for c in checks {
+        let label = if c.ok { Label::Ok } else { Label::Error };
         out.push_str(&format!(
             "  [{}] {} — {}\n",
-            if c.ok { "PASS" } else { "FAIL" },
+            label.tag_upper(),
             c.id,
             c.detail
         ));
