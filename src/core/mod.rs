@@ -8,6 +8,7 @@
 
 pub mod capability;
 pub mod device;
+pub mod exploit_kind;
 pub mod flash_health;
 pub mod imgcheck;
 pub mod plan;
@@ -19,6 +20,8 @@ pub mod safety;
 pub use capability::{Capability, CapabilitySet};
 #[allow(unused_imports)]
 pub use device::{DeviceState, KNOWN_V6_DA_CODES, ProtocolVersion};
+#[allow(unused_imports)]
+pub use exploit_kind::ExploitKind;
 #[allow(unused_imports)]
 pub use flash_health::{EolInfo, FlashHealth, HealthGrade};
 #[allow(unused_imports)]

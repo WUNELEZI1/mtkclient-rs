@@ -110,7 +110,7 @@ pub struct AppConfig {
     pub max_retries: u32,
     /// Explicit exploit choice (`--exploit`), parsed once here so dispatch/orchestration
     /// consume the same normalized value instead of each re-parsing CLI strings.
-    pub exploit: Option<crate::cmd::cli::ExploitKind>,
+    pub exploit: Option<crate::core::ExploitKind>,
     /// Progressive disclosure: reveal developer commands in help/listings.
     ///
     /// Boundary of this minimal implementation: exactly two override levels are
@@ -131,110 +131,6 @@ pub struct AppConfig {
     /// parser. Default `Text`. GUI callers set `json` to get one strict-JSON
     /// object on stdout with all progress/diagnostics on stderr.
     pub output_format: crate::output::OutputFormat,
-}
-
-/// Look up a boolean switch (`--flag`) among the positional arguments.
-fn has_flag(args: &[String], flag: &str) -> bool {
-    args.iter().any(|a| a == flag)
-}
-
-/// Look up the value of `--flag value` or `--flag=value` among the positional arguments.
-fn arg_value(args: &[String], flag: &str) -> Option<String> {
-    let eq = format!("{}=", flag);
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        if a == flag {
-            return it.next().cloned();
-        }
-        if let Some(v) = a.strip_prefix(&eq) {
-            return Some(v.to_string());
-        }
-    }
-    None
-}
-
-impl AppConfig {
-    pub fn from_cli(cli: &crate::cmd::cli::Cli) -> Self {
-        let log_level = match cli.log_level {
-            2 => log::LevelFilter::Debug,
-            3 => log::LevelFilter::Trace,
-            _ => log::LevelFilter::Info,
-        };
-
-        let work_mode = WorkMode::from_str(&cli.mode).unwrap_or(WorkMode::Brom);
-
-        AppConfig {
-            log_level,
-            da_path: cli.loader_path.clone(),
-            preloader_path: cli.preloader_path.clone(),
-            work_mode,
-            da_x_speed: cli.da_x_speed,
-            skip_partitions: cli.skip_partitions.clone(),
-            verify: cli.verify,
-            // C2: normalize the top-level command alias to its canonical dispatcher token.
-            // Unknown tokens are preserved verbatim so the existing validator reports a
-            // precise "unknown command" error instead of silently turning it into help.
-            command: cli
-                .command
-                .as_deref()
-                .map(|c| crate::cmd::spec::canonicalize_ref(c).to_string()),
-            cmd_args: cli.args.clone(),
-            // `args` is an `allow_hyphen_values` positional argument, so a `--yes` written
-            // after the command is swallowed by it; accept both positions here.
-            assume_yes: cli.yes || has_flag(&cli.args, "--yes"),
-            // `args` is an `allow_hyphen_values` positional argument: global switches placed
-            // after the command (`--yes` / `--sim-state` / `--sim-chaos` …) are swallowed by it.
-            // Accept both positions so flags never fail silently — the hardest bug class to trace.
-            sim_state: cli
-                .sim_state
-                .clone()
-                .or_else(|| arg_value(&cli.args, "--sim-state")),
-            sim_chaos: cli.sim_chaos || has_flag(&cli.args, "--sim-chaos"),
-            sim_chaos_seed: cli
-                .sim_chaos_seed
-                .or_else(|| arg_value(&cli.args, "--sim-chaos-seed").and_then(|v| v.parse().ok())),
-            max_retries: arg_value(&cli.args, "--max-retries")
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(cli.max_retries),
-            // `--exploit` may be swallowed by the `args` positional too; accept both positions.
-            exploit: {
-                let from_args = arg_value(&cli.args, "--exploit");
-                cli.exploit
-                    .as_deref()
-                    .or(from_args.as_deref())
-                    .and_then(crate::cmd::cli::ExploitKind::from_cli)
-            },
-            // Two override levels (CLI + environment); see the field docs above.
-            // `--expert` may be swallowed by the `args` positional too, so accept
-            // both positions just like the other global switches.
-            expert: cli.expert
-                || has_flag(&cli.args, "--expert")
-                || std::env::var("MTK_EXPERT").ok().as_deref() == Some("1"),
-            // Three override levels, CLI wins: root flag, swallowed args, then env.
-            // `--threads` may be swallowed by the `args` positional too; accept all
-            // positions so a value is never silently ignored. Clamp 0 up to 1.
-            threads: cli
-                .threads
-                .or_else(|| arg_value(&cli.args, "--threads").and_then(|v| v.parse().ok()))
-                .or_else(|| {
-                    std::env::var("MTK_THREADS")
-                        .ok()
-                        .and_then(|v| v.parse().ok())
-                })
-                .map(|n| n.max(1)),
-            // Root `--format` (resolved by argparse); fall back to a `--format`
-            // token swallowed by the args positional, then to an env default.
-            // Invalid values are ignored here — each command's own parser
-            // reports a precise error so a bad value never fails silently.
-            output_format: cli
-                .format
-                .clone()
-                .or_else(|| arg_value(&cli.args, "--format"))
-                .or_else(|| std::env::var("MTK_FORMAT").ok())
-                .and_then(|v| crate::output::OutputFormat::parse(&v).ok())
-                .unwrap_or_default(),
-        }
-    }
 }
 
 /// Full chip configuration (mirrors Python ChipConfig + Mt6768Config)
@@ -367,67 +263,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn flags_after_command_are_recognised() {
-        // Positional arguments swallow global switches written after the command; accept both positions.
-        let args: Vec<String> = ["w", "boot_a", "x.img", "--yes", "--sim-state", "/tmp/s.bin"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        assert!(has_flag(&args, "--yes"));
-        assert_eq!(
-            arg_value(&args, "--sim-state").as_deref(),
-            Some("/tmp/s.bin")
-        );
-        assert_eq!(arg_value(&args, "--sim-state=/tmp/t.bin"), None);
-        let eq_args: Vec<String> = ["w", "--sim-state=/tmp/t.bin"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        assert_eq!(
-            arg_value(&eq_args, "--sim-state").as_deref(),
-            Some("/tmp/t.bin")
-        );
-    }
-
-    #[test]
-    fn expert_defaults_off_and_cli_enables() {
-        // Do not mutate MTK_EXPERT here: env is process-global under parallel tests.
-        let cfg = AppConfig::from_cli(&crate::cmd::cli::Cli::default());
-        assert!(!cfg.expert);
-        let mut cli = crate::cmd::cli::Cli::default();
-        cli.expert = true;
-        assert!(AppConfig::from_cli(&cli).expert);
-    }
-
-    #[test]
-    fn threads_resolve_cli_wins_and_zero_is_clamped() {
-        // Do not mutate MTK_THREADS here: env is process-global under parallel tests.
-        let base = AppConfig::from_cli(&crate::cmd::cli::Cli::default());
-        assert_eq!(base.threads, None, "threads default to rayon auto");
-
-        let mut cli = crate::cmd::cli::Cli::default();
-        cli.threads = Some(6);
-        cli.args = vec!["imgcheck".into(), "--threads".into(), "2".into()];
-        assert_eq!(AppConfig::from_cli(&cli).threads, Some(6), "root flag wins");
-
-        let mut cli = crate::cmd::cli::Cli::default();
-        cli.args = vec!["imgcheck".into(), "--threads".into(), "3".into()];
-        assert_eq!(
-            AppConfig::from_cli(&cli).threads,
-            Some(3),
-            "swallowed args accepted"
-        );
-
-        let mut cli = crate::cmd::cli::Cli::default();
-        cli.threads = Some(0);
-        assert_eq!(
-            AppConfig::from_cli(&cli).threads,
-            Some(1),
-            "zero clamped to one"
-        );
-    }
-
-    #[test]
     fn target_config_zero_has_no_flags() {
         let cfg = TargetConfig::from_raw(0);
         assert!(!cfg.needs_bypass());
@@ -504,27 +339,5 @@ mod tests {
         assert!(s.contains("SBC: True"), "{}", s);
         assert!(s.contains("Mem Read Auth: True"), "{}", s);
         assert!(s.contains("Mem Write Auth: False"), "{}", s);
-    }
-
-    #[test]
-    fn output_format_resolves_root_then_swallowed_args() {
-        use crate::output::OutputFormat;
-        // Default is text.
-        assert_eq!(
-            AppConfig::from_cli(&crate::cmd::cli::Cli::default()).output_format,
-            OutputFormat::Text
-        );
-        // Root flag wins.
-        let mut cli = crate::cmd::cli::Cli::default();
-        cli.format = Some("json".into());
-        assert_eq!(AppConfig::from_cli(&cli).output_format, OutputFormat::Json);
-        // A `--format` swallowed by the args positional is still honoured.
-        let mut cli2 = crate::cmd::cli::Cli::default();
-        cli2.args = vec!["--format".into(), "json".into()];
-        assert_eq!(AppConfig::from_cli(&cli2).output_format, OutputFormat::Json);
-        // Invalid value is ignored (each command reports it precisely).
-        let mut cli3 = crate::cmd::cli::Cli::default();
-        cli3.format = Some("yaml".into());
-        assert_eq!(AppConfig::from_cli(&cli3).output_format, OutputFormat::Text);
     }
 }

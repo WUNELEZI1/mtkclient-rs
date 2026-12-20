@@ -1,78 +1,6 @@
-/// User-selected BROM/DA exploit (`--exploit`).
-///
-/// The CLI parses this (`Cli::exploit`); `ExploitKind` is consumed by later dispatch decisions,
-/// until then it stays a well-tested public parse API, so dead_code is explicitly allowed (honest annotation).
-#[allow(dead_code)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExploitKind {
-    /// Default BROM-stage exploit (kamakiri2).
-    Kamakiri2,
-    /// DA2 hash spoofing (Carbonara).
-    Carbonara,
-    /// V6/XML DA heap overflow (heapbait / heapb8, CVE-2025-20658).
-    HeapB8,
-    /// First-gen Kamakiri (legacy chips only, dead-code path).
-    Kamakiri1,
-    /// Preloader-mode kamakiri (WIP).
-    KamakiriPl,
-    /// CVE-2022-20069 (Preloader USB integer overflow).
-    Cve20069,
-    /// CVE-2023-20696 (offline certificate forgery).
-    Cve202320696,
-    /// Amonet (GCPU path, legacy, dead-code).
-    Amonet,
-    /// Hashimoto (CQDMA path, legacy, dead-code).
-    Hashimoto,
-}
-
-#[allow(dead_code)]
-impl ExploitKind {
-    /// Normalized parse: keep ASCII alphanumerics, lowercase, compatible with common aliases.
-    ///
-    /// Accepts every technique in the exploit registry plus CVE identifiers, so
-    /// `--exploit cve-20069` (advertised in `dispatch/state.rs`) actually works.
-    pub fn from_cli(s: &str) -> Option<Self> {
-        let key: String = s
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric())
-            .collect::<String>()
-            .to_ascii_lowercase();
-        match key.as_str() {
-            "kamakiri2" | "kamakiri" | "kami" | "linecode" => Some(Self::Kamakiri2),
-            "carbonara" | "carbon" => Some(Self::Carbonara),
-            "heapb8" | "heapbait" | "heap8" | "heap" | "cve202520658" | "chimera" => {
-                Some(Self::HeapB8)
-            }
-            "kamakiri1" | "kami1" => Some(Self::Kamakiri1),
-            "kamakiripl" | "kamikiripl" | "kpl" => Some(Self::KamakiriPl),
-            "cve20069" | "cve202220069" | "cve20435" | "cve202220435" => Some(Self::Cve20069),
-            "cve202320696" | "pwnage24" | "certforge" => Some(Self::Cve202320696),
-            "amonet" => Some(Self::Amonet),
-            "hashimoto" => Some(Self::Hashimoto),
-            _ => None,
-        }
-    }
-
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Kamakiri2 => "kamakiri2",
-            Self::Carbonara => "carbonara",
-            Self::HeapB8 => "heapb8",
-            Self::Kamakiri1 => "kamakiri",
-            Self::KamakiriPl => "kamakiripl",
-            Self::Cve20069 => "cve-20069",
-            Self::Cve202320696 => "cve-2023-20696",
-            Self::Amonet => "amonet",
-            Self::Hashimoto => "hashimoto",
-        }
-    }
-
-    /// Whether this technique is execution-ready (Adapted status) rather than
-    /// a documented dead-code / WIP path. Used to warn users on explicit select.
-    pub const fn is_adapted(self) -> bool {
-        matches!(self, Self::Kamakiri2 | Self::Carbonara | Self::Cve20069)
-    }
-}
+// `ExploitKind` is a pure domain enum living in `core` (zero internal deps).
+// Re-exported here so existing `cmd::cli::ExploitKind` call sites keep working.
+pub use crate::core::ExploitKind;
 
 pub struct Cli {
     /// Path of the DA2 file.
@@ -220,75 +148,177 @@ impl Cli {
             }
         }
     }
+
+    /// Resolve this CLI into the runtime `AppConfig`.
+    ///
+    /// This conversion lives in the `cmd` layer (not in `system::config`): it
+    /// consumes the `Cli` type and calls command-name canonicalization, so
+    /// placing it here keeps `system` free of any dependency on `cmd` and
+    /// breaks the `system \<-\> cmd` cycle. Data flow stays one-way: `cmd -\> system`.
+    pub fn to_config(&self) -> crate::system::config::AppConfig {
+        use crate::system::config::{AppConfig, WorkMode};
+        let cli = self;
+        let log_level = match cli.log_level {
+            2 => log::LevelFilter::Debug,
+            3 => log::LevelFilter::Trace,
+            _ => log::LevelFilter::Info,
+        };
+        let work_mode = WorkMode::from_str(&cli.mode).unwrap_or(WorkMode::Brom);
+        AppConfig {
+            log_level,
+            da_path: cli.loader_path.clone(),
+            preloader_path: cli.preloader_path.clone(),
+            work_mode,
+            da_x_speed: cli.da_x_speed,
+            skip_partitions: cli.skip_partitions.clone(),
+            verify: cli.verify,
+            // Normalize the top-level command alias to its canonical token; unknown
+            // tokens are preserved so the validator reports a precise error.
+            command: cli
+                .command
+                .as_deref()
+                .map(|c| super::spec::canonicalize_ref(c).to_string()),
+            cmd_args: cli.args.clone(),
+            // Global switches may be swallowed by the args positional; accept both.
+            assume_yes: cli.yes || has_flag(&cli.args, "--yes"),
+            sim_state: cli
+                .sim_state
+                .clone()
+                .or_else(|| arg_value(&cli.args, "--sim-state")),
+            sim_chaos: cli.sim_chaos || has_flag(&cli.args, "--sim-chaos"),
+            sim_chaos_seed: cli
+                .sim_chaos_seed
+                .or_else(|| arg_value(&cli.args, "--sim-chaos-seed").and_then(|v| v.parse().ok())),
+            max_retries: arg_value(&cli.args, "--max-retries")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(cli.max_retries),
+            // `--exploit` may be swallowed by the args positional too.
+            exploit: {
+                let from_args = arg_value(&cli.args, "--exploit");
+                cli.exploit
+                    .as_deref()
+                    .or(from_args.as_deref())
+                    .and_then(crate::core::ExploitKind::from_cli)
+            },
+            // Two override levels (CLI + environment); CLI wins.
+            expert: cli.expert
+                || has_flag(&cli.args, "--expert")
+                || std::env::var("MTK_EXPERT").ok().as_deref() == Some("1"),
+            // Three override levels, CLI wins; clamp 0 up to 1.
+            threads: cli
+                .threads
+                .or_else(|| arg_value(&cli.args, "--threads").and_then(|v| v.parse().ok()))
+                .or_else(|| {
+                    std::env::var("MTK_THREADS")
+                        .ok()
+                        .and_then(|v| v.parse().ok())
+                })
+                .map(|n| n.max(1)),
+            // Root `--format` (resolved by argparse), swallowed args, then env.
+            output_format: cli
+                .format
+                .clone()
+                .or_else(|| arg_value(&cli.args, "--format"))
+                .or_else(|| std::env::var("MTK_FORMAT").ok())
+                .and_then(|v| crate::output::OutputFormat::parse(&v).ok())
+                .unwrap_or_default(),
+        }
+    }
+}
+
+/// Look up a boolean switch (`--flag`) among the positional arguments.
+fn has_flag(args: &[String], flag: &str) -> bool {
+    args.iter().any(|a| a == flag)
+}
+
+/// Look up the value of `--flag value` or `--flag=value` among the positional arguments.
+fn arg_value(args: &[String], flag: &str) -> Option<String> {
+    let eq = format!("{}=", flag);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if a == flag {
+            return it.next().cloned();
+        }
+        if let Some(v) = a.strip_prefix(&eq) {
+            return Some(v.to_string());
+        }
+    }
+    None
 }
 
 #[cfg(test)]
 mod tests {
-    use super::ExploitKind;
+    use super::*;
 
     #[test]
-    fn exploit_kind_accepts_full_registry_and_cves() {
-        // Every registry technique + CVE must be selectable — fixes the bug where
-        // `--exploit cve-20069` was advertised but rejected by the parser.
+    fn flags_after_command_are_recognised() {
+        // Positional arguments swallow global switches written after the command; accept both positions.
+        let args: Vec<String> = ["w", "boot_a", "x.img", "--yes", "--sim-state", "/tmp/s.bin"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert!(has_flag(&args, "--yes"));
         assert_eq!(
-            ExploitKind::from_cli("cve-20069"),
-            Some(ExploitKind::Cve20069)
+            arg_value(&args, "--sim-state").as_deref(),
+            Some("/tmp/s.bin")
         );
+        assert_eq!(arg_value(&args, "--sim-state=/tmp/t.bin"), None);
+        let eq_args: Vec<String> = ["w", "--sim-state=/tmp/t.bin"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         assert_eq!(
-            ExploitKind::from_cli("CVE-2022-20069"),
-            Some(ExploitKind::Cve20069)
+            arg_value(&eq_args, "--sim-state").as_deref(),
+            Some("/tmp/t.bin")
         );
-        assert_eq!(
-            ExploitKind::from_cli("cve-2023-20696"),
-            Some(ExploitKind::Cve202320696)
-        );
-        assert_eq!(
-            ExploitKind::from_cli("cve-2025-20658"),
-            Some(ExploitKind::HeapB8)
-        );
-        assert_eq!(
-            ExploitKind::from_cli("kamakiripl"),
-            Some(ExploitKind::KamakiriPl)
-        );
-        assert_eq!(ExploitKind::from_cli("amonet"), Some(ExploitKind::Amonet));
-        assert_eq!(
-            ExploitKind::from_cli("hashimoto"),
-            Some(ExploitKind::Hashimoto)
-        );
-        // kamakiri1 is its own legacy path, not an alias of kamakiri2.
-        assert_eq!(
-            ExploitKind::from_cli("kamakiri1"),
-            Some(ExploitKind::Kamakiri1)
-        );
-        assert!(ExploitKind::Kamakiri2.is_adapted());
-        assert!(!ExploitKind::Amonet.is_adapted());
-        assert!(ExploitKind::Cve20069.is_adapted());
     }
 
     #[test]
-    fn exploit_kind_normalizes_aliases() {
-        assert_eq!(ExploitKind::from_cli("heapb8"), Some(ExploitKind::HeapB8));
-        assert_eq!(ExploitKind::from_cli("Heap-B8"), Some(ExploitKind::HeapB8));
-        assert_eq!(
-            ExploitKind::from_cli("heap_bait"),
-            Some(ExploitKind::HeapB8)
-        );
-        assert_eq!(
-            ExploitKind::from_cli("KAMAKIRI2"),
-            Some(ExploitKind::Kamakiri2)
-        );
-        assert_eq!(ExploitKind::from_cli("kami"), Some(ExploitKind::Kamakiri2));
-        assert_eq!(
-            ExploitKind::from_cli("carbon"),
-            Some(ExploitKind::Carbonara)
-        );
-        assert_eq!(ExploitKind::from_cli("unknown"), None);
+    fn expert_defaults_off_and_cli_enables() {
+        // Do not mutate MTK_EXPERT here: env is process-global under parallel tests.
+        let cfg = Cli::default().to_config();
+        assert!(!cfg.expert);
+        let mut cli = Cli::default();
+        cli.expert = true;
+        assert!(cli.to_config().expert);
     }
 
     #[test]
-    fn exploit_kind_names() {
-        assert_eq!(ExploitKind::Kamakiri2.name(), "kamakiri2");
-        assert_eq!(ExploitKind::Carbonara.name(), "carbonara");
-        assert_eq!(ExploitKind::HeapB8.name(), "heapb8");
+    fn threads_resolve_cli_wins_and_zero_is_clamped() {
+        // Do not mutate MTK_THREADS here: env is process-global under parallel tests.
+        let base = Cli::default().to_config();
+        assert_eq!(base.threads, None, "threads default to rayon auto");
+
+        let mut cli = Cli::default();
+        cli.threads = Some(6);
+        cli.args = vec!["imgcheck".into(), "--threads".into(), "2".into()];
+        assert_eq!(cli.to_config().threads, Some(6), "root flag wins");
+
+        let mut cli = Cli::default();
+        cli.args = vec!["imgcheck".into(), "--threads".into(), "3".into()];
+        assert_eq!(cli.to_config().threads, Some(3), "swallowed args accepted");
+
+        let mut cli = Cli::default();
+        cli.threads = Some(0);
+        assert_eq!(cli.to_config().threads, Some(1), "zero clamped to one");
+    }
+
+    #[test]
+    fn output_format_resolves_root_then_swallowed_args() {
+        use crate::output::OutputFormat;
+        // Default is text.
+        assert_eq!(Cli::default().to_config().output_format, OutputFormat::Text);
+        // Root flag wins.
+        let mut cli = Cli::default();
+        cli.format = Some("json".into());
+        assert_eq!(cli.to_config().output_format, OutputFormat::Json);
+        // A `--format` swallowed by the args positional is still honoured.
+        let mut cli2 = Cli::default();
+        cli2.args = vec!["--format".into(), "json".into()];
+        assert_eq!(cli2.to_config().output_format, OutputFormat::Json);
+        // Invalid value is ignored (each command reports it precisely).
+        let mut cli3 = Cli::default();
+        cli3.format = Some("yaml".into());
+        assert_eq!(cli3.to_config().output_format, OutputFormat::Text);
     }
 }

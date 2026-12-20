@@ -174,7 +174,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    let app_config = crate::system::config::AppConfig::from_cli(&cli);
+    let app_config = cli.to_config();
 
     // === Data-parallel worker pool (M9 Step 1) ===
     // Pure CPU maps (offline imgcheck / diff CRC) use rayon. Device I/O, writes,
