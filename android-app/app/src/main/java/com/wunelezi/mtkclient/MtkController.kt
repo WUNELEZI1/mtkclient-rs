@@ -85,6 +85,19 @@ class MtkController(private val activity: ComponentActivity) {
     private var askedDeviceId = -1
     private var sawError = false
 
+    // USB permission retry bookkeeping (mirrors the reference ViewModel):
+    // retry at most 3 times, 1.8 s apart, and stop prompting after a denial
+    // until the device is physically re-attached.
+    private val permissionAskedAt = HashMap<String, Long>()
+    private val permissionAttempts = HashMap<String, Int>()
+    private var permissionDeniedName: String? = null
+
+    // After reboot/adb/unlock the old device node may linger for a moment;
+    // suppress auto-connect to it for a while so we do not start a handshake
+    // against a device that is on its way out.
+    private var suppressDeviceName: String? = null
+    private var suppressUntil = 0L
+
     private var wakeLock: PowerManager.WakeLock? = null
     private var receiverRegistered = false
 
@@ -123,9 +136,11 @@ class MtkController(private val activity: ComponentActivity) {
                 state.countdown = ((left + 999L) / 1000L).toInt()
             }
             // Only poll fast while a command is being scanned or is running;
-            // an idle screen does not need four wake-ups per second.
+            // while idle, poll USB permission/attach state every ~1.4 s like
+            // the reference app so late-granted permissions are picked up.
             val active = state.phase == Phase.SCANNING ||
                 state.running || state.phase == Phase.RUNNING
+            if (!active) pollUsbPermission()
             handler.postDelayed(this, if (active) TICK_MS else IDLE_TICK_MS)
         }
     }
@@ -141,7 +156,7 @@ class MtkController(private val activity: ComponentActivity) {
             if (dev != null) {
                 if (usb.hasPermission(dev)) {
                     openAndRegister(dev)
-                } else if (dev.deviceId != askedDeviceId) {
+                } else if (dev.deviceId != askedDeviceId && dev.deviceName != permissionDeniedName) {
                     askedDeviceId = dev.deviceId
                     requestPermission(dev)
                 }
@@ -166,11 +181,27 @@ class MtkController(private val activity: ComponentActivity) {
                 ACTION_PERMISSION -> {
                     val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
                     val dev = intent.usbDevice()
+                    val name = dev?.deviceName
+                    if (name != null) {
+                        permissionAskedAt.remove(name)
+                        if (granted) {
+                            permissionAttempts.remove(name)
+                            if (permissionDeniedName == name) permissionDeniedName = null
+                        } else {
+                            permissionDeniedName = name
+                        }
+                    }
                     if (granted && dev != null) {
-                        openAndRegister(dev)
+                        appendLogLine(LOG_INFO, "USB 访问授权成功（${modeLabel(dev.productId)}）")
+                        // Idle DA VCOM is only handed over when a command is pending.
+                        if (pendingCommand != null || NativeBridge.isRunning() ||
+                            state.running || dev.productId != 0x2001
+                        ) {
+                            openAndRegister(dev)
+                        }
                         if (pendingCommand != null) launchPending()
                     } else {
-                        appendLogLine(LOG_ERROR, "USB 授权被拒绝")
+                        appendLogLine(LOG_ERROR, "USB 授权被拒绝，重新插拔设备后再试")
                         state.statusText = activity.getString(R.string.usb_permission_denied)
                         if (pendingCommand != null) {
                             pendingCommand = null
@@ -182,14 +213,32 @@ class MtkController(private val activity: ComponentActivity) {
                     val dev = intent.usbDevice()
                     val mode = dev?.let { modeLabel(it.productId) }.orEmpty()
                     appendLogLine(LOG_INFO, "检测到 USB 设备${if (mode.isNotEmpty()) "（$mode）" else ""}")
+                    val name = dev?.deviceName
+                    if (name != null) {
+                        permissionAttempts.remove(name)
+                        permissionAskedAt.remove(name)
+                        if (permissionDeniedName == name) permissionDeniedName = null
+                        if (suppressDeviceName == name) {
+                            suppressDeviceName = null
+                            suppressUntil = 0L
+                        }
+                    }
                     if (dev != null) {
-                        // During a run this is the BROM -> Preloader -> DA hand-off.
-                        if (usb.hasPermission(dev)) openAndRegister(dev) else requestPermission(dev)
+                        // During a run this is the BROM -> Preloader -> DA hand-off
+                        // and the new fd must be registered for Rust to reconnect.
+                        val busy = NativeBridge.isRunning() || state.running || pendingCommand != null
+                        if (busy || dev.productId != 0x2001) {
+                            if (usb.hasPermission(dev)) openAndRegister(dev) else requestPermission(dev)
+                        }
                     }
                     if (pendingCommand != null) handler.post(scan)
                 }
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     appendLogLine(LOG_INFO, activity.getString(R.string.usb_detached))
+                    intent.usbDevice()?.let { gone ->
+                        permissionAskedAt.remove(gone.deviceName)
+                        permissionAttempts.remove(gone.deviceName)
+                    }
                     // DA1 -> DA2 can re-enumerate the device mid-operation. Keep
                     // the session and the Rust fd registry alive so the reconnect
                     // loop can pick up the fresh hand-off; only drop when idle.
@@ -244,6 +293,9 @@ class MtkController(private val activity: ComponentActivity) {
         }
         pendingCommand = cmd
         sawError = false
+        // An explicit command overrides any post-reboot auto-connect suppression.
+        suppressDeviceName = null
+        suppressUntil = 0L
         state.currentCommand = cmd
         appendLogLine(LOG_INFO, "执行命令：$cmd")
         state.phase = Phase.SCANNING
@@ -281,6 +333,8 @@ class MtkController(private val activity: ComponentActivity) {
      */
     fun refresh() {
         state.rustVersion = runCatching { NativeBridge.version() }.getOrDefault("?")
+        suppressDeviceName = null
+        suppressUntil = 0L
         appendLogLine(LOG_INFO, "手动刷新设备状态")
         // A pending scan or an active command owns the USB session; refreshing
         // would tear down the fd it is about to hand to Rust.
@@ -417,6 +471,11 @@ class MtkController(private val activity: ComponentActivity) {
         val cmd = pendingCommand ?: return
         pendingCommand = null
         handler.removeCallbacks(scan)
+        val head = cmd.trim().split(Regex("\\s+")).firstOrNull()?.lowercase()
+        if (head == "reboot" || head == "adb" || head == "unlock") {
+            device?.let { suppressDeviceName = it.deviceName }
+            suppressUntil = SystemClock.uptimeMillis() + REBOOT_SUPPRESS_MS
+        }
         val args = buildArgs(cmd)
         if (!NativeBridge.run(args)) {
             state.phase = Phase.FAILED
@@ -485,6 +544,9 @@ class MtkController(private val activity: ComponentActivity) {
         connection = conn
         device = dev
         registered = true
+        permissionAttempts.remove(dev.deviceName)
+        permissionAskedAt.remove(dev.deviceName)
+        if (permissionDeniedName == dev.deviceName) permissionDeniedName = null
         val mode = modeLabel(dev.productId)
         state.deviceMode = mode
         state.deviceReady = true
@@ -503,13 +565,27 @@ class MtkController(private val activity: ComponentActivity) {
     }
 
     private fun autoConnectReadyDevice() {
+        if (NativeBridge.isRunning() || state.running || pendingCommand != null) return
         val dev = usb.deviceList.values.firstOrNull { it.vendorId == MTK_VID } ?: return
+        // Idle DA VCOM (0x2001) is the result of the previous command; it is
+        // handed to Rust when the next command starts, not auto-probed here.
+        if (dev.productId == 0x2001) return
+        val name = dev.deviceName
+        if (name == permissionDeniedName) return
+        val now = SystemClock.uptimeMillis()
+        if (name == suppressDeviceName && now < suppressUntil) return
+        if (registered && device?.deviceId == dev.deviceId) return
         if (usb.hasPermission(dev)) {
             appendLogLine(LOG_INFO, "检测到已授权设备（${modeLabel(dev.productId)}），自动连接")
             openAndRegister(dev)
         } else {
-            appendLogLine(LOG_INFO, "检测到未授权设备（${modeLabel(dev.productId)}），等待连接或授权")
+            requestPermission(dev)
         }
+    }
+
+    /** Polled while idle: picks up late-granted permissions and new attaches. */
+    private fun pollUsbPermission() {
+        autoConnectReadyDevice()
     }
 
     private fun modeLabel(pid: Int): String = when (pid) {
@@ -533,6 +609,27 @@ class MtkController(private val activity: ComponentActivity) {
     }
 
     private fun requestPermission(dev: UsbDevice) {
+        if (usb.hasPermission(dev)) {
+            openAndRegister(dev)
+            return
+        }
+        val name = dev.deviceName
+        if (name == permissionDeniedName) return
+        val attempts = permissionAttempts[name] ?: 0
+        if (attempts >= MAX_PERMISSION_ATTEMPTS) {
+            if (attempts == MAX_PERMISSION_ATTEMPTS) {
+                permissionAttempts[name] = attempts + 1
+                appendLogLine(LOG_WARN, "USB 授权请求已达上限，请重新插拔设备或启用内置激活")
+            }
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        val last = permissionAskedAt[name] ?: 0L
+        if (last != 0L && now - last < PERMISSION_RETRY_INTERVAL_MS) return
+        permissionAskedAt[name] = now
+        val attempt = attempts + 1
+        permissionAttempts[name] = attempt
+
         state.statusText = activity.getString(R.string.usb_waiting_permission)
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
@@ -541,11 +638,21 @@ class MtkController(private val activity: ComponentActivity) {
         }
         val pi = PendingIntent.getBroadcast(
             activity,
-            0,
+            name.hashCode(),
             Intent(ACTION_PERMISSION).setPackage(activity.packageName),
             flags
         )
-        usb.requestPermission(dev, pi)
+        try {
+            usb.requestPermission(dev, pi)
+            appendLogLine(LOG_INFO, "请求 USB 访问授权：$name（第 $attempt 次）")
+        } catch (e: Exception) {
+            permissionAttempts[name] = MAX_PERMISSION_ATTEMPTS + 1
+            appendLogLine(
+                LOG_ERROR,
+                "无法请求 USB 授权：${e.message ?: e.javaClass.simpleName}"
+            )
+            return
+        }
         // Some OEM ROMs render the USB prompt without a tappable "allow" (or the
         // dialog is suppressed entirely). When the built-in root/ADB channel is
         // active, click it for the user; UsbManager stays the authority.
@@ -661,7 +768,10 @@ class MtkController(private val activity: ComponentActivity) {
         // Preloader waits only 1-2 s for the host handshake: poll quickly.
         private const val SCAN_INTERVAL_MS = 100L
         private const val TICK_MS = 400L
-        private const val IDLE_TICK_MS = 2_000L
+        private const val IDLE_TICK_MS = 1_400L
+        private const val PERMISSION_RETRY_INTERVAL_MS = 1_800L
+        private const val MAX_PERMISSION_ATTEMPTS = 3
+        private const val REBOOT_SUPPRESS_MS = 12_000L
         private const val FORCE_CANCEL_DELAY_MS = 3_000L
         private const val WAKE_LOCK_TIMEOUT_MS = 60L * 60L * 1000L
         private const val MAX_LOG_LINES = 800

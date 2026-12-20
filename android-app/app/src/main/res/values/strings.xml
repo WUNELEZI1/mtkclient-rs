@@ -115,7 +115,9 @@
     <!-- 重启选项 -->
     <string name="reboot_system">系统</string>
     <string name="reboot_fastboot">Fastboot</string>
+    <string name="reboot_fastbootd">Fastbootd</string>
     <string name="reboot_recovery">Recovery</string>
+    <string name="reboot_poweroff">关机</string>
 
     <!-- Shizuku 通道 -->
     <string name="shell_dialog_clicked">已自动点击 USB 授权弹窗</string>

@@ -1381,7 +1381,9 @@ private fun RebootChoices(onPick: (String) -> Unit) {
     val options = listOf(
         "system" to stringResource(R.string.reboot_system),
         "fastboot" to stringResource(R.string.reboot_fastboot),
-        "recovery" to stringResource(R.string.reboot_recovery)
+        "fastbootd" to stringResource(R.string.reboot_fastbootd),
+        "recovery" to stringResource(R.string.reboot_recovery),
+        "poweroff" to stringResource(R.string.reboot_poweroff)
     )
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { (mode, label) ->
