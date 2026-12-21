@@ -271,6 +271,14 @@ pub static COMMANDS: &[CommandSpec] = &[
         summary: "Declarative recipes: plan/dry-run/apply/status/rollback under the M0 sandbox (--format json; destructive steps warn)",
     },
     CommandSpec {
+        name: "telemetry",
+        aliases: &["usage-stats"],
+        group: CommandGroup::Offline,
+        risk: RiskTier::Safe,
+        audience: Audience::Developer,
+        summary: "Opt-in local case records: status/on/off/keygen/preview/export/list/clear (local-only, no network)",
+    },
+    CommandSpec {
         name: "replay",
         aliases: &["replay-trace"],
         group: CommandGroup::Offline,

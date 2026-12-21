@@ -45,6 +45,7 @@ mod session;
 mod slot;
 mod style;
 mod system;
+mod telemetry;
 mod trace;
 mod transport;
 mod usb;

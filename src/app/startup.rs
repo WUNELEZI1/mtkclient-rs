@@ -336,6 +336,15 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         return crate::recipe::cli::cmd_recipe(&app_config.cmd_args, app_config.output_format)
             .map_err(|e| e.to_string().into());
     }
+    // M4.1 opt-in local telemetry: status/on/off/keygen/preview/export/list/clear.
+    // Fully offline; intercepted before handshake, no device I/O.
+    if cmd == "telemetry" {
+        return crate::telemetry::cli::cmd_telemetry(
+            &app_config.cmd_args,
+            app_config.output_format,
+        )
+        .map_err(|e| e.to_string().into());
+    }
     // exploit list|probe|cve — offline catalog + structured diagnosis (no device).
     if cmd == "exploit" {
         return crate::cmd::exploit::cmd_exploit(&app_config.cmd_args)

@@ -36,6 +36,11 @@ cts = "0.7"               # AES-256-CTS / CBC-CS3 (fscrypt filenames)
 sha2 = "0.11"
 hkdf = "0.13"
 aes-gcm = "0.11"
+# X25519 for ECIES sealed telemetry envelopes (M4). Pure Rust (curve25519-dalek),
+# no C/FFI, cross-compile friendly. Shares the cipher 0.5 / getrandom 0.4 stack.
+# `static_secrets` lets the aggregator side persist a long-lived private key.
+x25519-dalek = { version = "3", features = ["static_secrets"] }
+getrandom = "0.4"
 # Ramdisk decompression (gzip/xz/lz4) is in-house (src/compress/) — zero dependency.
 # USB transport: pure-Rust nusb with the WinUSB backend; synchronous I/O only.
 nusb = { version = "0.2.5", default-features = false }
