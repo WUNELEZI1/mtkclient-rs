@@ -13,6 +13,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -160,7 +162,19 @@ fun MainScreen(ctl: MtkController) {
     MiuixTheme(
         colors = mtkLightColors()
     ) {
-        Column(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xFFE7F0FF),
+                            Color(0xFFF4F7FC),
+                            Color(0xFFF6F8FC)
+                        )
+                    )
+                )
+        ) {
         Box(Modifier.weight(1f)) {
         Scaffold(
             topBar = {
@@ -170,7 +184,7 @@ fun MainScreen(ctl: MtkController) {
                     onAbout = { showAbout = true }
                 )
             },
-            containerColor = MiuixTheme.colorScheme.background,
+            containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0, 0, 0, 0)
         ) { inner ->
             if (tab == Tab.PERMISSION) {
@@ -391,9 +405,8 @@ private fun MtkTopBar(tab: Tab, onRefresh: () -> Unit, onAbout: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MiuixTheme.colorScheme.surface)
             .statusBarsPadding()
-            .padding(start = 18.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 20.dp, end = 14.dp, top = 12.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
@@ -403,9 +416,10 @@ private fun MtkTopBar(tab: Tab, onRefresh: () -> Unit, onAbout: () -> Unit) {
                     Tab.PARTITIONS -> stringResource(R.string.tab_partitions_title)
                     Tab.PERMISSION -> stringResource(R.string.tab_permission)
                 },
-                fontSize = 21.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.2.sp
+                fontSize = 25.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = Color(0xFF0B1526),
+                letterSpacing = (-0.3).sp
             )
             Spacer(Modifier.height(2.dp))
             Text(
@@ -414,49 +428,71 @@ private fun MtkTopBar(tab: Tab, onRefresh: () -> Unit, onAbout: () -> Unit) {
                     Tab.PARTITIONS -> stringResource(R.string.tab_partitions_sub)
                     Tab.PERMISSION -> stringResource(R.string.tab_permission_sub)
                 },
-                fontSize = 11.sp,
-                color = MiuixTheme.colorScheme.onBackgroundVariant
+                fontSize = 12.sp,
+                color = Color(0xFF6B7A90)
             )
         }
         if (tab == Tab.HOME) {
-            IconButton(onClick = onRefresh) {
-                Icon(
-                    imageVector = MiuixIcons.Useful.Update,
-                    contentDescription = stringResource(R.string.action_refresh_desc),
-                    modifier = Modifier.size(22.dp),
-                    tint = MiuixTheme.colorScheme.primary
-                )
-            }
-        }
-        IconButton(onClick = onAbout) {
-            Icon(
-                imageVector = MiuixIcons.Useful.More,
-                contentDescription = stringResource(R.string.about_title),
-                modifier = Modifier.size(22.dp)
+            TopBarCircleButton(
+                icon = MiuixIcons.Useful.Update,
+                description = stringResource(R.string.action_refresh_desc),
+                tint = MiuixTheme.colorScheme.primary,
+                onClick = onRefresh
             )
+            Spacer(Modifier.width(10.dp))
         }
+        TopBarCircleButton(
+            icon = MiuixIcons.Useful.More,
+            description = stringResource(R.string.about_title),
+            tint = Color(0xFF334155),
+            onClick = onAbout
+        )
+    }
+}
+
+@Composable
+private fun TopBarCircleButton(
+    icon: ImageVector,
+    description: String,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.86f))
+            .border(1.dp, Color(0xFFE3EBF7), CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = description,
+            modifier = Modifier.size(20.dp),
+            tint = tint
+        )
     }
 }
 
 @Composable
 private fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MiuixTheme.colorScheme.surface)
+            .background(Color.Transparent)
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(MiuixTheme.colorScheme.dividerLine)
-        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .shadow(12.dp, RoundedCornerShape(26.dp), clip = false)
+                .clip(RoundedCornerShape(26.dp))
+                .background(Color.White.copy(alpha = 0.96f))
+                .border(1.dp, Color(0xFFE6EDF8), RoundedCornerShape(26.dp))
+                .padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Tab.values().forEach { tab ->
@@ -464,13 +500,18 @@ private fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
+                        .height(46.dp)
+                        .clip(RoundedCornerShape(20.dp))
                         .background(
-                            if (selected) MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)
-                            else Color.Transparent
+                            if (selected) {
+                                Brush.horizontalGradient(
+                                    listOf(Color(0xFF3B82F6), Color(0xFF4F46E5))
+                                )
+                            } else {
+                                Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                            }
                         )
-                        .clickable { onSelect(tab) }
-                        .padding(vertical = 8.dp),
+                        .clickable { onSelect(tab) },
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -478,22 +519,14 @@ private fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
                         imageVector = tab.icon,
                         contentDescription = stringResource(tab.labelRes),
                         modifier = Modifier.size(19.dp),
-                        tint = if (selected) {
-                            MiuixTheme.colorScheme.primary
-                        } else {
-                            MiuixTheme.colorScheme.onBackgroundVariant
-                        }
+                        tint = if (selected) Color.White else Color(0xFF7B8AA0)
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = stringResource(tab.labelRes),
-                        fontSize = 12.sp,
-                        color = if (selected) {
-                            MiuixTheme.colorScheme.primary
-                        } else {
-                            MiuixTheme.colorScheme.onBackgroundVariant
-                        },
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                        fontSize = 12.5.sp,
+                        color = if (selected) Color.White else Color(0xFF7B8AA0),
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                     )
                 }
             }
@@ -520,49 +553,103 @@ private fun PartitionsPage(
         state.partitions.filter { it.name.contains(q, ignoreCase = true) }
     }
 
-    Column(modifier = modifier) {
+    Column(modifier = modifier.padding(horizontal = 16.dp)) {
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            cornerRadius = 20.dp
+                .border(1.dp, Color(0xFFE7EEF9), RoundedCornerShape(24.dp)),
+            cornerRadius = 24.dp
         ) {
-            Column(Modifier.padding(14.dp)) {
-                Text(
-                    text = if (state.partitions.isEmpty()) {
-                        stringResource(R.string.partitions_empty_title)
-                    } else {
-                        stringResource(R.string.partitions_count, state.partitions.size)
-                    },
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = stringResource(R.string.partitions_tip),
-                    fontSize = 11.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                )
-                if (state.partitions.isEmpty()) {
-                    Spacer(Modifier.height(10.dp))
+            if (state.partitions.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Color(0xFFEFF5FF)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = MiuixIcons.Useful.Save,
+                            contentDescription = null,
+                            modifier = Modifier.size(30.dp),
+                            tint = Color(0xFF3B6CFF)
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = stringResource(R.string.partitions_empty_title),
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF0B1526)
+                    )
+                    Spacer(Modifier.height(6.dp))
                     Text(
                         text = stringResource(R.string.partitions_empty_hint),
                         fontSize = 12.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        lineHeight = 17.sp
+                        color = Color(0xFF6B7A90),
+                        lineHeight = 18.sp
                     )
-                    Spacer(Modifier.height(12.dp))
-                    Button(
-                        onClick = onReadGpt,
+                    Spacer(Modifier.height(16.dp))
+                    GradientActionButton(
+                        text = stringResource(R.string.partitions_read_gpt),
                         enabled = !busy,
+                        onClick = onReadGpt,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(42.dp)
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(Color(0xFFEFF5FF)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = MiuixIcons.Useful.Save,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                            tint = Color(0xFF3B6CFF)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.partitions_count, state.partitions.size),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF0B1526)
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "GPT · 合计 ${formatPartitionSize(state.partitions.sumOf { it.size })}",
+                            fontSize = 11.sp,
+                            color = Color(0xFF7B8AA0)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xFFE8F7EF))
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {
                         Text(
-                            text = stringResource(R.string.partitions_read_gpt),
-                            color = MiuixTheme.colorScheme.onPrimary,
-                            fontSize = 14.sp
+                            text = "已解析",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF0E9F6E)
                         )
                     }
                 }
@@ -570,32 +657,30 @@ private fun PartitionsPage(
         }
 
         if (state.partitions.isNotEmpty()) {
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
             TextField(
                 value = query,
                 onValueChange = { query = it },
                 label = stringResource(R.string.partitions_search_hint),
                 useLabelAsPlaceholder = true,
                 singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                modifier = Modifier.fillMaxWidth()
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             if (filtered.isEmpty()) {
                 Text(
                     text = stringResource(R.string.partitions_no_match),
                     fontSize = 13.sp,
-                    color = MiuixTheme.colorScheme.onBackgroundVariant,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)
+                    color = Color(0xFF7B8AA0),
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 18.dp)
                 )
             } else {
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    contentPadding = PaddingValues(bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
                     items(filtered, key = { it.index }) { part ->
                         PartitionRow(
@@ -605,6 +690,35 @@ private fun PartitionsPage(
                             onWrite = { onWrite(part.name) }
                         )
                     }
+                }
+            }
+        } else {
+            Spacer(Modifier.height(14.dp))
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, Color(0xFFE7EEF9), RoundedCornerShape(20.dp)),
+                cornerRadius = 20.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = MiuixIcons.Useful.Info,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = Color(0xFF3B6CFF)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = stringResource(R.string.partitions_tip),
+                        fontSize = 11.5.sp,
+                        color = Color(0xFF6B7A90),
+                        lineHeight = 17.sp
+                    )
                 }
             }
         }
@@ -619,24 +733,43 @@ private fun PartitionRow(
     onWrite: () -> Unit
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 16.dp
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, Color(0xFFE8EFF9), RoundedCornerShape(18.dp)),
+        cornerRadius = 18.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = 12.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFFF0F5FF)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "%02d".format(Locale.US, part.index),
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    color = Color(0xFF3B6CFF)
+                )
+            }
+            Spacer(Modifier.width(11.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = part.name,
-                    fontSize = 14.sp,
+                    fontSize = 14.5.sp,
                     fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF0B1526),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(3.dp))
                 Text(
                     text = stringResource(
                         R.string.partitions_detail,
@@ -645,23 +778,79 @@ private fun PartitionRow(
                     ),
                     fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    color = Color(0xFF8794A8),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            TextButton(
-                text = stringResource(R.string.partitions_read),
-                onClick = onRead,
-                enabled = enabled
-            )
-            TextButton(
-                text = stringResource(R.string.partitions_write),
-                onClick = onWrite,
+            Spacer(Modifier.width(6.dp))
+            MiniAction(
+                label = stringResource(R.string.partitions_read),
+                tint = Color(0xFF0E9F6E),
                 enabled = enabled,
-                modifier = Modifier.alpha(if (enabled) 1f else 0.5f)
+                onClick = onRead
+            )
+            Spacer(Modifier.width(6.dp))
+            MiniAction(
+                label = stringResource(R.string.partitions_write),
+                tint = Color(0xFF4F46E5),
+                enabled = enabled,
+                onClick = onWrite
             )
         }
+    }
+}
+
+@Composable
+private fun MiniAction(
+    label: String,
+    tint: Color,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(tint.copy(alpha = 0.10f))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 7.dp)
+            .alpha(if (enabled) 1f else 0.4f)
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = tint
+        )
+    }
+}
+
+@Composable
+private fun GradientActionButton(
+    text: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .height(46.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                Brush.horizontalGradient(
+                    listOf(Color(0xFF3B82F6), Color(0xFF4F46E5))
+                )
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.45f),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White
+        )
     }
 }
 
@@ -704,7 +893,13 @@ private fun PermissionPage(
             .padding(bottom = 24.dp)
     ) {
         SectionHeader(stringResource(R.string.section_access_status))
-        Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), cornerRadius = 22.dp) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .border(1.dp, Color(0xFFE8EFF9), RoundedCornerShape(24.dp)),
+            cornerRadius = 24.dp
+        ) {
             Column(Modifier.padding(16.dp)) {
                 if (access == null) {
                     LinearProgressIndicator(
@@ -742,7 +937,13 @@ private fun PermissionPage(
         }
 
         SectionHeader(stringResource(R.string.access_root))
-        Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), cornerRadius = 22.dp) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .border(1.dp, Color(0xFFE8EFF9), RoundedCornerShape(24.dp)),
+            cornerRadius = 24.dp
+        ) {
             Column(Modifier.padding(16.dp)) {
                 Text(
                     text = stringResource(
@@ -779,7 +980,13 @@ private fun PermissionPage(
         }
 
         SectionHeader(stringResource(R.string.access_shell))
-        Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), cornerRadius = 22.dp) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .border(1.dp, Color(0xFFE8EFF9), RoundedCornerShape(24.dp)),
+            cornerRadius = 24.dp
+        ) {
             Column(Modifier.padding(16.dp)) {
                 Text(
                     text = stringResource(R.string.access_shell_hint),
@@ -840,7 +1047,13 @@ private fun PermissionPage(
         }
 
         SectionHeader(stringResource(R.string.section_permission_tip))
-        Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), cornerRadius = 22.dp) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .border(1.dp, Color(0xFFE8EFF9), RoundedCornerShape(24.dp)),
+            cornerRadius = 24.dp
+        ) {
             Text(
                 text = stringResource(R.string.access_usb_hint),
                 fontSize = 12.sp,
@@ -886,21 +1099,33 @@ private fun StatusCard(state: UiState) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(24.dp))
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp)
+            .shadow(16.dp, RoundedCornerShape(28.dp), clip = false)
+            .clip(RoundedCornerShape(28.dp))
             .background(
                 Brush.linearGradient(
-                    if (ready) listOf(Color(0xFF2563EB), Color(0xFF1E40AF))
-                    else listOf(Color(0xFF60A5FA), Color(0xFF2563EB))
+                    if (ready) {
+                        listOf(Color(0xFF2F6BFF), Color(0xFF4F46E5), Color(0xFF6D5DF6))
+                    } else {
+                        listOf(Color(0xFF5A8DF5), Color(0xFF6D7BF2))
+                    }
                 )
             )
     ) {
-        // Soft decorative ring, kept subtle so text stays readable.
+        // Soft decorative circles, kept subtle so text stays readable.
         Box(
             modifier = Modifier
-                .size(190.dp)
+                .size(200.dp)
                 .align(Alignment.TopEnd)
-                .offset(x = 70.dp, y = -70.dp)
+                .offset(x = 74.dp, y = -84.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.09f))
+        )
+        Box(
+            modifier = Modifier
+                .size(110.dp)
+                .align(Alignment.TopEnd)
+                .offset(x = 42.dp, y = -42.dp)
                 .clip(CircleShape)
                 .background(Color.White.copy(alpha = 0.07f))
         )
@@ -908,17 +1133,18 @@ private fun StatusCard(state: UiState) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(15.dp))
-                        .background(Color.White.copy(alpha = 0.18f)),
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White.copy(alpha = 0.18f))
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(16.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = "MTK",
                         color = Color.White,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.2.sp
                     )
                 }
                 Spacer(Modifier.width(13.dp))
@@ -927,10 +1153,10 @@ private fun StatusCard(state: UiState) {
                         text = stringResource(
                             if (ready) R.string.device_connected else R.string.device_waiting
                         ),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color.White.copy(alpha = 0.75f),
-                        letterSpacing = 1.5.sp
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White.copy(alpha = 0.78f),
+                        letterSpacing = 1.4.sp
                     )
                     Spacer(Modifier.height(3.dp))
                     Text(
@@ -939,20 +1165,10 @@ private fun StatusCard(state: UiState) {
                         } else {
                             stringResource(R.string.device_none)
                         },
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold,
                         color = Color.White,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = state.statusText.ifEmpty {
-                            stringResource(R.string.device_hint)
-                        },
-                        fontSize = 11.sp,
-                        color = Color.White.copy(alpha = 0.82f),
-                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -960,11 +1176,93 @@ private fun StatusCard(state: UiState) {
                 HeroPhaseChip(state.phase, state.countdown)
             }
 
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (state.deviceMode.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.White.copy(alpha = 0.22f))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = state.deviceMode,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(
+                    text = state.statusText.ifEmpty {
+                        stringResource(R.string.device_hint)
+                    },
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                    color = Color.White.copy(alpha = 0.86f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.White.copy(alpha = 0.13f))
+                    .padding(horizontal = 13.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                HeroMetric(
+                    label = "当前任务",
+                    value = state.currentCommand.ifBlank { "—" },
+                    modifier = Modifier.weight(1.25f)
+                )
+                Box(
+                    Modifier
+                        .width(1.dp)
+                        .height(28.dp)
+                        .background(Color.White.copy(alpha = 0.18f))
+                )
+                Spacer(Modifier.width(13.dp))
+                HeroMetric(
+                    label = "内核版本",
+                    value = state.rustVersion.ifBlank { "—" },
+                    modifier = Modifier.weight(0.75f)
+                )
+            }
+
             if (state.phase == Phase.SCANNING || state.running) {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(13.dp))
                 PulsingBar()
             }
         }
+    }
+}
+
+@Composable
+private fun HeroMetric(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = Color.White.copy(alpha = 0.65f),
+            letterSpacing = 0.5.sp
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = value,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -1077,24 +1375,37 @@ private data class ActionSpec(
     val titleRes: Int,
     val descRes: Int,
     val icon: ImageVector,
-    val accent: Color
+    val accent: Color,
+    val accentEnd: Color = accent,
+    val primary: Boolean = false
 )
 
 private val ACTIONS = listOf(
-    ActionSpec(ActionId.GPT, R.string.action_printgpt, R.string.action_printgpt_desc, MiuixIcons.Useful.Scan, Color(0xFF2563EB)),
-    ActionSpec(ActionId.READ, R.string.action_read, R.string.action_read_desc, MiuixIcons.Useful.Save, Color(0xFF16A34A)),
-    ActionSpec(ActionId.WRITE, R.string.action_write, R.string.action_write_desc, MiuixIcons.Useful.Update, Color(0xFF4F46E5)),
-    ActionSpec(ActionId.ERASE, R.string.action_erase, R.string.action_erase_desc, MiuixIcons.Useful.Delete, Color(0xFFDC2626)),
-    ActionSpec(ActionId.UNLOCK, R.string.action_unlock, R.string.action_unlock_desc, MiuixIcons.Useful.Confirm, Color(0xFFD97706)),
-    ActionSpec(ActionId.FRP, R.string.action_frp, R.string.action_frp_desc, MiuixIcons.Useful.Info, Color(0xFF0D9488)),
-    ActionSpec(ActionId.DUMP_PRELOADER, R.string.action_dumppreloader, R.string.action_dumppreloader_desc, MiuixIcons.Useful.Copy, Color(0xFF7C3AED)),
-    ActionSpec(ActionId.REBOOT, R.string.action_reboot, R.string.action_reboot_desc, MiuixIcons.Useful.Reboot, Color(0xFFEA580C)),
+    ActionSpec(ActionId.GPT, R.string.action_printgpt, R.string.action_printgpt_desc, MiuixIcons.Useful.Scan, Color(0xFF3B82F6), Color(0xFF2563EB), primary = true),
+    ActionSpec(ActionId.WRITE, R.string.action_write, R.string.action_write_desc, MiuixIcons.Useful.Update, Color(0xFF6366F1), Color(0xFF4338CA), primary = true),
+    ActionSpec(ActionId.READ, R.string.action_read, R.string.action_read_desc, MiuixIcons.Useful.Save, Color(0xFF10B981)),
+    ActionSpec(ActionId.ERASE, R.string.action_erase, R.string.action_erase_desc, MiuixIcons.Useful.Delete, Color(0xFFEF4444)),
+    ActionSpec(ActionId.UNLOCK, R.string.action_unlock, R.string.action_unlock_desc, MiuixIcons.Useful.Confirm, Color(0xFFF59E0B)),
+    ActionSpec(ActionId.FRP, R.string.action_frp, R.string.action_frp_desc, MiuixIcons.Useful.Info, Color(0xFF14B8A6)),
+    ActionSpec(ActionId.DUMP_PRELOADER, R.string.action_dumppreloader, R.string.action_dumppreloader_desc, MiuixIcons.Useful.Copy, Color(0xFF8B5CF6)),
+    ActionSpec(ActionId.REBOOT, R.string.action_reboot, R.string.action_reboot_desc, MiuixIcons.Useful.Reboot, Color(0xFFF97316)),
 )
 
 @Composable
 private fun ActionGrid(enabled: Boolean, onAction: (ActionId) -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp)) {
-        ACTIONS.chunked(2).forEachIndexed { index, row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ACTIONS.filter { it.primary }.forEach { spec ->
+                PrimaryActionTile(
+                    spec = spec,
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onAction(spec.id) }
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        ACTIONS.filterNot { it.primary }.chunked(2).forEachIndexed { index, row ->
             if (index > 0) Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { spec ->
@@ -1112,6 +1423,66 @@ private fun ActionGrid(enabled: Boolean, onAction: (ActionId) -> Unit) {
 }
 
 @Composable
+private fun PrimaryActionTile(
+    spec: ActionSpec,
+    enabled: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .shadow(10.dp, RoundedCornerShape(22.dp), clip = false)
+            .clip(RoundedCornerShape(22.dp))
+            .background(Brush.linearGradient(listOf(spec.accent, spec.accentEnd)))
+            .clickable(enabled = enabled, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.45f)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(96.dp)
+                .align(Alignment.TopEnd)
+                .offset(x = 34.dp, y = -34.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.10f))
+        )
+        Column(Modifier.padding(15.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(Color.White.copy(alpha = 0.20f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = spec.icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = Color.White
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = stringResource(spec.titleRes),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = stringResource(spec.descRes),
+                fontSize = 10.5.sp,
+                lineHeight = 14.5.sp,
+                color = Color.White.copy(alpha = 0.82f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 private fun ActionTile(
     spec: ActionSpec,
     enabled: Boolean,
@@ -1119,19 +1490,18 @@ private fun ActionTile(
     onClick: () -> Unit
 ) {
     Card(
-        modifier = modifier.alpha(if (enabled) 1f else 0.4f),
-        cornerRadius = 18.dp,
+        modifier = modifier
+            .border(1.dp, Color(0xFFE8EFF9), RoundedCornerShape(20.dp))
+            .alpha(if (enabled) 1f else 0.4f),
+        cornerRadius = 20.dp,
         pressFeedbackType = PressFeedbackType.Sink,
         onClick = if (enabled) onClick else null
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 13.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.Top
-        ) {
+        Column(Modifier.padding(13.dp)) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(13.dp))
                     .background(spec.accent.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center
             ) {
@@ -1142,25 +1512,24 @@ private fun ActionTile(
                     tint = spec.accent
                 )
             }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(spec.titleRes),
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = stringResource(spec.descRes),
-                    fontSize = 10.5.sp,
-                    lineHeight = 14.sp,
-                    color = MiuixTheme.colorScheme.onBackgroundVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = stringResource(spec.titleRes),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color(0xFF0B1526),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = stringResource(spec.descRes),
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                color = Color(0xFF7B8AA0),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -1170,28 +1539,31 @@ private fun SectionHeader(title: String, trailing: String? = null) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
+            .padding(start = 18.dp, end = 16.dp, top = 22.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             Modifier
-                .width(3.dp)
-                .height(14.dp)
-                .clip(CircleShape)
-                .background(MiuixTheme.colorScheme.primary)
+                .width(4.dp)
+                .height(16.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(
+                    Brush.verticalGradient(listOf(Color(0xFF3B82F6), Color(0xFF6366F1)))
+                )
         )
         Spacer(Modifier.width(8.dp))
         Text(
             text = title,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFF0B1526),
             modifier = Modifier.weight(1f)
         )
         if (trailing != null) {
             Text(
                 text = trailing,
-                fontSize = 10.sp,
-                color = MiuixTheme.colorScheme.onBackgroundVariant
+                fontSize = 11.sp,
+                color = Color(0xFF8794A8)
             )
         }
     }
@@ -1210,8 +1582,9 @@ private fun CustomCommandCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        cornerRadius = 20.dp
+            .padding(horizontal = 16.dp)
+            .border(1.dp, Color(0xFFE8EFF9), RoundedCornerShape(22.dp)),
+        cornerRadius = 22.dp
     ) {
         Column(Modifier.padding(14.dp)) {
             TextField(
@@ -1223,26 +1596,41 @@ private fun CustomCommandCard(
                 enabled = !running
             )
             Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                    onClick = { if (running) onCancel() else onRun() },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        if (running) {
+                            Brush.horizontalGradient(listOf(Color(0xFFFEF2F2), Color(0xFFFEE2E2)))
+                        } else {
+                            Brush.horizontalGradient(listOf(Color(0xFF3B82F6), Color(0xFF4F46E5)))
+                        }
+                    )
+                    .border(
+                        1.dp,
+                        if (running) Color(0xFFFECACA) else Color.Transparent,
+                        RoundedCornerShape(16.dp)
+                    )
+                    .clickable { if (running) onCancel() else onRun() },
+                contentAlignment = Alignment.Center
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = if (running) MiuixIcons.Useful.Cancel else MiuixIcons.Useful.Play,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = MiuixTheme.colorScheme.onPrimary
+                        modifier = Modifier.size(17.dp),
+                        tint = if (running) Color(0xFFDC2626) else Color.White
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = stringResource(
                             if (running) R.string.action_stop else R.string.action_run
                         ),
-                        color = MiuixTheme.colorScheme.onPrimary,
-                        fontSize = 15.sp
+                        color = if (running) Color(0xFFDC2626) else Color.White,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
@@ -1268,17 +1656,18 @@ private fun LogCard(ctl: MtkController) {
         }
     }
 
-    Card(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        cornerRadius = 20.dp
+            .padding(horizontal = 16.dp)
+            .shadow(12.dp, RoundedCornerShape(24.dp), clip = false)
+            .clip(RoundedCornerShape(24.dp))
+            .background(Color(0xFF0F172A))
+            .padding(13.dp)
     ) {
-        Column(Modifier.padding(vertical = 12.dp)) {
+        Column {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1298,40 +1687,36 @@ private fun LogCard(ctl: MtkController) {
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = stringResource(R.string.section_log),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    text = "CONSOLE",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp,
+                    color = Color(0xFFE2E8F0),
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(
-                    text = stringResource(R.string.action_copy),
-                    onClick = { ctl.copyLogs() }
-                )
-                TextButton(
-                    text = stringResource(R.string.action_save),
-                    onClick = { ctl.saveLogs()?.let { ctl.toast(it) } }
-                )
-                TextButton(
-                    text = stringResource(R.string.action_clear),
-                    onClick = { ctl.clearLogs() }
-                )
+                LogAction(stringResource(R.string.action_copy)) { ctl.copyLogs() }
+                Spacer(Modifier.width(6.dp))
+                LogAction(stringResource(R.string.action_save)) {
+                    ctl.saveLogs()?.let { ctl.toast(it) }
+                }
+                Spacer(Modifier.width(6.dp))
+                LogAction(stringResource(R.string.action_clear)) { ctl.clearLogs() }
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF1C1E26))
-                    .padding(vertical = 12.dp)
+                    .background(Color(0xFF0B1220))
+                    .padding(vertical = 11.dp)
             ) {
                 if (state.logs.isEmpty()) {
                     Text(
                         text = stringResource(R.string.log_empty),
                         fontSize = 11.sp,
-                        color = Color(0xFF9CA3AF),
+                        color = Color(0xFF64748B),
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp)
                     )
                 } else {
@@ -1339,14 +1724,14 @@ private fun LogCard(ctl: MtkController) {
                         state = listState,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(232.dp)
-                            .padding(horizontal = 16.dp)
+                            .height(218.dp)
+                            .padding(horizontal = 12.dp)
                     ) {
                         items(state.logs) { line ->
                             Text(
                                 text = "${tagOf(line.level)} ${line.text}",
                                 fontSize = 10.5.sp,
-                                lineHeight = 15.sp,
+                                lineHeight = 15.5.sp,
                                 fontFamily = FontFamily.Monospace,
                                 color = colorOf(line.level)
                             )
@@ -1355,6 +1740,24 @@ private fun LogCard(ctl: MtkController) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LogAction(label: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color.White.copy(alpha = 0.08f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 5.dp)
+    ) {
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            color = Color(0xFFCBD5E1)
+        )
     }
 }
 
@@ -1376,28 +1779,66 @@ private fun tagOf(level: Int): String = when (level) {
 
 // --------------------------------------------------------------- dialogs ----
 
+private data class RebootOption(
+    val mode: String,
+    val label: String,
+    val icon: ImageVector,
+    val accent: Color
+)
+
 @Composable
 private fun RebootChoices(onPick: (String) -> Unit) {
     val options = listOf(
-        "system" to stringResource(R.string.reboot_system),
-        "fastboot" to stringResource(R.string.reboot_fastboot),
-        "fastbootd" to stringResource(R.string.reboot_fastbootd),
-        "recovery" to stringResource(R.string.reboot_recovery),
-        "poweroff" to stringResource(R.string.reboot_poweroff)
+        RebootOption("system", stringResource(R.string.reboot_system), MiuixIcons.Useful.Reboot, Color(0xFF3B82F6)),
+        RebootOption("fastboot", stringResource(R.string.reboot_fastboot), MiuixIcons.Useful.Play, Color(0xFF4F46E5)),
+        RebootOption("fastbootd", stringResource(R.string.reboot_fastbootd), MiuixIcons.Useful.Update, Color(0xFF7C3AED)),
+        RebootOption("recovery", stringResource(R.string.reboot_recovery), MiuixIcons.Useful.Confirm, Color(0xFF10B981)),
+        RebootOption("poweroff", stringResource(R.string.reboot_poweroff), MiuixIcons.Useful.Cancel, Color(0xFFEF4444))
     )
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEach { (mode, label) ->
-            Button(
-                onClick = { onPick(mode) },
+        options.forEach { option ->
+            Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .border(1.dp, Color(0xFFE8EFF9), RoundedCornerShape(16.dp)),
+                cornerRadius = 16.dp,
+                pressFeedbackType = PressFeedbackType.Sink,
+                onClick = { onPick(option.mode) }
             ) {
-                Text(
-                    text = label,
-                    color = MiuixTheme.colorScheme.onPrimary,
-                    fontSize = 15.sp
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(option.accent.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = option.icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = option.accent
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = option.label,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF0B1526),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "›",
+                        fontSize = 20.sp,
+                        color = Color(0xFFB6C2D3)
+                    )
+                }
             }
         }
     }
@@ -1409,16 +1850,16 @@ private fun RebootChoices(onPick: (String) -> Unit) {
  */
 @Composable
 private fun mtkLightColors(): Colors = lightColorScheme(
-    primary = Color(0xFF2563EB),
+    primary = Color(0xFF2F6BFF),
     onPrimary = Color.White,
-    secondary = Color(0xFF16A34A),
+    secondary = Color(0xFF10B981),
     onSecondary = Color.White,
-    background = Color(0xFFF5F7FA),
-    onBackground = Color(0xFF14161E),
-    onBackgroundVariant = Color(0xFF6B7280),
+    background = Color(0xFFF5F7FC),
+    onBackground = Color(0xFF0B1526),
+    onBackgroundVariant = Color(0xFF6B7A90),
     surface = Color.White,
-    onSurface = Color(0xFF14161E),
-    surfaceVariant = Color(0xFFEEF0F4),
-    outline = Color(0xFFDADCE0),
-    dividerLine = Color(0xFFE5E7EB),
+    onSurface = Color(0xFF0B1526),
+    surfaceVariant = Color(0xFFEEF3FB),
+    outline = Color(0xFFE2E8F3),
+    dividerLine = Color(0xFFE8EEF7),
 )
