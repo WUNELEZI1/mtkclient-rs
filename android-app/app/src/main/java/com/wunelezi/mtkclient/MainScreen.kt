@@ -123,7 +123,7 @@ fun MainScreen(ctl: MtkController) {
 
     var dialog by remember { mutableStateOf<DialogId?>(null) }
     val dialogVisible = remember { mutableStateOf(false) }
-    var showAbout by remember { mutableStateOf(false) }
+    val aboutVisible = remember { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     // Hoisted so switching destinations does not reset the reading position.
     val homeScroll = rememberScrollState()
@@ -181,7 +181,7 @@ fun MainScreen(ctl: MtkController) {
                 MtkTopBar(
                     tab = tab,
                     onRefresh = { ctl.refresh() },
-                    onAbout = { showAbout = true }
+                    onAbout = { aboutVisible.value = true }
                 )
             },
             containerColor = Color.Transparent,
@@ -366,32 +366,55 @@ fun MainScreen(ctl: MtkController) {
             }
         }
 
-        if (showAbout) {
-            val aboutVisible = remember { mutableStateOf(true) }
-            SuperDialog(
-                show = aboutVisible,
-                title = stringResource(R.string.about_title),
-                summary = stringResource(R.string.about_summary, state.rustVersion),
-                onDismissRequest = { showAbout = false }
-            ) {
-                Column(Modifier.fillMaxWidth()) {
+        SuperDialog(
+            show = aboutVisible,
+            title = stringResource(R.string.about_title),
+            summary = stringResource(R.string.about_summary, state.rustVersion),
+            onDismissRequest = { aboutVisible.value = false }
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                Text(
+                    text = stringResource(R.string.about_body),
+                    fontSize = 13.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    lineHeight = 19.sp
+                )
+                Spacer(Modifier.height(12.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFFF2F6FC))
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
                     Text(
-                        text = stringResource(R.string.about_body, state.workDir),
-                        fontSize = 13.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        lineHeight = 19.sp
+                        text = stringResource(R.string.about_work_dir),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF8794A8)
                     )
-                    Spacer(Modifier.height(14.dp))
-                    Button(
-                        onClick = { showAbout = false },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = stringResource(R.string.close),
-                            color = MiuixTheme.colorScheme.onPrimary,
-                            fontSize = 15.sp
-                        )
-                    }
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = state.workDir,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = Color(0xFF334155),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Button(
+                    onClick = { aboutVisible.value = false },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.close),
+                        color = MiuixTheme.colorScheme.onPrimary,
+                        fontSize = 15.sp
+                    )
                 }
             }
         }

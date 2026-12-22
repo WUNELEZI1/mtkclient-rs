@@ -109,7 +109,8 @@
     <!-- 关于 -->
     <string name="about_title">关于</string>
     <string name="about_summary">MTK 工具箱 · Rust 内核 %1$s</string>
-    <string name="about_body">通过 OTG 直连联发科 BROM / Preloader，支持分区表读写、分区读写擦除、解锁与转储。\n\n工作目录：%1$s</string>
+    <string name="about_body">通过 OTG 直连联发科 BROM / Preloader，支持分区表读写、分区读写擦除、解锁与转储。</string>
+    <string name="about_work_dir">工作目录</string>
     <string name="close">关闭</string>
 
     <!-- 重启选项 -->

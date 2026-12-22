@@ -63,4 +63,12 @@ class MainScreenSmokeTest {
         compose.onNodeWithContentDescription("主页").performClick()
         compose.onNodeWithText("快捷操作").assertIsDisplayed()
     }
+
+    @Test
+    fun aboutDialogCloseButtonDismissesDialog() {
+        compose.onNodeWithContentDescription("关于").performClick()
+        compose.onNodeWithText("工作目录").assertIsDisplayed()
+        compose.onNodeWithText("关闭").performClick()
+        compose.onNodeWithText("关闭").assertDoesNotExist()
+    }
 }
