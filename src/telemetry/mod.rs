@@ -14,6 +14,7 @@ mod model;
 mod redact;
 mod store;
 mod summary;
+pub mod transport;
 
 // Public surface of the telemetry layer: `open`/`Environment`/`RedactError`/
 // `from_plan` are used by the aggregator side and tests; kept as API even
