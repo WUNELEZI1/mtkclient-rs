@@ -16,23 +16,25 @@ use crate::output::{Envelope, Json, OutputFormat, emit};
 use crate::style::Label;
 use crate::telemetry::{
     CaseRecord, Outcome, build_and_seal, current_environment, from_command, generate_keypair,
-    now_timestamps, store,
+    now_timestamps, store, transport::Transport,
 };
 
 fn usage() -> String {
-    "telemetry <status|on|off|keygen|preview|export|list|clear> [--format text|json]\n\
+    "telemetry <status|on|off|keygen|preview|export|list|send|outbox|clear> [--format text|json]\n\
      \n\
-     Opt-in, local-first usage telemetry. Default OFF. Nothing is sent anywhere\n\
-     in this build: records are redacted and sealed into a local JSONL you can\n\
-     review and delete. See SECURITY notes in the repository.\n\
+     Opt-in, local-first usage telemetry. Default OFF. Nothing is sent over the\n\
+     network in this build: records are redacted, sealed and queued locally for\n\
+     review and deletion. See SECURITY notes in the repository.\n\
      \n\
      Subcommands:\n\
-       status    show opt-in state, key source and data location\n\
+       status    show opt-in state, key source, transport and data location\n\
        on / off  enable or disable local collection\n\
        keygen    generate an X25519 keypair (public to embed, private keep safe)\n\
        preview   print a sample REDACTED plaintext record for review\n\
        export    seal a sample record into the local encrypted JSONL (requires on)\n\
        list      count locally sealed envelopes\n\
+       send      deliver pending envelopes via the active transport (stub: local only)\n\
+       outbox    show outbox queue state\n\
        clear     delete all local telemetry data\n\
      \n\
      Options:\n\
@@ -93,8 +95,18 @@ fn text_status() -> String {
         "configured"
     };
     let count = store::read_envelopes().map(|v| v.len()).unwrap_or(0);
+    let outbox = crate::telemetry::transport::read_outbox()
+        .map(|v| v.len())
+        .unwrap_or(0);
+    let transport = crate::telemetry::transport::active_transport();
+    let endpoint_line = match crate::telemetry::transport::configured_endpoint() {
+        Some(url) => format!("future endpoint configured (stub, inactive): {url}\n"),
+        None => String::new(),
+    };
     format!(
-        "telemetry: {state}\nkey: {key}\ndata: {}\nsealed envelopes: {count}\nnote: M4.1 is local-only; no network upload.",
+        "telemetry: {state}\nkey: {key}\ntransport: {} (network={})\ndata: {}\nsealed envelopes: {count}\noutbox entries: {outbox}\n{endpoint_line}note: stub transport only; no network upload.",
+        transport.name(),
+        transport.is_network(),
         store::store_path()
     )
 }
@@ -138,6 +150,11 @@ pub fn cmd_telemetry(args: &[String], root_format: OutputFormat) -> Result<(), S
                 ),
                 ("data_dir".into(), Json::s(store::store_path())),
                 ("envelopes".into(), Json::n(count)),
+                (
+                    "transport".into(),
+                    Json::s(crate::telemetry::transport::active_transport().name()),
+                ),
+                ("network".into(), Json::b(false)),
             ]);
             emit_result(
                 "telemetry-status",
@@ -236,6 +253,59 @@ pub fn cmd_telemetry(args: &[String], root_format: OutputFormat) -> Result<(), S
             );
             Ok(())
         }
+        "send" => {
+            if !store::is_opted_in() {
+                emit_err(
+                    "telemetry-send",
+                    format,
+                    "telemetry is off; run `telemetry on` first (default is off)",
+                );
+                return Ok(());
+            }
+            let envelopes = store::read_envelopes()?;
+            let transport = crate::telemetry::transport::active_transport();
+            let mut queued = 0usize;
+            let mut last_outcome = "";
+            for env in &envelopes {
+                let outcome = transport.submit(env)?;
+                last_outcome = outcome.as_str();
+                if outcome == crate::telemetry::transport::SubmitOutcome::QueuedLocally {
+                    queued += 1;
+                }
+            }
+            eprintln!(
+                "{}",
+                Label::Warn.plain("stub transport: queued locally, no network upload (cloud backend not configured)")
+            );
+            emit_result(
+                "telemetry-send",
+                format,
+                format!(
+                    "{queued} envelope(s) queued via {} (outcome={last_outcome}, no network)",
+                    transport.name()
+                ),
+                Some(("queued", Json::n(queued))),
+            );
+            Ok(())
+        }
+        "outbox" => {
+            let entries = crate::telemetry::transport::read_outbox()?;
+            let data = crate::output::json_object(&[
+                (
+                    "transport".into(),
+                    Json::s(crate::telemetry::transport::active_transport().name()),
+                ),
+                ("entries".into(), Json::n(entries.len())),
+                ("network".into(), Json::b(false)),
+            ]);
+            emit_result(
+                "telemetry-outbox",
+                format,
+                format!("{} outbox entries (stub, no network)", entries.len()),
+                Some(("outbox", Json::raw(data))),
+            );
+            Ok(())
+        }
         "clear" => {
             store::clear()?;
             emit_result(
@@ -262,7 +332,7 @@ mod tests {
     fn usage_lists_all_subcommands() {
         let u = usage();
         for s in [
-            "status", "on", "off", "keygen", "preview", "export", "list", "clear",
+            "status", "on", "off", "keygen", "preview", "export", "list", "send", "outbox", "clear",
         ] {
             assert!(u.contains(s), "usage missing {s}");
         }

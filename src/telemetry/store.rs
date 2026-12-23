@@ -62,12 +62,15 @@ pub fn read_envelopes() -> Result<Vec<SealedEnvelope>, String> {
     Ok(out)
 }
 
-/// Remove all local telemetry data (consent + exports). Idempotent.
+/// Remove all local telemetry data (consent + exports + outbox). Idempotent.
 pub fn clear() -> Result<(), String> {
     let dir = store_dir();
     if !dir.exists() {
         return Ok(());
     }
+    // Also clear the outbox through the transport layer (same directory, but
+    // kept explicit so both layers own their own files).
+    super::transport::clear_outbox()?;
     fs::remove_dir_all(&dir).map_err(|e| format!("cannot clear telemetry data: {e}"))
 }
 
