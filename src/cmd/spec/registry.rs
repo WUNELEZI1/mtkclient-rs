@@ -279,6 +279,14 @@ pub static COMMANDS: &[CommandSpec] = &[
         summary: "Opt-in local case records: status/on/off/keygen/preview/export/list/clear (local-only, no network)",
     },
     CommandSpec {
+        name: "remote",
+        aliases: &["remote-selftest"],
+        group: CommandGroup::Offline,
+        risk: RiskTier::Safe,
+        audience: Audience::Developer,
+        summary: "M5 remote-flash reliability protocol: status/selftest (offline, no network or device I/O)",
+    },
+    CommandSpec {
         name: "cases",
         aliases: &["case-reason"],
         group: CommandGroup::Offline,

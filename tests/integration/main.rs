@@ -14,5 +14,6 @@ mod mock_device;
 
 mod cases;
 mod cli_contract;
+mod remote;
 mod simulation;
 mod telemetry;
