@@ -12,6 +12,7 @@ pub use logging::{
 mod app;
 mod auth;
 mod cancel;
+mod cases;
 mod cmd;
 mod color;
 mod compress;

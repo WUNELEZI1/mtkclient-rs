@@ -336,6 +336,12 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         return crate::recipe::cli::cmd_recipe(&app_config.cmd_args, app_config.output_format)
             .map_err(|e| e.to_string().into());
     }
+    // M6 case reasoning: offline deterministic recommendations from de-identified
+    // case records. Intercepted before handshake; no device I/O, no network.
+    if cmd == "cases" {
+        return crate::cases::cli::cmd_cases(&app_config.cmd_args, app_config.output_format)
+            .map_err(|e| e.to_string().into());
+    }
     // M4.1 opt-in local telemetry: status/on/off/keygen/preview/export/list/clear.
     // Fully offline; intercepted before handshake, no device I/O.
     if cmd == "telemetry" {

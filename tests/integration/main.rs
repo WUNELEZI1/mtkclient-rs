@@ -12,6 +12,7 @@
 #[path = "../mock_device.rs"]
 mod mock_device;
 
+mod cases;
 mod cli_contract;
 mod simulation;
 mod telemetry;
