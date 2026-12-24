@@ -1,19 +1,21 @@
-//! ECIES sealed envelopes for telemetry (M4.1): X25519 + HKDF + AES-256-GCM.
+//! ECIES sealed envelopes for telemetry (M4.1/M4.3): X25519 + HKDF + AES-256-GCM.
 //!
-//! Flow (see develop/INNOVATION_PLAN.md section 21):
+//! Flow (see develop/INNOVATION_PLAN.md sections 21, 25):
 //! - Client generates an ephemeral X25519 key each time (forward secrecy),
 //!   derives a shared secret with the embedded recipient public key, runs
 //!   HKDF-SHA256 to get a 32-byte AES key, and encrypts with AES-256-GCM.
-//! - The envelope carries only the ephemeral public key, nonce, and ciphertext;
-//!   the recipient private key never appears in the client binary.
-//! - `tag` verification detects tampering; AAD binds the schema version.
+//! - The envelope carries only the key id, ephemeral public key, nonce, and
+//!   ciphertext; the recipient private key never appears in the client binary.
+//! - `tag` verification detects tampering; AAD binds schema version and `kid`
+//!   so a ciphertext cannot be replayed under another key id.
+//! - v1 envelopes (no `kid`, AAD `[1]`) remain decryptable for compatibility.
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
 use getrandom::SysRng;
 use getrandom::rand_core::UnwrapErr;
 use hkdf::Hkdf;
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use x25519_dalek::{EphemeralSecret, PublicKey, SharedSecret, StaticSecret};
 
 /// Fresh CSPRNG source: getrandom 0.4 SysRng wrapped to satisfy CryptoRng.
@@ -21,17 +23,24 @@ fn rng() -> UnwrapErr<SysRng> {
     UnwrapErr(SysRng)
 }
 
-/// Envelope format version, bound into AAD to prevent cross-context replay.
-const ENVELOPE_VERSION: u8 = 1;
+/// Current envelope format version (v2 binds `kid` into AAD).
+const ENVELOPE_VERSION: u8 = 2;
+/// Legacy version without key id, still accepted on decrypt.
+const V1_VERSION: u8 = 1;
 /// HKDF info string domain-separating telemetry from other HKDF uses.
 const HKDF_INFO: &[u8] = b"mtkclient-telemetry-v1";
 const EPK_LEN: usize = 32;
 const NONCE_LEN: usize = 12;
+/// Default key id for the single-key configuration.
+pub const DEFAULT_KID: &str = "k1";
+const MAX_KID_LEN: usize = 32;
 
 /// Result of sealing: everything the recipient needs, all public.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SealedEnvelope {
     pub version: u8,
+    /// Recipient key identifier, bound into AAD in v2.
+    pub kid: String,
     /// Ephemeral public key (32 bytes, hex).
     pub epk_hex: String,
     /// GCM nonce (12 bytes, hex).
@@ -45,6 +54,7 @@ impl SealedEnvelope {
     pub fn to_json(&self) -> String {
         crate::output::json_object(&[
             ("v".into(), crate::output::Json::n(self.version)),
+            ("kid".into(), crate::output::Json::s(&self.kid)),
             ("epk".into(), crate::output::Json::s(&self.epk_hex)),
             ("nonce".into(), crate::output::Json::s(&self.nonce_hex)),
             ("ct".into(), crate::output::Json::s(&self.ciphertext_hex)),
@@ -55,6 +65,12 @@ impl SealedEnvelope {
     pub fn from_json(line: &str) -> Result<Self, String> {
         let v = json_field(line, "v").ok_or("missing v")?;
         let version: u8 = v.parse().map_err(|_| "invalid v")?;
+        let kid = match json_field(line, "kid") {
+            Some(k) => k,
+            None if version == V1_VERSION => DEFAULT_KID.to_string(),
+            None => return Err("missing kid".into()),
+        };
+        validate_kid(&kid)?;
         let epk_hex = json_field(line, "epk").ok_or("missing epk")?;
         let nonce_hex = json_field(line, "nonce").ok_or("missing nonce")?;
         let ciphertext_hex = json_field(line, "ct").ok_or("missing ct")?;
@@ -72,11 +88,45 @@ impl SealedEnvelope {
         }
         Ok(Self {
             version,
+            kid,
             epk_hex,
             nonce_hex,
             ciphertext_hex,
         })
     }
+}
+
+/// Reject kid values that are empty, oversized, or outside a safe ASCII token
+/// alphabet (prevents JSON/protocol injection through the environment).
+pub fn validate_kid(kid: &str) -> Result<(), String> {
+    if kid.is_empty() || kid.len() > MAX_KID_LEN {
+        return Err("invalid kid length".into());
+    }
+    if !kid
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        return Err("invalid kid character".into());
+    }
+    Ok(())
+}
+
+/// Build the AAD that authenticates version and (for v2) the key id.
+fn aad_for(version: u8, kid: &str) -> Vec<u8> {
+    if version == V1_VERSION {
+        return vec![V1_VERSION];
+    }
+    let mut aad = Vec::with_capacity(1 + kid.len());
+    aad.push(version);
+    aad.extend_from_slice(kid.as_bytes());
+    aad
+}
+
+/// Short public-key fingerprint (SHA-256, first 8 bytes hex) for out-of-band
+/// pinning. Publish this in README/docs so a tampered binary is detectable.
+pub fn fingerprint(pk: &[u8; 32]) -> String {
+    let digest = Sha256::digest(pk);
+    hex_encode(&digest[..8])
 }
 
 /// Minimal JSON string-field extractor (strict JSON produced by our own
@@ -105,8 +155,19 @@ fn derive_key(shared: &SharedSecret) -> Result<[u8; 32], String> {
     Ok(key)
 }
 
-/// Seal plaintext for a recipient public key (32 bytes raw).
+/// Seal plaintext for a recipient public key using the default key id.
+#[allow(dead_code)] // Public telemetry API surface; production uses seal_with_kid.
 pub fn seal(plaintext: &[u8], recipient_pk: &[u8; 32]) -> Result<SealedEnvelope, String> {
+    seal_with_kid(plaintext, recipient_pk, DEFAULT_KID)
+}
+
+/// Seal plaintext for a specific recipient key id, binding `kid` into AAD.
+pub fn seal_with_kid(
+    plaintext: &[u8],
+    recipient_pk: &[u8; 32],
+    kid: &str,
+) -> Result<SealedEnvelope, String> {
+    validate_kid(kid)?;
     let recipient = PublicKey::from(*recipient_pk);
     let esk = EphemeralSecret::random_from_rng(&mut rng());
     let epk = PublicKey::from(&esk);
@@ -119,8 +180,8 @@ pub fn seal(plaintext: &[u8], recipient_pk: &[u8; 32]) -> Result<SealedEnvelope,
     getrandom::fill(&mut nonce_bytes).map_err(|_| "RNG failure".to_string())?;
     let nonce = Nonce::from(nonce_bytes);
 
-    // AAD binds version so an envelope cannot be replayed under another schema.
-    let aad = [ENVELOPE_VERSION];
+    // AAD binds version and kid so an envelope cannot be replayed under another key.
+    let aad = aad_for(ENVELOPE_VERSION, kid);
     let ciphertext = cipher
         .encrypt(
             &nonce,
@@ -133,20 +194,22 @@ pub fn seal(plaintext: &[u8], recipient_pk: &[u8; 32]) -> Result<SealedEnvelope,
 
     Ok(SealedEnvelope {
         version: ENVELOPE_VERSION,
+        kid: kid.to_string(),
         epk_hex: hex_encode(epk.as_bytes()),
         nonce_hex: hex_encode(&nonce_bytes),
         ciphertext_hex: hex_encode(&ciphertext),
     })
 }
 
-/// Open a sealed envelope with the recipient private key (32 bytes raw).
+/// Open a sealed envelope with the matching recipient private key (32 bytes raw).
 /// Provided for the aggregator side and for round-trip tests; the client never
-/// holds a private key.
+/// holds a private key. Legacy v1 envelopes are accepted with their original AAD.
 #[allow(dead_code)]
 pub fn open(envelope: &SealedEnvelope, recipient_sk: &[u8; 32]) -> Result<Vec<u8>, String> {
-    if envelope.version != ENVELOPE_VERSION {
+    if envelope.version != ENVELOPE_VERSION && envelope.version != V1_VERSION {
         return Err(format!("unsupported envelope version {}", envelope.version));
     }
+    validate_kid(&envelope.kid)?;
     let epk_bytes: [u8; EPK_LEN] = hex_decode(&envelope.epk_hex)
         .and_then(|v| v.try_into().ok())
         .ok_or("bad epk")?;
@@ -161,7 +224,7 @@ pub fn open(envelope: &SealedEnvelope, recipient_sk: &[u8; 32]) -> Result<Vec<u8
     let key = derive_key(&shared)?;
     let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| "AES key init failed".to_string())?;
     let nonce = Nonce::from(nonce_bytes);
-    let aad = [ENVELOPE_VERSION];
+    let aad = aad_for(envelope.version, &envelope.kid);
     cipher
         .decrypt(
             &nonce,
@@ -277,5 +340,68 @@ mod tests {
         let b = seal(b"x", &pk).unwrap();
         assert_ne!(a.epk_hex, b.epk_hex);
         assert_ne!(a.nonce_hex, b.nonce_hex);
+    }
+
+    #[test]
+    fn kid_is_bound_to_aad() {
+        let (sk_hex, pk_hex) = generate_keypair();
+        let sk = parse_key_hex(&sk_hex).unwrap();
+        let pk = parse_key_hex(&pk_hex).unwrap();
+        let mut env = seal_with_kid(b"rotation", &pk, "k2").unwrap();
+        assert_eq!(env.version, ENVELOPE_VERSION);
+        assert_eq!(env.kid, "k2");
+        assert_eq!(open(&env, &sk).unwrap(), b"rotation");
+        env.kid = "k1".into();
+        assert!(open(&env, &sk).is_err(), "kid tamper must fail GCM tag");
+    }
+
+    #[test]
+    fn legacy_v1_envelope_still_opens() {
+        let (sk_hex, pk_hex) = generate_keypair();
+        let sk = parse_key_hex(&sk_hex).unwrap();
+        let pk = parse_key_hex(&pk_hex).unwrap();
+        let esk = EphemeralSecret::random_from_rng(&mut rng());
+        let epk = PublicKey::from(&esk);
+        let key = derive_key(&esk.diffie_hellman(&PublicKey::from(pk))).unwrap();
+        let cipher = Aes256Gcm::new_from_slice(&key).unwrap();
+        let mut nonce_bytes = [0u8; NONCE_LEN];
+        getrandom::fill(&mut nonce_bytes).unwrap();
+        let ct = cipher
+            .encrypt(
+                &Nonce::from(nonce_bytes),
+                Payload {
+                    msg: b"legacy",
+                    aad: &[V1_VERSION],
+                },
+            )
+            .unwrap();
+        let legacy = SealedEnvelope {
+            version: V1_VERSION,
+            kid: DEFAULT_KID.to_string(),
+            epk_hex: hex_encode(epk.as_bytes()),
+            nonce_hex: hex_encode(&nonce_bytes),
+            ciphertext_hex: hex_encode(&ct),
+        };
+        let parsed = SealedEnvelope::from_json(&legacy.to_json()).unwrap();
+        assert_eq!(parsed, legacy);
+        assert_eq!(open(&parsed, &sk).unwrap(), b"legacy");
+    }
+
+    #[test]
+    fn invalid_kid_is_rejected() {
+        assert!(validate_kid("").is_err());
+        assert!(validate_kid("k1:evil").is_err());
+        assert!(validate_kid(&"a".repeat(MAX_KID_LEN + 1)).is_err());
+        assert!(validate_kid("rot_2026-Q1").is_ok());
+    }
+
+    #[test]
+    fn fingerprint_is_stable_and_short() {
+        let (_, pk_hex) = generate_keypair();
+        let pk = parse_key_hex(&pk_hex).unwrap();
+        let fp = fingerprint(&pk);
+        assert_eq!(fp.len(), 16);
+        assert_eq!(fp, fingerprint(&pk));
+        assert_ne!(fp, fingerprint(&[0u8; 32]));
     }
 }

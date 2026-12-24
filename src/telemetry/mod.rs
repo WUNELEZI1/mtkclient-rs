@@ -20,7 +20,10 @@ pub mod transport;
 // `from_plan` are used by the aggregator side and tests; kept as API even
 // though the client build only calls a subset (matches core/mod.rs convention).
 #[allow(unused_imports)]
-pub use crypto::{SealedEnvelope, generate_keypair, open, parse_key_hex, seal};
+pub use crypto::{
+    DEFAULT_KID, SealedEnvelope, fingerprint, generate_keypair, open, parse_key_hex, seal,
+    seal_with_kid, validate_kid,
+};
 #[allow(unused_imports)]
 pub use model::{CaseRecord, CaseTitle, Environment, HostOs, Outcome};
 #[allow(unused_imports)]
@@ -32,6 +35,10 @@ pub use summary::{from_command, from_plan};
 /// In production the developer embeds their own key via `telemetry keygen`;
 /// this override lets the key be supplied without recompiling.
 pub const PUBKEY_ENV: &str = "MTK_TELEMETRY_PUBKEY";
+/// Environment variable selecting the active key id for rotation.
+pub const KID_ENV: &str = "MTK_TELEMETRY_PUBKEY_KID";
+/// Environment variable carrying a key ring as `kid=hex,kid=hex`.
+pub const KEYRING_ENV: &str = "MTK_TELEMETRY_PUBKEYS";
 
 /// Placeholder recipient public key (all zero bytes). It is intentionally
 /// NOT a usable recipient: sealing works for tests, but only the matching
@@ -40,10 +47,55 @@ pub const PUBKEY_ENV: &str = "MTK_TELEMETRY_PUBKEY";
 pub const PLACEHOLDER_PUBKEY_HEX: &str =
     "0000000000000000000000000000000000000000000000000000000000000000";
 
-/// Resolve the recipient public key: env override, else the embedded key.
+/// Resolve the active recipient key id (validated safe ASCII token).
+pub fn recipient_kid() -> Result<String, String> {
+    let kid = std::env::var(KID_ENV).unwrap_or_else(|_| DEFAULT_KID.to_string());
+    validate_kid(&kid)?;
+    Ok(kid)
+}
+
+/// Parse `kid=hex,kid=hex` key ring text (pure, environment-independent).
+pub fn parse_keyring(raw: &str) -> Result<Vec<(String, [u8; 32])>, String> {
+    let mut out = Vec::new();
+    for entry in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        let (kid, hex) = entry
+            .split_once('=')
+            .ok_or("invalid keyring entry: expected kid=hex")?;
+        let kid = kid.trim();
+        let hex = hex.trim();
+        validate_kid(kid)?;
+        let pk = parse_key_hex(hex)?;
+        out.push((kid.to_string(), pk));
+    }
+    Ok(out)
+}
+
+/// Parse `kid=hex,kid=hex` key ring from the environment.
+pub fn keyring_from_env() -> Result<Vec<(String, [u8; 32])>, String> {
+    match std::env::var(KEYRING_ENV) {
+        Ok(raw) => parse_keyring(&raw),
+        Err(_) => Ok(Vec::new()),
+    }
+}
+
+/// Resolve the recipient public key: explicit env override, key ring entry for
+/// the active kid, else the embedded placeholder.
 pub fn recipient_pubkey() -> Result<[u8; 32], String> {
-    let hex = std::env::var(PUBKEY_ENV).unwrap_or_else(|_| PLACEHOLDER_PUBKEY_HEX.to_string());
-    parse_key_hex(&hex)
+    if let Ok(hex) = std::env::var(PUBKEY_ENV) {
+        return parse_key_hex(&hex);
+    }
+    let kid = recipient_kid()?;
+    for (k, pk) in keyring_from_env()? {
+        if k == kid {
+            return Ok(pk);
+        }
+    }
+    parse_key_hex(PLACEHOLDER_PUBKEY_HEX)
+}
+
+/// Short public fingerprint of the active recipient key for pinning docs.
+pub fn recipient_fingerprint() -> Result<String, String> {
+    Ok(fingerprint(&recipient_pubkey()?))
 }
 
 /// Whether the resolved key is the non-production placeholder.
@@ -62,7 +114,8 @@ pub fn build_and_seal(record: &CaseRecord) -> Result<SealedEnvelope, String> {
     validate(record).map_err(|e| e.to_string())?;
     let plaintext = record.to_json();
     let pk = recipient_pubkey()?;
-    seal(plaintext.as_bytes(), &pk)
+    let kid = recipient_kid()?;
+    seal_with_kid(plaintext.as_bytes(), &pk, &kid)
 }
 
 /// Build a UTC timestamp pair: unix seconds + minute-precision ISO-8601.
@@ -121,5 +174,26 @@ mod tests {
     fn placeholder_detection() {
         assert!(using_placeholder_key());
         assert!(recipient_pubkey().is_ok());
+        assert_eq!(recipient_fingerprint().unwrap(), fingerprint(&[0u8; 32]));
+    }
+
+    #[test]
+    fn keyring_parser_accepts_multiple_keys() {
+        let (_, pk_a) = generate_keypair();
+        let (_, pk_b) = generate_keypair();
+        let raw = format!("k1={pk_a}, rot_2026={pk_b}");
+        let ring = parse_keyring(&raw).unwrap();
+        assert_eq!(ring.len(), 2);
+        assert_eq!(ring[0].0, "k1");
+        assert_eq!(ring[0].1, parse_key_hex(&pk_a).unwrap());
+        assert_eq!(ring[1].0, "rot_2026");
+        assert_eq!(ring[1].1, parse_key_hex(&pk_b).unwrap());
+    }
+
+    #[test]
+    fn keyring_parser_rejects_bad_entries() {
+        assert!(parse_keyring("just_a_hex").is_err());
+        assert!(parse_keyring("bad!kid=00").is_err());
+        assert!(parse_keyring("k1=nothex").is_err());
     }
 }

@@ -69,7 +69,7 @@ pub fn set_force_color(on: Option<bool>) {
 
 /// Whether ANSI colors should be emitted right now.
 ///
-/// - Explicit override wins (see [`set_force_color`]).
+/// - Explicit override wins (see `set_force_color`).
 /// - `NO_COLOR` set to a non-empty value disables colors (NO_COLOR spec).
 /// - A non-TTY stdout disables colors, so redirected / piped / GUI output is
 ///   always clean text.
