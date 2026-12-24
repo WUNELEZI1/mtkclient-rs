@@ -7,6 +7,7 @@
 //!   telemetry preview         show a sample redacted plaintext record (review)
 //!   telemetry export          seal a sample record into local JSONL (opt-in)
 //!   telemetry list            count locally sealed envelopes
+//!   telemetry plan            show the Worker delivery plan (dry-run, no I/O)
 //!   telemetry clear           delete all local telemetry data
 //!
 //! No network. Envelopes are only written locally; a future milestone adds the
@@ -20,14 +21,14 @@ use crate::telemetry::{
 };
 
 fn usage() -> String {
-    "telemetry <status|on|off|keygen|preview|export|list|send|outbox|clear> [--format text|json]\n\
+    "telemetry <status|on|off|keygen|preview|export|list|send|outbox|plan|clear> [--format text|json]\n\
      \n\
      Opt-in, local-first usage telemetry. Default OFF. Nothing is sent over the\n\
      network in this build: records are redacted, sealed and queued locally for\n\
      review and deletion. See SECURITY notes in the repository.\n\
      \n\
      Subcommands:\n\
-       status    show opt-in state, key source, transport and data location\n\
+       status    show opt-in state, key fingerprint, transport and data location\n\
        on / off  enable or disable local collection\n\
        keygen    generate an X25519 keypair (public to embed, private keep safe)\n\
        preview   print a sample REDACTED plaintext record for review\n\
@@ -35,6 +36,7 @@ fn usage() -> String {
        list      count locally sealed envelopes\n\
        send      deliver pending envelopes via the active transport (stub: local only)\n\
        outbox    show outbox queue state\n\
+       plan      show the Worker delivery plan for a sample envelope (dry-run)\n\
        clear     delete all local telemetry data\n\
      \n\
      Options:\n\
@@ -90,9 +92,11 @@ fn text_status() -> String {
     let opted = store::is_opted_in();
     let state = if opted { "on" } else { "off" };
     let key = if crate::telemetry::using_placeholder_key() {
-        "placeholder (set MTK_TELEMETRY_PUBKEY or embed a real key)"
+        "placeholder (set MTK_TELEMETRY_PUBKEY or embed a real key)".to_string()
     } else {
-        "configured"
+        let kid = crate::telemetry::recipient_kid().unwrap_or_else(|_| "k1".into());
+        let fp = crate::telemetry::recipient_fingerprint().unwrap_or_default();
+        format!("configured (kid={kid}, fp={fp})")
     };
     let count = store::read_envelopes().map(|v| v.len()).unwrap_or(0);
     let outbox = crate::telemetry::transport::read_outbox()
@@ -148,6 +152,14 @@ pub fn cmd_telemetry(args: &[String], root_format: OutputFormat) -> Result<(), S
                     "placeholder_key".into(),
                     Json::b(crate::telemetry::using_placeholder_key()),
                 ),
+                (
+                    "key_kid".into(),
+                    Json::s(crate::telemetry::recipient_kid().unwrap_or_else(|_| "k1".into())),
+                ),
+                (
+                    "key_fingerprint".into(),
+                    Json::s(crate::telemetry::recipient_fingerprint().unwrap_or_default()),
+                ),
                 ("data_dir".into(), Json::s(store::store_path())),
                 ("envelopes".into(), Json::n(count)),
                 (
@@ -155,6 +167,13 @@ pub fn cmd_telemetry(args: &[String], root_format: OutputFormat) -> Result<(), S
                     Json::s(crate::telemetry::transport::active_transport().name()),
                 ),
                 ("network".into(), Json::b(false)),
+                (
+                    "endpoint".into(),
+                    match crate::telemetry::transport::configured_endpoint() {
+                        Some(url) => Json::s(url),
+                        None => Json::raw("null"),
+                    },
+                ),
             ]);
             emit_result(
                 "telemetry-status",
@@ -180,18 +199,26 @@ pub fn cmd_telemetry(args: &[String], root_format: OutputFormat) -> Result<(), S
         }
         "keygen" => {
             let (sk, pk) = generate_keypair();
+            let pk_bytes = crate::telemetry::parse_key_hex(&pk)?;
+            let fp = crate::telemetry::fingerprint(&pk_bytes);
             // Private key goes to stderr (not the data stream); never logged.
             eprintln!(
                 "{}",
                 Label::Warn.plain("private key (save in secrets, NEVER in the binary or repo):")
             );
             eprintln!("{sk}");
-            let text = format!("public key (embed in tool or set MTK_TELEMETRY_PUBKEY):\n{pk}");
+            let text = format!(
+                "public key (embed in tool or set MTK_TELEMETRY_PUBKEY):\n{pk}\nfingerprint (pin in docs): {fp}"
+            );
+            let data = crate::output::json_object(&[
+                ("public_key".into(), Json::s(&pk)),
+                ("fingerprint".into(), Json::s(&fp)),
+            ]);
             emit_result(
                 "telemetry-keygen",
                 format,
                 text,
-                Some(("public_key", Json::s(&pk))),
+                Some(("keypair", Json::raw(data))),
             );
             Ok(())
         }
@@ -269,13 +296,17 @@ pub fn cmd_telemetry(args: &[String], root_format: OutputFormat) -> Result<(), S
             for env in &envelopes {
                 let outcome = transport.submit(env)?;
                 last_outcome = outcome.as_str();
-                if outcome == crate::telemetry::transport::SubmitOutcome::QueuedLocally {
+                if outcome == crate::telemetry::transport::SubmitOutcome::QueuedLocally
+                    || outcome == crate::telemetry::transport::SubmitOutcome::PlannedForWorker
+                {
                     queued += 1;
                 }
             }
             eprintln!(
                 "{}",
-                Label::Warn.plain("stub transport: queued locally, no network upload (cloud backend not configured)")
+                Label::Warn.plain(
+                    "stub transport: queued locally, no network upload (cloud backend not configured)"
+                )
             );
             emit_result(
                 "telemetry-send",
@@ -288,6 +319,31 @@ pub fn cmd_telemetry(args: &[String], root_format: OutputFormat) -> Result<(), S
             );
             Ok(())
         }
+        "plan" => match crate::telemetry::transport::WorkerConfig::from_env() {
+            None => {
+                emit_err(
+                    "telemetry-plan",
+                    format,
+                    "no HTTPS endpoint configured (set MTK_TELEMETRY_ENDPOINT)",
+                );
+                Ok(())
+            }
+            Some(cfg) => {
+                let env = build_and_seal(&sample_record())?;
+                let plan = crate::telemetry::transport::DeliveryPlan::new(&cfg, &env)?;
+                let json = plan.to_json();
+                emit_result(
+                    "telemetry-plan",
+                    format,
+                    format!(
+                        "dry-run plan: POST {} (kid={}, body={}B, no network)",
+                        plan.endpoint, plan.kid, plan.body_len
+                    ),
+                    Some(("plan", Json::raw(json))),
+                );
+                Ok(())
+            }
+        },
         "outbox" => {
             let entries = crate::telemetry::transport::read_outbox()?;
             let data = crate::output::json_object(&[
@@ -332,7 +388,8 @@ mod tests {
     fn usage_lists_all_subcommands() {
         let u = usage();
         for s in [
-            "status", "on", "off", "keygen", "preview", "export", "list", "send", "outbox", "clear",
+            "status", "on", "off", "keygen", "preview", "export", "list", "send", "outbox", "plan",
+            "clear",
         ] {
             assert!(u.contains(s), "usage missing {s}");
         }

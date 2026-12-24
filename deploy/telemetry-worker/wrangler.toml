@@ -1,0 +1,33 @@
+# Cloudflare Worker stub for mtkclient-rs telemetry relay (M4.3).
+# All deployment-specific values are placeholders; fill them locally and never
+# commit real account IDs, namespace IDs, secrets or data-repo names.
+
+name = "mtk-telemetry-relay-stub"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# Privacy: Cloudflare Workers Logs are enabled by default for new Workers.
+# Disable them so invocation metadata (IP, timestamp, request size) is not stored.
+[observability]
+enabled = false
+redact_query_string = true
+
+# Bind a KV namespace created with: npx wrangler kv namespace create ENVELOPES
+# Replace the placeholder id below with your own namespace id.
+[[kv_namespaces]]
+binding = "ENVELOPES"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+[vars]
+# Maximum accepted sealed-envelope body in bytes (client default is 64 KiB).
+MAX_BODY_BYTES = "65536"
+# Optional: set to "1" to require the shared secret header.
+REQUIRE_AUTH = "0"
+# Header name carrying the shared secret (value itself goes in `wrangler secret`).
+AUTH_HEADER = "Authorization"
+
+# Secrets (NEVER commit real values):
+#   npx wrangler secret put TELEMETRY_AUTH_SECRET
+#   npx wrangler secret put GITHUB_APP_PRIVATE_KEY   # only if forwarding to GitHub
+#   npx wrangler secret put GITHUB_APP_ID
+#   npx wrangler secret put GITHUB_INSTALLATION_ID
