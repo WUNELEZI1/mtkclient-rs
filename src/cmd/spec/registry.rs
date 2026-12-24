@@ -279,6 +279,14 @@ pub static COMMANDS: &[CommandSpec] = &[
         summary: "Opt-in local case records: status/on/off/keygen/preview/export/list/clear (local-only, no network)",
     },
     CommandSpec {
+        name: "cases",
+        aliases: &["case-reason"],
+        group: CommandGroup::Offline,
+        risk: RiskTier::Safe,
+        audience: Audience::Both,
+        summary: "M6 deterministic case inference: status/query/import/seed/clear (offline, explainable)",
+    },
+    CommandSpec {
         name: "replay",
         aliases: &["replay-trace"],
         group: CommandGroup::Offline,
