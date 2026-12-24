@@ -336,6 +336,12 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         return crate::recipe::cli::cmd_recipe(&app_config.cmd_args, app_config.output_format)
             .map_err(|e| e.to_string().into());
     }
+    // M5 reliability protocol: offline framing/session/channel selftest (no network,
+    // no device I/O). Intercepted before handshake.
+    if cmd == "remote" {
+        return crate::remote::cli::cmd_remote(&app_config.cmd_args, app_config.output_format)
+            .map_err(|e| e.to_string().into());
+    }
     // M6 case reasoning: offline deterministic recommendations from de-identified
     // case records. Intercepted before handshake; no device I/O, no network.
     if cmd == "cases" {

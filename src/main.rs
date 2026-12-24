@@ -40,6 +40,7 @@ mod planning;
 mod preloader;
 mod progress;
 mod recipe;
+mod remote;
 mod resume;
 mod security;
 mod session;

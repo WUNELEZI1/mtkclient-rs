@@ -22,6 +22,7 @@ pub(crate) const OFFLINE_TOKENS: &[&str] = &[
     "recipe",
     "telemetry",
     "cases",
+    "remote",
     "serial",
     "commands",
     "boot",
