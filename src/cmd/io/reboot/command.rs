@@ -14,6 +14,7 @@ use super::plan::{RebootAction, RebootNotice, plan_reboot};
 ///   reboot recovery                 → reboot to Recovery
 ///   reboot fastbootd                → reboot to fastbootd (userspace fastboot)
 ///   reboot meta                     → reboot to META mode
+///   reboot poweroff                 → power off via DA SHUTDOWN (needs active DA)
 ///   reboot `<mode>` --via `<method>`    → specify the reboot method
 ///
 /// --via options:
@@ -82,9 +83,13 @@ pub fn cmd_reboot(
                 mode = args[i].as_str();
                 i += 1;
             }
+            "poweroff" | "shutdown" | "off" => {
+                mode = "poweroff";
+                i += 1;
+            }
             _ => {
                 return Err(format!(
-                    "Unknown reboot argument: {}. Usage: reboot [system|fastboot|recovery|fastbootd|meta] [--via misc|para|da|xml|preloader]",
+                    "Unknown reboot argument: {}. Usage: reboot [system|fastboot|recovery|fastbootd|meta|poweroff] [--via misc|para|da|xml|preloader]",
                     args[i]
                 )
                 .into());
@@ -201,6 +206,22 @@ pub fn cmd_reboot(
                         "DA reboot failed; re-run this reboot command (it will re-handshake and reload DA before retrying)"
                             .yellow()
                     );
+                }
+            }
+        }
+        RebootAction::PowerOffDaShutdown => {
+            info!("Powering off via DA SHUTDOWN (hasflags=0, bootmode=0)...");
+            match da.da_poweroff() {
+                Ok(_) => {
+                    info!("{}", "Device is powering off...".green());
+                    let _ = da.preloader.device.close_device();
+                    std::thread::sleep(Duration::from_millis(1500));
+                    crate::connection::reset_session();
+                }
+                Err(e) => {
+                    warn!("DA poweroff failed: {}", e);
+                    crate::connection::reset_session();
+                    return Err(format!("DA poweroff failed: {e}").into());
                 }
             }
         }
