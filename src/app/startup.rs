@@ -5,13 +5,13 @@
 //! `main()` that calls [`run`] here.
 
 mod banner;
+mod offline_dispatch;
 mod trace_guard;
 
 use crate::app::TeeLogger;
 use crate::app::TerminalLogger;
 #[cfg(target_os = "windows")]
 use crate::app::check_windows_version;
-use crate::app::cmd_avb_offline;
 #[cfg(target_os = "windows")]
 use crate::app::{SetConsoleCP, SetConsoleOutputCP};
 use crate::color::Colorize;
@@ -282,199 +282,9 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    // Phase E1: heapb8 — offline exploit planning from DA1/DA2 files (no device connection).
-    if cmd == "heapb8" {
-        return crate::cmd::heapb8::cmd_heapb8(&app_config.cmd_args, app_config.exploit)
-            .map_err(|e| e.to_string().into());
-    }
-
-    // Phase U1: genkey — offline RPMB key generation (no device connection needed).
-    if cmd == "genkey" {
-        return crate::cmd::genkey::cmd_genkey(&app_config.cmd_args)
-            .map_err(|e| e.to_string().into());
-    }
-
-    // cryptinfo — offline FBE/metadata encryption triage (no device connection).
-    if cmd == "cryptinfo" {
-        return crate::cmd::cryptinfo::cmd_cryptinfo(&app_config.cmd_args)
-            .map_err(|e| e.to_string().into());
-    }
-
-    // imgcheck — offline pre-flash image sanity check (no device connection).
-    if cmd == "imgcheck" {
-        return crate::cmd::imgcheck::cmd_imgcheck(&app_config.cmd_args)
-            .map_err(|e| e.to_string().into());
-    }
-    // inspect — offline content-based partition role identification (no device).
-    // Reads image bytes and infers function regardless of the file name.
-    if cmd == "inspect" {
-        return crate::cmd::inspect::cmd_inspect(&app_config.cmd_args, app_config.output_format)
-            .map_err(|e| e.to_string().into());
-    }
-    // diff — offline differential-flash index build/check/plan (no device).
-    if cmd == "diff" {
-        return crate::cmd::diff::cmd_diff(&app_config.cmd_args).map_err(|e| e.to_string().into());
-    }
-    // preflight — offline pre-flash health check report (no device).
-    if cmd == "preflight" {
-        return crate::cmd::preflight::cmd_preflight(&app_config.cmd_args)
-            .map_err(|e| e.to_string().into());
-    }
-    // M2.5 intent layer: read-only doctor + advisory fix. Both are intercepted
-    // before USB/DA handshake and never write to a device or bypass auth.
-    if cmd == "doctor" {
-        return crate::cmd::cmd_doctor(&app_config.cmd_args, app_config.expert)
-            .map_err(|e| e.to_string().into());
-    }
-    if cmd == "fix" {
-        return crate::cmd::cmd_fix(&app_config.cmd_args, app_config.expert)
-            .map_err(|e| e.to_string().into());
-    }
-    // M1 declarative recipes: plan/dry-run/apply/status/rollback transaction engine.
-    // Intercepted before handshake; apply enforces the M0 sandbox with no device I/O.
-    if cmd == "recipe" {
-        return crate::recipe::cli::cmd_recipe(&app_config.cmd_args, app_config.output_format)
-            .map_err(|e| e.to_string().into());
-    }
-    // M5 reliability protocol: offline framing/session/channel selftest (no network,
-    // no device I/O). Intercepted before handshake.
-    if cmd == "remote" {
-        return crate::remote::cli::cmd_remote(&app_config.cmd_args, app_config.output_format)
-            .map_err(|e| e.to_string().into());
-    }
-    // M6 case reasoning: offline deterministic recommendations from de-identified
-    // case records. Intercepted before handshake; no device I/O, no network.
-    if cmd == "cases" {
-        return crate::cases::cli::cmd_cases(&app_config.cmd_args, app_config.output_format)
-            .map_err(|e| e.to_string().into());
-    }
-    // M4.1 opt-in local telemetry: status/on/off/keygen/preview/export/list/clear.
-    // Fully offline; intercepted before handshake, no device I/O.
-    if cmd == "telemetry" {
-        return crate::telemetry::cli::cmd_telemetry(
-            &app_config.cmd_args,
-            app_config.output_format,
-        )
-        .map_err(|e| e.to_string().into());
-    }
-    // exploit list|probe|cve — offline catalog + structured diagnosis (no device).
-    if cmd == "exploit" {
-        return crate::cmd::exploit::cmd_exploit(&app_config.cmd_args)
-            .map_err(|e| e.to_string().into());
-    }
-    // strategy — offline multi-planner weighted decision trace (no device).
-    if cmd == "strategy" {
-        return crate::cmd::strategy::cmd_strategy(&app_config.cmd_args)
-            .map_err(|e| e.to_string().into());
-    }
-    // guide — beginner-friendly recipes (offline, no device).
-    if cmd == "guide" {
-        return crate::cmd::guide::cmd_guide(&app_config.cmd_args)
-            .map_err(|e| e.to_string().into());
-    }
-
-    // fs_shell userdata ... --key — offline gate-1 decrypted browsing (no device).
-    // Only claims this path when --key is present; otherwise fs_shell keeps its
-    // normal device-driven behaviour.
-    if cmd == "fs_shell"
-        && app_config.cmd_args.first().map(|s| s.as_str()) == Some("userdata")
-        && app_config.cmd_args.iter().any(|a| a == "--key")
-    {
-        let outcome = crate::ops::fsshell::cmd_fs_shell_decrypt(&app_config.cmd_args)
-            .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
-        info!("{}", outcome.summary);
-        return Ok(());
-    }
-
-    // `serial` — enumerate local COM ports (offline, no device handshake).
-    if cmd == "serial" {
-        return crate::cmd::serial::cmd_serial().map_err(|e| e.to_string().into());
-    }
-
-    // C3: commands — developer-facing command inventory, optionally JSON/grouped.
-    if cmd == "commands" {
-        let a = &app_config.cmd_args;
-        let group = a
-            .iter()
-            .position(|x| x == "--group")
-            .and_then(|p| a.get(p + 1))
-            .map(|s| s.as_str());
-        let json = a.iter().any(|x| x == "--json");
-        return crate::cmd::print_commands_expert(group, json, expert)
-            .map_err(|e| e.to_string().into());
-    }
-
-    // zyb detect needs no device connection; go straight to Preloader serial probing
-    if cmd == "zyb" && app_config.cmd_args.first().map(|s| s.as_str()) == Some("detect") {
-        return crate::cmd::detect::cmd_detect().map_err(|e| e.to_string().into());
-    }
-
-    // boot / proinfo are offline image parsing commands that need no device connection; go straight to file parsing
-    if cmd == "boot" {
-        return crate::cmd::bootimg::cmd_boot(&app_config.cmd_args)
-            .map_err(|e| e.to_string().into());
-    }
-    if cmd == "proinfo" {
-        return crate::cmd::proinfo::cmd_proinfo(&app_config.cmd_args)
-            .map_err(|e| e.to_string().into());
-    }
-
-    // zyb seccfg info `<file>`: offline seccfg image parsing (no device needed)
-    if cmd == "zyb"
-        && app_config.cmd_args.first().map(|s| s.as_str()) == Some("seccfg")
-        && app_config.cmd_args.get(1).map(|s| s.as_str()) == Some("info")
-        && let Some(path) = app_config.cmd_args.get(2)
-    {
-        return crate::security::seccfg::seccfg_info_file(path).map_err(|e| e.to_string().into());
-    }
-
-    // avb offline command: parse / disable vbmeta image files (in-house avbtool, no device needed)
-    // plan: offline view of planning results (no device connection)
-    if cmd == "plan" {
-        let plan_mode = match app_config.work_mode {
-            crate::system::config::WorkMode::Brom => "brom",
-            crate::system::config::WorkMode::Preloader => "preloader",
-            crate::system::config::WorkMode::Auto => "auto",
-        };
-        return crate::cmd::plan::cmd_plan(
-            &app_config.cmd_args,
-            app_config.da_path.as_deref(),
-            plan_mode,
-        )
-        .map_err(|e| e.to_string().into());
-    }
-
-    if cmd == "avb" {
-        return cmd_avb_offline(&app_config.cmd_args);
-    }
-
-    // `replay <file.jsonl>` — offline analysis of traces exported by --dump-trace (no device).
-    if cmd == "replay" {
-        let path = app_config
-            .cmd_args
-            .first()
-            .ok_or_else(|| "Usage: replay <trace-file.jsonl>".to_string())?;
-        let text = std::fs::read_to_string(path)
-            .map_err(|e| format!("Failed to read trace file {}: {}", path, e))?;
-        let report = crate::trace::replay::replay(&text)
-            .map_err(|e| format!("Trace parse failed: {}", e))?;
-        print!("{}", crate::trace::replay::format_report(&report));
-        // Optional keyword filter: replay <file> --filter <needle>
-        if let Some(pos) = app_config.cmd_args.iter().position(|a| a == "--filter")
-            && let Some(needle) = app_config.cmd_args.get(pos + 1)
-        {
-            let entries = crate::trace::replay::parse_jsonl(&text)
-                .map_err(|e| format!("Trace parse failed: {}", e))?;
-            let matched = crate::trace::replay::filter(&entries, needle);
-            println!("\nfilter '{}' matched {} entries:", needle, matched.len());
-            for e in matched.iter().take(50) {
-                println!(
-                    "  [{}] [{}] {}: {}",
-                    e.seq, e.timestamp, e.target, e.message
-                );
-            }
-        }
-        return Ok(());
+    // Offline commands: no USB/DA handshake (see app/offline_dispatch.rs).
+    if let Some(outcome) = offline_dispatch::try_offline(cmd, &app_config) {
+        return outcome;
     }
 
     // Offline simulation (--sim / --port mock://...): no USB, goes through Executor → Orchestrator
