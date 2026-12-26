@@ -117,6 +117,19 @@ pub struct Diagnosis {
     pub problem: String,
     pub cause: String,
     pub fix: String,
+    /// Verified `fix` symptom token when a curated advisory recipe exists.
+    /// `None` for Unknown or unmatched checks — never guessed.
+    pub fix_symptom: Option<&'static str>,
+}
+
+/// Map a pre-flight check to a curated `fix` symptom, if one exists.
+/// Conservative: only unambiguous Warning/Critical states map to a recipe.
+fn suggest_symptom(check: &str, status: ItemStatus) -> Option<&'static str> {
+    match (check, status) {
+        ("flash-health", ItemStatus::Warning | ItemStatus::Critical) => Some("wear"),
+        ("image-header", ItemStatus::Critical) => Some("bricked"),
+        _ => None,
+    }
 }
 
 /// Map one pre-flight item to an actionable diagnosis. Unknown items are
@@ -200,6 +213,7 @@ fn diagnose(item: &PreflightItem) -> Diagnosis {
         problem: problem.to_string(),
         cause: cause.to_string(),
         fix: fix.to_string(),
+        fix_symptom: suggest_symptom(item.name, item.status),
     }
 }
 
@@ -255,6 +269,11 @@ pub fn render_doctor_text(report: &PreflightReport, expert: bool) -> String {
             out.push_str(&format!("      Problem: {}\n", d.problem));
             out.push_str(&format!("      Cause:   {}\n", d.cause));
             out.push_str(&format!("      Fix:     {}\n", d.fix));
+            if let Some(symptom) = d.fix_symptom {
+                out.push_str(&format!(
+                    "      Recipe:  mtkclient fix {symptom}  (advisory, read-only)\n"
+                ));
+            }
         }
     }
     out.push('\n');
@@ -285,13 +304,18 @@ pub fn render_doctor_json(report: &PreflightReport, expert: bool) -> String {
     out.push_str(&format!("  \"forced\": {},\n", bool_token(report.forced)));
     out.push_str("  \"diagnoses\": [\n");
     for (i, d) in rows.iter().enumerate() {
+        let symptom = match d.fix_symptom {
+            Some(s) => jstr(s),
+            None => "null".to_string(),
+        };
         out.push_str(&format!(
-            "    {{\"check\":{},\"status\":{},\"problem\":{},\"cause\":{},\"fix\":{}}}{}\n",
+            "    {{\"check\":{},\"status\":{},\"problem\":{},\"cause\":{},\"fix\":{},\"fix_symptom\":{}}}{}\n",
             jstr(d.check),
             jstr(d.status.label()),
             jstr(&d.problem),
             jstr(&d.cause),
             jstr(&d.fix),
+            symptom,
             if i + 1 == rows.len() { "" } else { "," }
         ));
     }
@@ -771,7 +795,8 @@ fn render_fix_json(plan: &FixPlan, expert: bool) -> String {
 }
 
 fn fix_index() -> String {
-    let mut out = String::from("Usage: mtkclient fix <symptom> [--format text|json]\n");
+    let mut out =
+        String::from("Usage: mtkclient fix <symptom|--from-doctor> [--format text|json]\n");
     out.push_str("Known symptoms (aliases accepted):\n");
     for p in FIX_PLANS {
         out.push_str(&format!("  {:<38} {}\n", p.symptom, p.summary));
@@ -780,17 +805,45 @@ fn fix_index() -> String {
     out
 }
 
-/// `mtkclient fix <symptom> [--format text|json]` — advisory intent layer only.
+/// `mtkclient fix <symptom|--from-doctor> [--format text|json]` — advisory intent layer only.
 pub fn cmd_fix(args: &[String], expert: bool) -> Result<(), String> {
     let fmt = output_format(args)?;
     if args.iter().any(|a| a == "--list" || a == "--help") {
         print!("{}", fix_index());
         return Ok(());
     }
-    let symptom = args
-        .iter()
-        .find(|a| !a.starts_with('-'))
-        .ok_or_else(fix_index)?;
+    let symptom = if args.iter().any(|a| a == "--from-doctor") {
+        // Connect the M2.5 intent layer: derive an advisory recipe from the
+        // read-only preflight report. Ambiguous or unverified findings never
+        // auto-select a recipe (fail closed).
+        let report = build_report(args)?;
+        let mut matches: Vec<&'static str> = diagnoses(&report)
+            .into_iter()
+            .filter(|d| d.status != ItemStatus::Ok)
+            .filter_map(|d| d.fix_symptom)
+            .collect();
+        matches.sort_unstable();
+        matches.dedup();
+        match matches.as_slice() {
+            [only] => *only,
+            [] => {
+                return Err(
+                    "doctor found no verified symptom with a fix recipe; inspect `mtkclient doctor` output"
+                        .into(),
+                );
+            }
+            _ => {
+                return Err(
+                    "doctor found multiple fix recipes; choose one explicitly with `mtkclient fix <symptom>`"
+                        .into(),
+                );
+            }
+        }
+    } else {
+        args.iter()
+            .find(|a| !a.starts_with('-'))
+            .ok_or_else(fix_index)?
+    };
     let plan = symptom_plan(symptom).ok_or_else(|| {
         format!("Unknown symptom '{symptom}'. Run `mtkclient fix --list` for supported symptoms.")
     })?;
@@ -994,3 +1047,7 @@ mod tests {
         assert!(erase.description.contains("WIPES data"));
     }
 }
+
+#[cfg(test)]
+#[path = "doctor_m25_tests.rs"]
+mod m25_tests;
