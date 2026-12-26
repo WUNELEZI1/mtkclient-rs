@@ -24,6 +24,8 @@ mod verify;
 #[cfg(test)]
 #[path = "fsshell/tests.rs"]
 mod tests;
+#[cfg(test)]
+mod tests_m7;
 
 pub use browse::DEFAULT_DM_SECTOR_SIZE;
 pub use repl::cmd_fs_shell_decrypt;

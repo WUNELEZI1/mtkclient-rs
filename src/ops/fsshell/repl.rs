@@ -26,12 +26,13 @@ pub(crate) fn resolve_key_hex(
     env_var: &str,
     label: &str,
 ) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
-    let raw = match value {
+    // The hex plaintext also lives in `raw`; wipe it on every exit path.
+    let raw = Zeroizing::new(match value {
         None => return Ok(None),
         Some(v) if v.eq_ignore_ascii_case("env") => std::env::var(env_var)
             .map_err(|_| format!("{label}: {env_var} is not set (required when value is 'env')"))?,
         Some(v) => v.to_string(),
-    };
+    });
     let bytes = crate::util::parse_hex(&raw).map_err(|e| format!("{label}: {e}"))?;
     Ok(Some(Zeroizing::new(bytes)))
 }
@@ -333,10 +334,19 @@ pub fn cmd_fs_shell_decrypt(args: &[String]) -> Result<crate::ops::OpOutcome, St
         "verify-key" => {
             let report = verify_key_layers(&file, &key, fbe_key.as_deref(), sector_size)?;
             println!("{}", report.display());
+            let mut facts = vec![
+                ("verdict".into(), report.verdict.clone()),
+                ("layers".into(), report.layers.len().to_string()),
+            ];
+            for (i, l) in report.layers.iter().enumerate() {
+                facts.push((format!("layer.{i}.name"), l.name.to_string()));
+                facts.push((format!("layer.{i}.ok"), l.ok.to_string()));
+                facts.push((format!("layer.{i}.detail"), l.detail.clone()));
+            }
             Ok(OpOutcome {
                 summary: format!("verify-key: {}", report.verdict),
                 artifacts: Vec::new(),
-                facts: vec![("verdict".into(), report.verdict)],
+                facts,
             })
         }
         "verify" => {
@@ -350,13 +360,19 @@ pub fn cmd_fs_shell_decrypt(args: &[String]) -> Result<crate::ops::OpOutcome, St
                     l.detail
                 );
             }
+            let mut facts = vec![("all_ok".into(), all_ok.to_string())];
+            for (i, l) in layers.iter().enumerate() {
+                facts.push((format!("layer.{i}.name"), l.name.to_string()));
+                facts.push((format!("layer.{i}.ok"), l.ok.to_string()));
+                facts.push((format!("layer.{i}.detail"), l.detail.clone()));
+            }
             Ok(OpOutcome {
                 summary: format!(
                     "Structure consistency check: {}",
                     if all_ok { "Pass" } else { "Problem" }
                 ),
                 artifacts: Vec::new(),
-                facts: vec![("all_ok".into(), all_ok.to_string())],
+                facts,
             })
         }
         other => Err(format!(
