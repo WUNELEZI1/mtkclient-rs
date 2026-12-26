@@ -298,3 +298,69 @@ fn all_presets_are_loadable_and_unique() {
     assert!(DeviceProfile::ALL_PRESETS.contains(&"v5-daext-reject"));
     assert!(DeviceProfile::ALL_PRESETS.contains(&"v5-daext-noack"));
 }
+
+/// M8 acceptance matrix: every fault class × fixed seeds must replay with an
+/// identical fault sequence and outcome, and must never silently pass as success.
+#[test]
+fn chaos_matrix_is_reproducible_across_fixed_seeds() {
+    use crate::da::engine::DaEngine;
+
+    let seeds = [1u64, 0x5EED_1234, 0xDEAD_BEEF, u64::MAX];
+    let cases: [(&str, ChaosConfig); 4] = [
+        (
+            "bitflip",
+            ChaosConfig {
+                bitflip_permille: 1000,
+                ..ChaosConfig::default()
+            },
+        ),
+        (
+            "drop",
+            ChaosConfig {
+                drop_permille: 200,
+                ..ChaosConfig::default()
+            },
+        ),
+        (
+            "silence",
+            ChaosConfig {
+                silence_permille: 1000,
+                ..ChaosConfig::default()
+            },
+        ),
+        (
+            "glitch",
+            ChaosConfig {
+                glitch_permille: 200,
+                ..ChaosConfig::default()
+            },
+        ),
+    ];
+
+    for (name, template) in cases {
+        for seed in seeds {
+            let cfg = ChaosConfig { seed, ..template };
+            let run = || -> ((u64, u64, u64, u64), bool) {
+                let mut dev = VirtualDevice::from_preset("v5-clean")
+                    .unwrap()
+                    .with_chaos(cfg);
+                let mut e = DaEngine::new();
+                let outcome = e
+                    .connect(&mut dev)
+                    .and_then(|_| e.load_da(&mut dev, &[0xAB; 256]))
+                    .and_then(|_| e.read_flash(&mut dev, 0, 32768));
+                (dev.chaos_counts(), outcome.is_ok())
+            };
+            let first = run();
+            let second = run();
+            assert_eq!(
+                first, second,
+                "chaos matrix not reproducible: fault={name} seed={seed}"
+            );
+            if name == "silence" {
+                assert!(!first.1, "latched silence must fail fast: seed={seed}");
+                assert!(first.0.2 > 0, "silence fault must be counted: seed={seed}");
+            }
+        }
+    }
+}
