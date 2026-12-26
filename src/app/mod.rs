@@ -5,6 +5,8 @@
 //! the binary crate, so `pub(crate)` visibility is sufficient.
 
 pub(crate) mod avb;
+#[allow(dead_code)] // M9 Step 2 bounded side-channel primitive; wired as callers adopt it.
+pub(crate) mod bounded_sink;
 pub(crate) mod log_ring;
 pub(crate) mod logger;
 pub(crate) mod platform;
