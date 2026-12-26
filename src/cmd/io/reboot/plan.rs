@@ -8,6 +8,8 @@ pub(crate) enum RebootAction {
     PreloaderPattern,
     /// System mode with an active DA: DA SHUTDOWN(bootmode=HOME_SCREEN) then close the port.
     SystemDaShutdown,
+    /// Power off with an active DA: DA SHUTDOWN(hasflags=0, bootmode=0) then close the port.
+    PowerOffDaShutdown,
     /// System mode without an active DA: raw watchdog hard reset (fallback).
     SystemWatchdog,
     /// Fastboot with `--via xml` on BROM: XML DA direct reboot to fastboot.
@@ -98,6 +100,13 @@ pub(crate) fn plan_reboot(
                 RebootAction::SystemDaShutdown
             } else {
                 RebootAction::SystemWatchdog
+            }
+        }
+        "poweroff" => {
+            if da_active {
+                RebootAction::PowerOffDaShutdown
+            } else {
+                RebootAction::UnsupportedMode
             }
         }
         "fastboot" => {

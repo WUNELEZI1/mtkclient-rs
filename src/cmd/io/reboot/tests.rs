@@ -17,6 +17,13 @@ fn expected_canonical(via: &str, mode: &str, da_active: bool) -> RebootAction {
                 SystemWatchdog
             }
         }
+        (_, "poweroff") => {
+            if da_active {
+                PowerOffDaShutdown
+            } else {
+                UnsupportedMode
+            }
+        }
         ("xml", "fastboot") => FastbootXml,
         ("para", "fastboot") => FastbootPara,
         (_, "fastboot") => FastbootMisc,
@@ -34,7 +41,14 @@ fn expected_canonical(via: &str, mode: &str, da_active: bool) -> RebootAction {
 #[test]
 fn plan_reboot_matches_original_for_all_via_mode_da_combinations() {
     let vias = ["para", "misc", "da", "xml", "preloader"];
-    let modes = ["system", "fastboot", "recovery", "fastbootd", "meta"];
+    let modes = [
+        "system",
+        "fastboot",
+        "recovery",
+        "fastbootd",
+        "meta",
+        "poweroff",
+    ];
     let da_states = [false, true];
     let mut count = 0usize;
 
@@ -52,7 +66,7 @@ fn plan_reboot_matches_original_for_all_via_mode_da_combinations() {
         }
     }
 
-    assert_eq!(count, 5 * 5 * 2);
+    assert_eq!(count, 5 * 6 * 2);
 }
 
 #[test]
@@ -156,5 +170,17 @@ fn plan_reboot_connection_state_sensitivity() {
         vec![RebootNotice::PreloaderViaUnsupported {
             via: "da".to_string()
         }]
+    );
+}
+
+#[test]
+fn poweroff_requires_active_da() {
+    assert_eq!(
+        plan_reboot("para", "poweroff", true, true, false).action,
+        RebootAction::PowerOffDaShutdown
+    );
+    assert_eq!(
+        plan_reboot("para", "poweroff", false, true, false).action,
+        RebootAction::UnsupportedMode
     );
 }

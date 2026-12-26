@@ -21,8 +21,25 @@ impl<'a> DAXFlash<'a> {
     /// bootmode:
     ///   1 = HOME_SCREEN (reboot to system) — this project always uses this mode
     pub fn da_shutdown(&mut self) -> Result<(), String> {
-        let bootmode = SHUTDOWN_BOOTMODE_HOME_SCREEN;
-        info!("[DA SHUTDOWN] bootmode={} (reboot to system)", bootmode);
+        self.da_shutdown_with(1, SHUTDOWN_BOOTMODE_HOME_SCREEN, "reboot to system")
+    }
+
+    /// Power the device off through XFlash SHUTDOWN.
+    ///
+    /// Uses hasflags=0 and bootmode=0 (an all-zero 32-byte parameter block),
+    /// matching the DA VCOM shutdown parameters used by the Android client.
+    #[allow(dead_code)] // Called by `reboot poweroff` when the DA path is wired.
+    pub fn da_poweroff(&mut self) -> Result<(), String> {
+        self.da_shutdown_with(0, 0, "power off")
+    }
+
+    fn da_shutdown_with(
+        &mut self,
+        hasflags: u32,
+        bootmode: u32,
+        purpose: &str,
+    ) -> Result<(), String> {
+        info!("[DA SHUTDOWN] bootmode={} ({})", bootmode, purpose);
 
         // Send command header: MAGIC + CMD_SHUTDOWN
         let hdr = pack3(CMD_MAGIC, 0x01, 4);
@@ -66,11 +83,6 @@ impl<'a> DAXFlash<'a> {
         //   0x1C reserved      0
         let async_mode: u32 = 0;
         let dl_bit: u32 = 0;
-        let hasflags: u32 = if bootmode != 0 || async_mode != 0 || dl_bit != 0 {
-            1
-        } else {
-            0
-        };
         let enablewdt: u32 = 0; // WDT disabled: on SHUTDOWN the DA jumps straight to reboot-to-system (mtkclient fixes enablewdt=0)
         let mut param = [0u8; 32];
         param[0x00..0x04].copy_from_slice(&hasflags.to_le_bytes());

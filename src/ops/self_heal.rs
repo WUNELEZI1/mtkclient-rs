@@ -57,6 +57,12 @@ fn snapshot() -> Option<(WriteCheckpoint, String)> {
 /// failure is swallowed, because a panic hook must never panic (that would abort immediately and
 /// hide the original error). No `log::*` calls — the logger may be unavailable during unwinding.
 pub fn install_panic_hook() {
+    // Repeated calls in one process (embedded hosts / multiple runs) would chain
+    // hooks without bound; install exactly once.
+    static INSTALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if INSTALLED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         previous(info);
