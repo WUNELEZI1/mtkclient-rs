@@ -27,6 +27,8 @@ pub mod diff;
 pub mod exploit;
 pub mod frame;
 pub mod fs;
+/// M10 KING meta-planner: bounded model selection/composition.
+pub mod king;
 /// Deterministic-pessimistic planner (risk-sensitive SSP over capability DAG).
 /// See [`m0`] module docs for the axiom layer and the algorithm.
 pub mod m0;

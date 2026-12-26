@@ -18,6 +18,9 @@ pub enum PlanDomain {
     Exploit,
     Fs,
     OsAdapt,
+    /// M10 KING meta-planning: choose/compose which decision model to use.
+    #[allow(dead_code)] // Reserved for future KING composite-plan execution.
+    Meta,
 }
 
 impl PlanDomain {
@@ -26,6 +29,7 @@ impl PlanDomain {
             Self::Exploit => "exploit",
             Self::Fs => "fs",
             Self::OsAdapt => "os",
+            Self::Meta => "meta",
         }
     }
 }

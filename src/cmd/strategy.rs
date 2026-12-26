@@ -18,9 +18,15 @@ use crate::planning::{
 };
 
 /// Command entry point. `args` e.g. `["exploit", "printgpt", "--chip", "0x6768"]`.
-pub fn cmd_strategy(args: &[String]) -> Result<(), String> {
+pub fn cmd_strategy(
+    args: &[String],
+    root_format: crate::output::OutputFormat,
+) -> Result<(), String> {
     if args.is_empty() {
         return Err(usage());
+    }
+    if args[0].eq_ignore_ascii_case("king") {
+        return crate::planning::king::cmd_king(args, root_format);
     }
     let domain = args[0].to_ascii_lowercase();
     let op = args
@@ -196,7 +202,7 @@ fn build_state(args: &[String]) -> DeviceState {
 }
 
 fn usage() -> String {
-    "Usage: strategy <exploit|fs|os|all|m0> [op] [--chip 0x6768] [--safety 0x6] [--attached] [--verify]\n  m0 --verify: run the G1-G5/AS1-AS6 acceptance audit (read-only)".to_string()
+    "Usage: strategy <exploit|fs|os|all|m0|king> [op|options] [--chip 0x6768] [--safety 0x6] [--attached] [--verify]\n  m0 --verify: run the G1-G5/AS1-AS6 acceptance audit (read-only)\n  king --signal <token>: M10 bounded meta-model selection (--format text|json)".to_string()
 }
 
 fn flag(args: &[String], key: &str) -> bool {
@@ -255,7 +261,7 @@ mod tests {
     #[test]
     fn bad_domain_rejected() {
         let args: Vec<String> = vec!["nonsense".into()];
-        assert!(cmd_strategy(&args).is_err());
+        assert!(cmd_strategy(&args, crate::output::OutputFormat::Text).is_err());
     }
 
     #[test]

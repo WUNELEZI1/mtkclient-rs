@@ -114,7 +114,8 @@ pub(crate) fn try_offline(
     // strategy — offline multi-planner weighted decision trace (no device).
     if cmd == "strategy" {
         return Some(
-            crate::cmd::strategy::cmd_strategy(&cfg.cmd_args).map_err(|e| e.to_string().into()),
+            crate::cmd::strategy::cmd_strategy(&cfg.cmd_args, cfg.output_format)
+                .map_err(|e| e.to_string().into()),
         );
     }
     // guide — beginner-friendly recipes (offline, no device).
