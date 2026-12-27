@@ -9,6 +9,7 @@ use log::error;
 /// routing-coverage test can prove every registered command is reachable.
 #[cfg(test)]
 pub(crate) const OFFLINE_TOKENS: &[&str] = &[
+    "patch",
     "heapb8",
     "genkey",
     "cryptinfo",

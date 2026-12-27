@@ -107,6 +107,8 @@ pub fn dispatch_cmd(
             .map_err(crate::error::AppError::Protocol)?,
         "fix" => crate::cmd::cmd_fix(args, app_config.expert)
             .map_err(crate::error::AppError::Protocol)?,
+        "patch" => crate::cmd::patch::cmd_patch_device(da, args, app_config, log_level)
+            .map_err(|e| crate::error::AppError::Protocol(e.to_string()))?,
         _ => {
             let msg = crate::i18n::tr("unknown_command", &[cmd]);
             error!("{}", msg.clone().red());

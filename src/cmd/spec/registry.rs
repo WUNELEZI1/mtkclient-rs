@@ -311,6 +311,14 @@ pub static COMMANDS: &[CommandSpec] = &[
         summary: "Enumerate local COM/serial ports (VID:PID + MTK tag)",
     },
     CommandSpec {
+        name: "patch",
+        aliases: &[],
+        group: CommandGroup::Offline,
+        risk: RiskTier::Careful,
+        audience: Audience::Both,
+        summary: "Experimental patchers: `patch boot magisk`, `patch lk unlock`",
+    },
+    CommandSpec {
         name: "boot",
         aliases: &["bootimg"],
         group: CommandGroup::Offline,

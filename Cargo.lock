@@ -274,7 +274,56 @@ checksum = "64cd1e32ddd350061ae6edb1b082d7c54915b5c672c389143b9a63403a109f24"
 [[package]]
 name = "fs-toolkit"
 version = "0.1.0"
-source = "git+https://github.com/WUNELEZI1/fs_toolkit-rs?rev=778058def8d70794e2738e440b582809d9f1b543#778058def8d70794e2738e440b582809d9f1b543"
+source = "git+https://github.com/WUNELEZI1/fs_toolkit-rs?rev=f48cb8924820#f48cb8924820123f0e5b7b57864c7822ab12c835"
+dependencies = [
+ "fs-toolkit-archive",
+ "fs-toolkit-base",
+ "fs-toolkit-crypto",
+ "fs-toolkit-fs",
+ "fs-toolkit-image",
+]
+
+[[package]]
+name = "fs-toolkit-archive"
+version = "0.1.0"
+source = "git+https://github.com/WUNELEZI1/fs_toolkit-rs?rev=f48cb8924820#f48cb8924820123f0e5b7b57864c7822ab12c835"
+dependencies = [
+ "fs-toolkit-base",
+]
+
+[[package]]
+name = "fs-toolkit-base"
+version = "0.1.0"
+source = "git+https://github.com/WUNELEZI1/fs_toolkit-rs?rev=f48cb8924820#f48cb8924820123f0e5b7b57864c7822ab12c835"
+
+[[package]]
+name = "fs-toolkit-crypto"
+version = "0.1.0"
+source = "git+https://github.com/WUNELEZI1/fs_toolkit-rs?rev=f48cb8924820#f48cb8924820123f0e5b7b57864c7822ab12c835"
+dependencies = [
+ "fs-toolkit-base",
+]
+
+[[package]]
+name = "fs-toolkit-fs"
+version = "0.1.0"
+source = "git+https://github.com/WUNELEZI1/fs_toolkit-rs?rev=f48cb8924820#f48cb8924820123f0e5b7b57864c7822ab12c835"
+dependencies = [
+ "fs-toolkit-archive",
+ "fs-toolkit-base",
+ "fs-toolkit-crypto",
+ "fs-toolkit-image",
+]
+
+[[package]]
+name = "fs-toolkit-image"
+version = "0.1.0"
+source = "git+https://github.com/WUNELEZI1/fs_toolkit-rs?rev=f48cb8924820#f48cb8924820123f0e5b7b57864c7822ab12c835"
+dependencies = [
+ "fs-toolkit-archive",
+ "fs-toolkit-base",
+ "fs-toolkit-crypto",
+]
 
 [[package]]
 name = "futures-core"

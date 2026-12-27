@@ -12,6 +12,8 @@
 pub mod avb;
 #[path = "frp.rs"]
 pub mod frp;
+pub mod lk;
+pub mod magisk;
 #[path = "obfuscate.rs"]
 pub mod obfuscate;
 #[path = "seccfg/mod.rs"]

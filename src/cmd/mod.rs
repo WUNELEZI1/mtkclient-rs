@@ -31,6 +31,8 @@ pub mod guide;
 pub mod heapb8;
 pub mod imgcheck;
 pub mod inspect;
+/// Experimental patch commands (boot magisk / lk unlock).
+pub mod patch;
 pub mod proinfo;
 // Removed: fastboot is now a separate binary, fastboot-rs
 pub mod io;

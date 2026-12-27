@@ -234,5 +234,16 @@ pub(crate) fn try_offline(
             Ok(())
         })());
     }
+    // `patch` experimental offline patchers (boot magisk / lk unlock).
+    if cmd == "patch" {
+        let mut args = cfg.cmd_args.clone();
+        if cfg.output_format == crate::output::OutputFormat::Json
+            && !args.iter().any(|a| a == "--format")
+        {
+            args.push("--format".into());
+            args.push("json".into());
+        }
+        return Some(crate::cmd::patch::cmd_patch_offline(&args));
+    }
     None
 }
