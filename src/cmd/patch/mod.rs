@@ -14,7 +14,7 @@ use crate::system::config::AppConfig;
 
 const USAGE: &str = "Usage:\n\
   patch boot inspect <boot.img>
-  patch boot magisk <boot.img|boot_a|boot_b> [--slot a|b] [--out <path>] [--magisk-apk <apk>] [--flash] [--yes] [--format text|json]\n\
+  patch boot magisk <boot.img|boot_a|boot_b> [--slot a|b] [--out <path>] [--magisk-apk <apk>] [--adb [--adb-port 5555] [--adb-insecure] [--adb-su]] [--script <sh>] [--flash] [--yes] [--format text|json]\n\
   patch lk unlock <lk.img> [out.img] [--format text|json]\n\
 Both commands are EXPERIMENTAL and do not flash unless explicitly confirmed.";
 

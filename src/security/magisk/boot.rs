@@ -18,6 +18,7 @@ use fs_toolkit::image::bootimg::{
 };
 use fs_toolkit::io::MemImage;
 
+use super::extras::BootExtras;
 use super::payload::MagiskPayload;
 
 /// Maximum accepted boot image size (128 MiB).
@@ -47,6 +48,8 @@ pub struct PatchedBoot {
     pub bytes: Vec<u8>,
     pub inspection: BootInspection,
     pub added_entries: Vec<String>,
+    /// Optional `overlay.d` boot extras injection summary (empty when none).
+    pub extras: Vec<String>,
 }
 
 /// Resolve the boot partition name for A/B devices.
@@ -140,8 +143,13 @@ fn mode_entry(mut entry: CpioEntry, mode: u32) -> CpioEntry {
     entry
 }
 
-/// Inject the supplied Magisk payload into a stock boot image and repack it.
-pub fn patch_boot_bytes(input: &[u8], payload: &MagiskPayload) -> Result<PatchedBoot, String> {
+/// Inject Magisk plus optional `overlay.d` boot extras (ADB enable / user script).
+pub fn patch_boot_bytes_with_extras(
+    input: &[u8],
+    payload: &MagiskPayload,
+    extras: &BootExtras,
+) -> Result<PatchedBoot, String> {
+    extras.validate()?;
     let (header, inspection, original_cpio) = parse_and_inspect(input)?;
     match inspection.state {
         BootState::AlreadyMagiskPatched => {
@@ -220,6 +228,17 @@ pub fn patch_boot_bytes(input: &[u8], payload: &MagiskPayload) -> Result<Patched
         ".backup/ramdisk.cpio.xz",
     )?;
 
+    let mut extra_summary = Vec::new();
+    for (name, entry) in extras.entries()? {
+        apply(entry, &name)?;
+        extra_summary.push(name);
+    }
+    let extras_summary = if extras.active() {
+        vec![extras.summary()]
+    } else {
+        Vec::new()
+    };
+
     let new_cpio = editor
         .build()
         .map_err(|e| format!("cannot rebuild ramdisk CPIO: {e}"))?;
@@ -246,6 +265,7 @@ pub fn patch_boot_bytes(input: &[u8], payload: &MagiskPayload) -> Result<Patched
         bytes,
         inspection,
         added_entries: added,
+        extras: extras_summary,
     })
 }
 
@@ -264,6 +284,10 @@ pub fn render_report(patched: &PatchedBoot, out_path: &str, source: &str) -> Str
     ));
     out.push_str("injected     : ");
     out.push_str(&patched.added_entries.join(", "));
+    if !patched.extras.is_empty() {
+        out.push_str("\nboot extras  : ");
+        out.push_str(&patched.extras.join("; "));
+    }
     out.push_str(&format!(
         "\noutput       : {out_path} ({} bytes)\n",
         patched.bytes.len()
@@ -350,11 +374,44 @@ mod tests {
         assert_eq!(info.state, BootState::Stock);
         assert_eq!(info.ramdisk_format, "gzip");
 
-        let patched = patch_boot_bytes(&boot, &payload()).unwrap();
+        let patched =
+            patch_boot_bytes_with_extras(&boot, &payload(), &BootExtras::default()).unwrap();
         assert_eq!(patched.added_entries.len(), 8);
         let info2 = inspect(&patched.bytes).unwrap();
         assert_eq!(info2.state, BootState::AlreadyMagiskPatched);
-        assert!(patch_boot_bytes(&patched.bytes, &payload()).is_err());
+        assert!(
+            patch_boot_bytes_with_extras(&patched.bytes, &payload(), &BootExtras::default())
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn injects_adb_and_user_script_extras() {
+        let boot = stock_boot(&stock_cpio(), Version::V4);
+        let extras = BootExtras {
+            adb: true,
+            adb_port: 5555,
+            adb_insecure: false,
+            adb_su: true,
+            script: Some("echo hello-from-boot\n".into()),
+        };
+        let patched = patch_boot_bytes_with_extras(&boot, &payload(), &extras).unwrap();
+        assert_eq!(patched.added_entries.len(), 10);
+        assert!(
+            patched
+                .added_entries
+                .contains(&"overlay.d/mtkclient.rc".into())
+        );
+        assert!(
+            patched
+                .added_entries
+                .contains(&"overlay.d/sbin/mtkclient_boot.sh".into())
+        );
+        assert_eq!(patched.extras.len(), 1);
+        assert!(patched.extras[0].contains("adb(port 5555, shell-su)"));
+        let info = inspect(&patched.bytes).unwrap();
+        assert_eq!(info.state, BootState::AlreadyMagiskPatched);
+        assert_eq!(info.cpio_entries, 11);
     }
 
     #[test]

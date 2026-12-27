@@ -260,3 +260,67 @@ fn patch_boot_magisk_injects_and_blocks_repatch() {
     assert!(!again.status.success());
     assert!(text(&again).contains("already Magisk-patched"));
 }
+
+#[test]
+fn patch_boot_magisk_injects_adb_and_user_script_extras() {
+    let dir = fresh_dir();
+    let apk = make_test_apk(&dir);
+    let _boot = make_stock_boot(&dir, "boot_a.img");
+    std::fs::write(dir.join("boot.sh"), "echo boot-script-ok\n").unwrap();
+
+    let out = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--format",
+            "json",
+            "patch",
+            "boot",
+            "magisk",
+            "boot_a.img",
+            "--magisk-apk",
+            apk.to_str().unwrap(),
+            "--adb",
+            "--adb-port",
+            "5556",
+            "--adb-insecure",
+            "--adb-su",
+            "--script",
+            "boot.sh",
+            "--out",
+            "boot_a.adb.img",
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let s = stdout(&out);
+    assert!(s.contains("\"entries\":10"), "{s}");
+    assert!(
+        s.contains("\"adb\":true,\"adb_port\":5556,\"user_script\":true"),
+        "{s}"
+    );
+
+    let inspect = run_clean_in(
+        &dir,
+        &["--no_elevate", "patch", "boot", "inspect", "boot_a.adb.img"],
+    );
+    assert!(inspect.status.success(), "{}", text(&inspect));
+    assert!(stdout(&inspect).contains("AlreadyMagiskPatched"));
+
+    let bad = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "patch",
+            "boot",
+            "magisk",
+            "boot_a.img",
+            "--magisk-apk",
+            apk.to_str().unwrap(),
+            "--adb-port",
+            "0",
+            "--out",
+            "bad.img",
+        ],
+    );
+    assert!(!bad.status.success());
+}

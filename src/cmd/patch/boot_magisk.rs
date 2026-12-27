@@ -10,7 +10,7 @@ use std::io::BufRead;
 use std::path::{Path, PathBuf};
 
 use crate::da::DAXFlash;
-use crate::security::magisk::{boot, payload};
+use crate::security::magisk::{boot, extras, payload};
 use crate::system::config::AppConfig;
 
 const DEFAULT_TIMEOUT_MS: u64 = 15_000;
@@ -20,6 +20,11 @@ pub struct BootMagiskArgs {
     pub out: Option<PathBuf>,
     pub slot: Option<char>,
     pub apk: Option<PathBuf>,
+    pub adb: bool,
+    pub adb_port: u16,
+    pub adb_insecure: bool,
+    pub adb_su: bool,
+    pub script: Option<PathBuf>,
     pub flash: bool,
     pub yes: bool,
     pub timeout_ms: u64,
@@ -31,6 +36,11 @@ pub fn parse_args(args: &[String]) -> Result<BootMagiskArgs, String> {
     let mut out = None;
     let mut slot = None;
     let mut apk = None;
+    let mut adb = false;
+    let mut adb_port = extras::DEFAULT_ADB_PORT;
+    let mut adb_insecure = false;
+    let mut adb_su = false;
+    let mut script = None;
     let mut flash = false;
     let mut yes = false;
     let mut json = false;
@@ -74,6 +84,41 @@ pub fn parse_args(args: &[String]) -> Result<BootMagiskArgs, String> {
                     .map_err(|_| "invalid --timeout-ms")?;
                 i += 2;
             }
+            "--adb" => {
+                adb = true;
+                i += 1;
+            }
+            "--adb-port" => {
+                let value = args
+                    .get(i + 1)
+                    .ok_or_else(|| "--adb-port needs 1..65535".to_string())?;
+                adb_port = value
+                    .parse::<u16>()
+                    .map_err(|_| format!("Invalid --adb-port: {value}"))?;
+                if adb_port == 0 {
+                    return Err("--adb-port must be 1..65535".into());
+                }
+                adb = true;
+                i += 2;
+            }
+            "--adb-insecure" => {
+                adb = true;
+                adb_insecure = true;
+                i += 1;
+            }
+            "--adb-su" => {
+                adb = true;
+                adb_su = true;
+                i += 1;
+            }
+            "--script" => {
+                script = Some(
+                    args.get(i + 1)
+                        .map(PathBuf::from)
+                        .ok_or_else(|| "--script needs a shell script path".to_string())?,
+                );
+                i += 2;
+            }
             "--flash" => {
                 flash = true;
                 i += 1;
@@ -101,18 +146,55 @@ pub fn parse_args(args: &[String]) -> Result<BootMagiskArgs, String> {
         }
     }
     let target = target.ok_or(
-        "Usage: patch boot magisk <boot.img|boot_a|boot_b> [--slot a|b] [--out <path>] [--magisk-apk <apk>] [--flash] [--yes] [--format text|json]",
+        "Usage: patch boot magisk <boot.img|boot_a|boot_b> [--slot a|b] [--out <path>] [--magisk-apk <apk>] [--adb [--adb-port 5555] [--adb-insecure] [--adb-su]] [--script <sh>] [--flash] [--yes] [--format text|json]",
     )?;
     Ok(BootMagiskArgs {
         target,
         out,
         slot,
         apk,
+        adb,
+        adb_port,
+        adb_insecure,
+        adb_su,
+        script,
         flash,
         yes,
         timeout_ms,
         json,
     })
+}
+
+fn build_extras(args: &BootMagiskArgs) -> Result<extras::BootExtras, String> {
+    let script = match &args.script {
+        Some(path) => Some(
+            std::fs::read_to_string(path)
+                .map_err(|e| format!("Failed to read boot script {}: {e}", path.display()))?,
+        ),
+        None => None,
+    };
+    let built = extras::BootExtras {
+        adb: args.adb,
+        adb_port: args.adb_port,
+        adb_insecure: args.adb_insecure,
+        adb_su: args.adb_su,
+        script,
+    };
+    built.validate()?;
+    Ok(built)
+}
+
+fn extras_json(built: &extras::BootExtras) -> String {
+    if built.active() {
+        format!(
+            ",\"adb\":{},\"adb_port\":{},\"user_script\":{}",
+            built.adb,
+            built.adb_port,
+            built.script.is_some()
+        )
+    } else {
+        String::new()
+    }
 }
 
 fn default_output(target: &str) -> PathBuf {
@@ -172,7 +254,8 @@ pub fn run_offline(raw_args: &[String]) -> Result<(), Box<dyn std::error::Error>
     }
     let input = std::fs::read(path)?;
     let payload = payload::resolve(args.apk.as_deref(), args.timeout_ms)?;
-    let patched = boot::patch_boot_bytes(&input, &payload)?;
+    let built_extras = build_extras(&args)?;
+    let patched = boot::patch_boot_bytes_with_extras(&input, &payload, &built_extras)?;
     let out = args
         .out
         .clone()
@@ -181,14 +264,15 @@ pub fn run_offline(raw_args: &[String]) -> Result<(), Box<dyn std::error::Error>
     let part_guess = boot::partition_from_filename(&args.target).unwrap_or_else(|| "boot".into());
     let text = boot::render_report(&patched, &out.display().to_string(), &payload.source);
     let json_body = format!(
-        "{{\"ok\":true,\"source\":{},\"part\":{},\"out\":{},\"version\":{},\"ramdisk_format\":{},\"entries\":{},\"patched_bytes\":{}}}",
+        "{{\"ok\":true,\"source\":{},\"part\":{},\"out\":{},\"version\":{},\"ramdisk_format\":{},\"entries\":{},\"patched_bytes\":{}{}}}",
         jstr(&payload.source),
         jstr(&part_guess),
         jstr(&out.display().to_string()),
         jstr(&patched.inspection.version),
         jstr(&patched.inspection.ramdisk_format),
         patched.added_entries.len(),
-        patched.bytes.len()
+        patched.bytes.len(),
+        extras_json(&built_extras)
     );
     emit(&args, text, json_body);
     eprintln!(
@@ -229,19 +313,21 @@ pub fn run_device(
     let _ = std::fs::remove_file(&tmp);
 
     let payload = payload::resolve(args.apk.as_deref(), args.timeout_ms)?;
-    let patched = boot::patch_boot_bytes(&input, &payload)?;
+    let built_extras = build_extras(&args)?;
+    let patched = boot::patch_boot_bytes_with_extras(&input, &payload, &built_extras)?;
     let out = args.out.clone().unwrap_or_else(|| default_output(&part));
     std::fs::write(&out, &patched.bytes)?;
     let text = boot::render_report(&patched, &out.display().to_string(), &payload.source);
     let json_body = format!(
-        "{{\"ok\":true,\"source\":{},\"part\":{},\"out\":{},\"version\":{},\"ramdisk_format\":{},\"entries\":{},\"patched_bytes\":{}}}",
+        "{{\"ok\":true,\"source\":{},\"part\":{},\"out\":{},\"version\":{},\"ramdisk_format\":{},\"entries\":{},\"patched_bytes\":{}{}}}",
         jstr(&payload.source),
         jstr(&part),
         jstr(&out.display().to_string()),
         jstr(&patched.inspection.version),
         jstr(&patched.inspection.ramdisk_format),
         patched.added_entries.len(),
-        patched.bytes.len()
+        patched.bytes.len(),
+        extras_json(&built_extras)
     );
     emit(&args, text, json_body);
 

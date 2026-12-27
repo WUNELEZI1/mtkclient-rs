@@ -316,7 +316,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         group: CommandGroup::Offline,
         risk: RiskTier::Careful,
         audience: Audience::Both,
-        summary: "Experimental patchers: `patch boot magisk`, `patch lk unlock`",
+        summary: "Experimental patchers: `patch boot magisk` (incl. ADB/boot scripts), `patch lk unlock`",
     },
     CommandSpec {
         name: "boot",
