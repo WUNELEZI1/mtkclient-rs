@@ -10,6 +10,8 @@ use std::io::BufRead;
 use std::path::{Path, PathBuf};
 
 use crate::da::DAXFlash;
+use crate::ops::checkpoint::WriteCheckpoint;
+use crate::security::magisk::boot::BootState;
 use crate::security::magisk::{boot, extras, payload};
 use crate::system::config::AppConfig;
 
@@ -256,16 +258,18 @@ pub fn run_offline(raw_args: &[String]) -> Result<(), Box<dyn std::error::Error>
     let payload = payload::resolve(args.apk.as_deref(), args.timeout_ms)?;
     let built_extras = build_extras(&args)?;
     let patched = boot::patch_boot_bytes_with_extras(&input, &payload, &built_extras)?;
+    let source = payload.source.clone();
+    drop(payload); // wipe ephemeral Magisk binaries before touching the output
     let out = args
         .out
         .clone()
         .unwrap_or_else(|| default_output(&args.target));
     std::fs::write(&out, &patched.bytes)?;
     let part_guess = boot::partition_from_filename(&args.target).unwrap_or_else(|| "boot".into());
-    let text = boot::render_report(&patched, &out.display().to_string(), &payload.source);
+    let text = boot::render_report(&patched, &out.display().to_string(), &source);
     let json_body = format!(
         "{{\"ok\":true,\"source\":{},\"part\":{},\"out\":{},\"version\":{},\"ramdisk_format\":{},\"entries\":{},\"patched_bytes\":{}{}}}",
-        jstr(&payload.source),
+        jstr(&source),
         jstr(&part_guess),
         jstr(&out.display().to_string()),
         jstr(&patched.inspection.version),
@@ -282,7 +286,83 @@ pub fn run_offline(raw_args: &[String]) -> Result<(), Box<dyn std::error::Error>
     Ok(())
 }
 
-/// Device mode: read boot from the active A/B slot, patch, and optionally flash.
+fn stock_backup_path(part: &str) -> PathBuf {
+    std::env::current_dir()
+        .unwrap_or_else(|_| PathBuf::from("."))
+        .join(format!("{part}.stock.img"))
+}
+
+fn resume_is_valid(out: &Path) -> bool {
+    let out_str = out.to_string_lossy();
+    if !WriteCheckpoint::path_for(&out_str).is_file() || !out.is_file() {
+        return false;
+    }
+    std::fs::read(out)
+        .ok()
+        .and_then(|bytes| boot::inspect(&bytes).ok())
+        .is_some_and(|info| info.state == BootState::AlreadyMagiskPatched)
+}
+
+fn flash_patched(
+    da: &mut DAXFlash,
+    args: &BootMagiskArgs,
+    part: &str,
+    out: &Path,
+    stock: &Path,
+    app_config: &AppConfig,
+    log_level: u8,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if args.flash || ask_flash(args.yes, part, out)? {
+        eprintln!("Flashing patched boot to {part} via M0-authorized write...");
+        let write = crate::cmd::dispatch::run_op(
+            da,
+            &crate::ops::write::WriteOp {
+                part: part.to_string(),
+                file: out.to_string_lossy().into_owned(),
+                verify: true,
+            },
+            app_config,
+            log_level,
+        );
+        match write {
+            Ok(()) => {
+                if let Err(e) = std::fs::remove_file(out) {
+                    eprintln!(
+                        "Warning: write verified but could not remove patched boot {}: {e}",
+                        out.display()
+                    );
+                } else {
+                    eprintln!(
+                        "Write verified; cleaned patched boot {}. Original backup kept at {}.",
+                        out.display(),
+                        stock.display()
+                    );
+                }
+                Ok(())
+            }
+            Err(e) => {
+                // Keep the exact patched file (and its .resume checkpoint) for a later resume.
+                eprintln!(
+                    "Write interrupted/failed; patched boot kept for resume at {} (original backup: {}).\nRe-run the same command to resume.",
+                    out.display(),
+                    stock.display()
+                );
+                Err(e.into())
+            }
+        }
+    } else {
+        eprintln!(
+            "Flash declined. Patched boot kept at {}; original backup kept at {}.",
+            out.display(),
+            stock.display()
+        );
+        Ok(())
+    }
+}
+
+/// Device mode: ALWAYS dump the original boot into the run directory first, patch
+/// (or reuse a checkpointed patched image), optionally flash, then clean up only
+/// after a fully verified write succeeded.
 pub fn run_device(
     da: &mut DAXFlash,
     raw_args: &[String],
@@ -290,8 +370,7 @@ pub fn run_device(
     log_level: u8,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let args = parse_args(raw_args)?;
-    let local = Path::new(&args.target);
-    if local.is_file() {
+    if Path::new(&args.target).is_file() {
         return run_offline(raw_args);
     }
 
@@ -305,24 +384,67 @@ pub fn run_device(
         } else {
             args.target.clone()
         };
+    let out = args.out.clone().unwrap_or_else(|| default_output(&part));
+    let out_str = out.to_string_lossy().into_owned();
+    let stock = stock_backup_path(&part);
+    let stock_str = stock.to_string_lossy().into_owned();
 
-    let tmp = std::env::temp_dir().join(format!("mtkclient_{part}_stock.img"));
-    da.read_partition(&part, &tmp.to_string_lossy())
-        .map_err(|e| format!("Failed to read {part}: {e}"))?;
-    let input = std::fs::read(&tmp)?;
-    let _ = std::fs::remove_file(&tmp);
+    // Requirement: regardless of patch/resume/flash outcome, read original boot
+    // into the program run directory before doing anything else.
+    da.read_partition(&part, &stock_str)
+        .map_err(|e| format!("Failed to read original {part} into {stock_str}: {e}"))?;
+    let input = std::fs::read(&stock)?;
+
+    if resume_is_valid(&out) {
+        let existing = std::fs::read(&out)?;
+        let info = boot::inspect(&existing)?;
+        let text = format!(
+            "Magisk boot patch (experimental, resume)\n\
+             boot version : {}\n\
+             ramdisk      : {} ({} entries)\n\
+             resume       : reusing existing patched boot (checkpoint found)\n\
+             original     : {}\n\
+             output       : {} ({} bytes)\n",
+            info.version,
+            info.ramdisk_format,
+            info.cpio_entries,
+            stock_str,
+            out_str,
+            existing.len()
+        );
+        let json_body = format!(
+            "{{\"ok\":true,\"source\":\"resume\",\"part\":{},\"out\":{},\"stock\":{},\"version\":{},\"ramdisk_format\":{},\"entries\":{},\"patched_bytes\":{},\"resumed\":true}}",
+            jstr(&part),
+            jstr(&out_str),
+            jstr(&stock_str),
+            jstr(&info.version),
+            jstr(&info.ramdisk_format),
+            info.cpio_entries,
+            existing.len()
+        );
+        emit(&args, text, json_body);
+        return flash_patched(da, &args, &part, &out, &stock, app_config, log_level);
+    }
+    if WriteCheckpoint::path_for(&out_str).exists() {
+        eprintln!("Ignoring stale resume checkpoint for {out_str}; rebuilding patched boot.");
+        WriteCheckpoint::clear(&out_str);
+    }
 
     let payload = payload::resolve(args.apk.as_deref(), args.timeout_ms)?;
+    let source = payload.source.clone();
     let built_extras = build_extras(&args)?;
     let patched = boot::patch_boot_bytes_with_extras(&input, &payload, &built_extras)?;
-    let out = args.out.clone().unwrap_or_else(|| default_output(&part));
+    drop(payload); // "clean binaries": zeroize extracted components before writing/flashing
     std::fs::write(&out, &patched.bytes)?;
-    let text = boot::render_report(&patched, &out.display().to_string(), &payload.source);
+
+    let mut text = boot::render_report(&patched, &out_str, &source);
+    text.push_str(&format!("\noriginal     : {stock_str} (kept)"));
     let json_body = format!(
-        "{{\"ok\":true,\"source\":{},\"part\":{},\"out\":{},\"version\":{},\"ramdisk_format\":{},\"entries\":{},\"patched_bytes\":{}{}}}",
-        jstr(&payload.source),
+        "{{\"ok\":true,\"source\":{},\"part\":{},\"out\":{},\"stock\":{},\"version\":{},\"ramdisk_format\":{},\"entries\":{},\"patched_bytes\":{}{}}}",
+        jstr(&source),
         jstr(&part),
-        jstr(&out.display().to_string()),
+        jstr(&out_str),
+        jstr(&stock_str),
         jstr(&patched.inspection.version),
         jstr(&patched.inspection.ramdisk_format),
         patched.added_entries.len(),
@@ -330,27 +452,7 @@ pub fn run_device(
         extras_json(&built_extras)
     );
     emit(&args, text, json_body);
-
-    if args.flash || ask_flash(args.yes, &part, &out)? {
-        eprintln!("Flashing patched boot to {part} via M0-authorized write...");
-        let out_str = out.to_string_lossy().into_owned();
-        crate::cmd::dispatch::run_op(
-            da,
-            &crate::ops::write::WriteOp {
-                part: part.clone(),
-                file: out_str,
-                verify: true,
-            },
-            app_config,
-            log_level,
-        )?;
-    } else {
-        eprintln!(
-            "Flash declined. To flash later: mtkclient w {part} {} (M0 confirmation required).",
-            out.display()
-        );
-    }
-    Ok(())
+    flash_patched(da, &args, &part, &out, &stock, app_config, log_level)
 }
 
 fn jstr(s: &str) -> String {

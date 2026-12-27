@@ -18,7 +18,7 @@ use fs_toolkit::image::bootimg::{
 };
 use fs_toolkit::io::MemImage;
 
-use super::extras::BootExtras;
+use super::extras::{self, BootExtras};
 use super::payload::MagiskPayload;
 
 /// Maximum accepted boot image size (128 MiB).
@@ -260,6 +260,7 @@ pub fn patch_boot_bytes_with_extras(
     };
     let bytes = pack_from_parts(&header, &parts, &opts)
         .map_err(|e| format!("cannot repack boot image: {e}"))?;
+    let _verified = verify_patched_image(&bytes, extras)?;
 
     Ok(PatchedBoot {
         bytes,
@@ -267,6 +268,46 @@ pub fn patch_boot_bytes_with_extras(
         added_entries: added,
         extras: extras_summary,
     })
+}
+
+/// Re-open and verify a freshly repacked patched image before it is written.
+///
+/// Mirrors MagiskBoot's `cpio test` gate: the image must parse as a boot image,
+/// report `AlreadyMagiskPatched`, and contain the mandatory payload/backup
+/// entries (plus injected extras when requested).
+pub fn verify_patched_image(bytes: &[u8], extras: &BootExtras) -> Result<BootInspection, String> {
+    let (_, info, cpio) = parse_and_inspect(bytes)?;
+    if info.state != BootState::AlreadyMagiskPatched {
+        return Err("repacked boot image is not detected as Magisk-patched".into());
+    }
+    let editor = CpioEditor::from_bytes(&cpio)
+        .map_err(|e| format!("repacked ramdisk CPIO parse failed: {e}"))?;
+    for name in [
+        "overlay.d/sbin/magisk.xz",
+        "overlay.d/sbin/init-ld.xz",
+        ".backup/.magisk",
+        ".backup/ramdisk.cpio.xz",
+    ] {
+        if editor
+            .get(name)
+            .map_err(|e| format!("repacked ramdisk inspection failed: {e}"))?
+            .is_none()
+        {
+            return Err(format!("repacked boot image is missing {name}"));
+        }
+    }
+    if extras.active() {
+        for name in [extras::RC_ENTRY, extras::SCRIPT_ENTRY] {
+            if editor
+                .get(name)
+                .map_err(|e| format!("repacked ramdisk inspection failed: {e}"))?
+                .is_none()
+            {
+                return Err(format!("repacked boot image is missing {name}"));
+            }
+        }
+    }
+    Ok(info)
 }
 
 /// Render a concise inspection + patch summary.

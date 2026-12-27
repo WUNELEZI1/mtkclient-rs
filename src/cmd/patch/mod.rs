@@ -91,9 +91,18 @@ fn cmd_lk_unlock(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         .map(PathBuf::from)
         .unwrap_or_else(|| default_lk_output(input));
     let same_file = out == Path::new(input);
+    let mut written = false;
     if !same_file && result.changed() {
         std::fs::write(&out, &result.patched)
             .map_err(|e| format!("Failed to write {}: {e}", out.display()))?;
+        // Read back the written file and verify it matches the verified patch ledger.
+        let readback = std::fs::read(&out)
+            .map_err(|e| format!("Failed to read back {}: {e}", out.display()))?;
+        if readback != result.patched {
+            let _ = std::fs::remove_file(&out);
+            return Err(format!("LK output readback mismatch for {}", out.display()).into());
+        }
+        written = true;
     }
     if json {
         let rows: Vec<String> = result
@@ -110,12 +119,16 @@ fn cmd_lk_unlock(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                 )
             })
             .collect();
+        let warnings: Vec<String> = result.warnings.iter().map(|w| jstr(w)).collect();
         println!(
-            "{{\"ok\":true,\"applied\":{},\"skipped\":{},\"out\":{},\"written\":{},\"rules\":[{}]}}",
+            "{{\"ok\":true,\"applied\":{},\"skipped\":{},\"out\":{},\"written\":{},\"mtk_header\":{},\"cert2\":{},\"warnings\":[{}],\"rules\":[{}]}}",
             result.applied_count(),
             result.outcomes.len() - result.applied_count(),
             jstr(&out.display().to_string()),
-            !same_file && result.changed(),
+            written,
+            result.header.is_some(),
+            result.header.as_ref().is_some_and(|h| h.has_cert2),
+            warnings.join(","),
             rows.join(",")
         );
     } else {

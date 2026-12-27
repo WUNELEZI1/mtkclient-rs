@@ -31,6 +31,38 @@ pub struct MagiskRelease {
     pub apk_name: String,
     pub apk_url: String,
     pub size: u64,
+    /// Optional GitHub asset digest (`sha256:<64 hex>`) for local verification.
+    pub sha256: Option<String>,
+}
+
+/// Parse a stable numeric Magisk tag (`v31.1` → `[31, 1]`).
+/// Prerelease suffixes (`-alpha`), prefixes without `v`, and non-numeric
+/// segments are rejected so they can never replace the embedded stable bundle.
+fn parse_stable_tag(tag: &str) -> Option<Vec<u64>> {
+    let rest = tag.strip_prefix('v')?;
+    if rest.is_empty() || rest.contains('-') {
+        return None;
+    }
+    let mut parts = Vec::new();
+    for segment in rest.split('.') {
+        if segment.is_empty() || !segment.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        parts.push(segment.parse::<u64>().ok()?);
+    }
+    Some(parts)
+}
+
+/// True only when `candidate` is a valid stable tag newer than `baseline`.
+pub fn stable_tag_is_newer(candidate: &str, baseline: &str) -> bool {
+    let (Some(mut a), Some(mut b)) = (parse_stable_tag(candidate), parse_stable_tag(baseline))
+    else {
+        return false;
+    };
+    let len = a.len().max(b.len());
+    a.resize(len, 0);
+    b.resize(len, 0);
+    a > b
 }
 
 /// Parse `GET /repos/topjohnwu/Magisk/releases/latest` JSON without serde.
@@ -109,11 +141,22 @@ pub fn parse_latest_release_json(json: &str) -> Result<MagiskRelease, String> {
         if size > MAX_APK_BYTES as u64 {
             return Err(format!("Magisk APK too large: {size} bytes"));
         }
+        let sha256 = match json_string_field(obj, "digest") {
+            Some(digest) if digest.starts_with("sha256:") => {
+                let hex = digest.trim_start_matches("sha256:");
+                if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return Err(format!("invalid release asset digest: {digest}"));
+                }
+                Some(hex.to_ascii_lowercase())
+            }
+            _ => None,
+        };
         return Ok(MagiskRelease {
             tag,
             apk_name: name,
             apk_url: url,
             size,
+            sha256,
         });
     }
     Err("release JSON has no Magisk-v*.apk asset".to_string())
@@ -245,7 +288,7 @@ mod tests {
       "prerelease": false,
       "assets": [
         {"name": "app-debug.apk", "size": 123, "browser_download_url": "https://github.com/topjohnwu/Magisk/releases/download/v31.1/app-debug.apk"},
-        {"name": "Magisk-v31.1.apk", "size": 10679283, "browser_download_url": "https://github.com/topjohnwu/Magisk/releases/download/v31.1/Magisk-v31.1.apk"}
+        {"name": "Magisk-v31.1.apk", "size": 10679283, "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "browser_download_url": "https://github.com/topjohnwu/Magisk/releases/download/v31.1/Magisk-v31.1.apk"}
       ]
     }"#;
 
@@ -256,6 +299,19 @@ mod tests {
         assert_eq!(r.apk_name, "Magisk-v31.1.apk");
         assert_eq!(r.size, 10679283);
         assert!(r.apk_url.ends_with("/Magisk-v31.1.apk"));
+        assert_eq!(r.sha256.as_deref(), Some("a".repeat(64).as_str()));
+    }
+
+    #[test]
+    fn compares_stable_versions_numerically() {
+        assert!(stable_tag_is_newer("v31.2", "v31.1"));
+        assert!(stable_tag_is_newer("v31.10", "v31.2"));
+        assert!(stable_tag_is_newer("v32", "v31.1"));
+        assert!(!stable_tag_is_newer("v31.1", "v31.1"));
+        assert!(!stable_tag_is_newer("v31.0", "v31.1"));
+        assert!(!stable_tag_is_newer("v31.2-alpha", "v31.1"));
+        assert!(!stable_tag_is_newer("31.2", "v31.1"));
+        assert!(!stable_tag_is_newer("v31", "v31.0"));
     }
 
     #[test]
