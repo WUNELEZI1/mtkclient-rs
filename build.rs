@@ -26,17 +26,6 @@ fn main() {
         let data_dst = target_dir.join("data");
         copy_dir_recursive(&data_src, &data_dst);
     }
-
-    // Silence libwdi linker warnings:
-    // LNK4098 (LIBCMT conflict, libwdi is built with /MT) and LNK4099 (missing PDB).
-    //
-    // `/NODEFAULTLIB` and `/IGNORE` are MSVC-only flags; on other targets they are
-    // treated as input files. libwdi is linked on MSVC only, so gate them on target_env.
-    let target_env = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
-    if target_env == "msvc" {
-        println!("cargo:rustc-link-arg=/NODEFAULTLIB:LIBCMT");
-        println!("cargo:rustc-link-arg=/IGNORE:4099");
-    }
 }
 
 /// Recursively copy a directory, overwriting existing files; per-file errors are ignored.

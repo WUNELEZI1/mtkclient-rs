@@ -137,9 +137,11 @@ impl SerialPortTransport {
                             let mfg_lower = usb_info.driver_mfg.to_lowercase();
 
                             if desc_lower.contains("mediatek usb port") {
-                                if mfg_lower.contains("libwdi") {
+                                if mfg_lower.contains("libwdi")
+                                    || mfg_lower.contains("mtkclient-rs")
+                                {
                                     trace!(
-                                        "Port {} uses the WinUSB driver (libwdi); returning WinUsbDevice",
+                                        "Port {} uses the WinUSB driver; returning WinUsbDevice",
                                         p.port_name
                                     );
                                     return Some(BromPortResult::WinUsbDevice);

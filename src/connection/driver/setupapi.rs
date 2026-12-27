@@ -49,9 +49,6 @@ impl SpDevinfoData {
 
 pub(crate) const MTK_VID: u16 = 0x0E8D;
 pub(crate) const MTK_BROM_PID: u16 = 0x0003;
-/// Used only by the driver install path (switch.rs); gated by the `winusb-driver` feature.
-#[cfg(feature = "winusb-driver")]
-pub(crate) const INF_NAME: &str = "mtk_brom_winusb.inf";
 
 // =============================================================================
 // SetupAPI constants

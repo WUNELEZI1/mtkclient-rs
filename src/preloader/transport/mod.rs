@@ -144,6 +144,6 @@ pub trait BromTransport {
 pub enum BromPortResult {
     /// Serial-driven device found; returns the COM port name
     SerialPort(String),
-    /// WinUSB-driven device found (libwdi driver installed)
+    /// WinUSB-driven device found (in-house or legacy WinUSB installer)
     WinUsbDevice,
 }

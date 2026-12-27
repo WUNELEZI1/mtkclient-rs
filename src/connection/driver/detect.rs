@@ -1,7 +1,7 @@
 //! BROM device driver detection (query only; never opens the device).
 //!
 //! Enumerates the USB bus via SetupAPI to identify the driver currently bound to the BROM device:
-//! - `BromDriverType::WinUsb` → WinUSB driver installed by libwdi
+//! - `BromDriverType::WinUsb` → WinUSB driver (in-house or legacy libwdi)
 //! - `BromDriverType::Serial` → MediaTek Inc. serial driver
 //! - `BromDriverType::Unknown(name)` → any other driver (name preserved)
 //!
@@ -26,7 +26,7 @@ use super::setupapi::{
 #[cfg(any(target_os = "windows", test))]
 #[derive(Debug, Clone, PartialEq)]
 pub enum BromDriverType {
-    /// WinUSB driver (installed by libwdi)
+    /// WinUSB driver (in-house installer or legacy libwdi)
     WinUsb,
     /// Native serial driver (MediaTek Inc.)
     Serial,
@@ -68,6 +68,7 @@ fn classify_brom_driver_from_fields(
 
     if service_lower.contains("winusb")
         || mfg_lower.contains("libwdi")
+        || mfg_lower.contains("mtkclient-rs")
         || compatible_lower.contains("winusb")
         || compatible_lower.contains("ms_compatible_id")
     {

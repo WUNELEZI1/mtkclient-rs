@@ -1,20 +1,15 @@
 //! Windows driver layer — WinUSB driver installation + admin privilege detection
 //!
 //! Driver switch flow (Zadig-style; no device uninstall, no replug required):
-//! 1. libusb can open device     → already ready, return immediately
-//! 2. wdi-rs create_list         → find the BROM device (device info)
-//! 3. wdi-rs prepare_driver      → generate + self-sign + register WinUSB INF to driver store
+//! 1. SetupAPI confirms WinUSB service → already ready, return immediately
+//! 2. SetupAPI enumerate USB bus       → find the BROM hardware ID
+//! 3. In-house `winusb::inf` + `winusb::catalog` → generate WinUSB INF + signed .cat
+//!    (CryptoAPI self-signed cert, WinTrust catalog, mssign32; private key destroyed)
 //! 4. UpdateDriverForPlugAndPlayDevicesW(INSTALLFLAG_FORCE)
-//!    → force overwrite wdm_usb (bypassing libwdi precheck)
-//! 5. libusb actual open verify   → the only source of truth
+//!    → force overwrite wdm_usb
+//! 5. SetupDiRestartDevices + SetupAPI verification → WinUSB bound
 //!
-//! Key points:
-//! - wdi-rs high-level install() first calls check_existing_driver → when the device has wdm_usb
-//!   it returns Error::Exists and does **not** generate an INF.
-//! - But wdi-rs exposes prepare_driver (wdi.rs), which does **not** do an exists check,
-//!   and directly generates + signs the INF and adds it to the driver store.
-//! - Then use raw FFI to call UpdateDriverForPlugAndPlayDevicesW + INSTALLFLAG_FORCE
-//!   to force-install the prepared INF. This is exactly what Zadig does.
+//! No wdi-rs / libwdi static library is used: all signing uses built-in Windows APIs.
 
 #[path = "admin.rs"]
 pub(crate) mod admin;
@@ -22,15 +17,17 @@ pub(crate) mod admin;
 pub(crate) mod detect;
 #[path = "setupapi.rs"]
 pub(crate) mod setupapi;
-// WinUSB switching depends on wdi-rs (Windows only, requires the libwdi native library):
+// WinUSB switching via in-house Windows APIs (no external native library):
 // - Windows + `winusb-driver` feature (enabled by default) → real implementation
-// - otherwise → stub implementation, so the crate compiles and tests run without Windows / libwdi toolchain
+// - otherwise → stub implementation, so the crate compiles on non-Windows targets.
 #[cfg(all(target_os = "windows", feature = "winusb-driver"))]
 #[path = "switch.rs"]
 pub(crate) mod switch;
 #[cfg(not(all(target_os = "windows", feature = "winusb-driver")))]
 #[path = "switch_stub.rs"]
 pub(crate) mod switch;
+#[cfg(target_os = "windows")]
+pub(crate) mod winusb;
 // The verify module contents (old get_device_instance_id interface) are deprecated and removed; the module is kept only for documentation.
 #[path = "verify.rs"]
 pub(crate) mod verify;

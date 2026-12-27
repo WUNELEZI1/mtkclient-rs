@@ -12,9 +12,9 @@ non_snake_case = "allow"
 [features]
 # Enable automatic WinUSB driver installation by default.
 default = ["winusb-driver"]
-# Automatic WinUSB driver installation. When disabled the Windows target still builds,
-# but `switch_to_winusb` becomes a stub; useful for cross-compilation or CI without libwdi.
-winusb-driver = ["dep:wdi-rs"]
+# Automatic WinUSB driver installation (in-house, built-in Windows APIs only).
+# When disabled, `switch_to_winusb` becomes a stub.
+winusb-driver = []
 
 [dependencies]
 # Filesystem toolkit: ext4/f2fs/erofs/sparse/gpt/vboot readers and writers.
@@ -57,11 +57,6 @@ zeroize = "1"
 # used solely for order-preserving maps over independent slices/files.
 rayon = "1"
 # Progress bar (custom implementation, see src/progress.rs).
-
-# Windows-only dependencies. wdi-rs refuses to compile on other platforms.
-[target.'cfg(windows)'.dependencies]
-# WinUSB driver installation, enabled by the `winusb-driver` feature.
-wdi-rs = { version = "0.1.1", optional = true }
 
 [profile.dev]
 # dev: fastest compilation, no optimization.

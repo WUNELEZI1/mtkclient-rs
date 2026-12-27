@@ -1,8 +1,9 @@
 //! WinUSB driver switching — stub implementation
 //!
-//! The real implementation lives in `switch.rs` and depends on wdi-rs (Windows only, needs libwdi).
-//! This stub is used on non-Windows platforms or when the `winusb-driver` feature is disabled
-//! (no libwdi toolchain/cross-compilation), so the crate compiles and `cargo test` runs (tests are pure logic, no driver install).
+//! The real implementation lives in `switch.rs` and uses built-in Windows APIs
+//! (SetupAPI, CryptoAPI, WinTrust, mssign32).
+//! This stub is used on non-Windows platforms or when the `winusb-driver` feature
+//! is disabled, so the crate compiles and tests run there.
 
 /// Switch the BROM device to the WinUSB driver
 ///

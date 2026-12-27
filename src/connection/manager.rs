@@ -215,7 +215,7 @@ impl ConnectionManager {
                 UsbBusDetectionResult::WinUsbReady => {
                     info!(
                         "{}",
-                        "[USB] WinUSB driver detected (libwdi); using direct WinUSB access"
+                        "[USB] WinUSB driver detected; using direct WinUSB access"
                             .green()
                             .bold()
                     );

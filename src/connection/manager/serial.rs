@@ -31,7 +31,7 @@ impl ConnectionManager {
         drop(serial_preloader);
         info!("COM port released");
 
-        // 4. wdi-rs switches to WinUSB (uninstall usbser.sys, install WinUSB)
+        // 4. In-house driver switch binds WinUSB (replaces usbser.sys)
         crate::connection::driver::switch_to_winusb()
             .map_err(|e| format!("Failed to switch to the WinUSB driver: {}", e))?;
 
