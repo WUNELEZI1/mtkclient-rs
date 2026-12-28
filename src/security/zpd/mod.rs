@@ -6,6 +6,8 @@
 //! They are advisory metadata for offline/device patching: they never bypass
 //! M0 authorization and only influence validation, target hints and warnings.
 
+pub mod preloader;
+
 /// Where the normal-boot ramdisk lives on this model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BootTarget {

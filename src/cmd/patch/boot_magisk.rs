@@ -10,13 +10,14 @@ use std::io::BufRead;
 use std::path::{Path, PathBuf};
 
 use super::boot_args::{
-    BootMagiskArgs, build_extras, default_output, emit, extras_json, jstr, parse_args, resolve_zpd,
-    zpd_report,
+    BootMagiskArgs, build_extras, default_output, emit, extras_json, jstr, meta_json, parse_args,
+    resolve_zpd, zpd_from_boot, zpd_report,
 };
 use crate::da::DAXFlash;
 use crate::ops::checkpoint::WriteCheckpoint;
 use crate::security::magisk::boot::BootState;
 use crate::security::magisk::{boot, payload};
+use crate::security::zpd;
 use crate::system::config::AppConfig;
 
 fn ask_flash(assume_yes: bool, part: &str, out: &Path) -> Result<bool, String> {
@@ -53,8 +54,8 @@ pub fn run_offline(raw_args: &[String]) -> Result<(), Box<dyn std::error::Error>
     if args.flash {
         return Err("--flash requires a device connection (partition target)".into());
     }
-    let profile = resolve_zpd(&args)?;
     let input = std::fs::read(path)?;
+    let profile = resolve_zpd(&args)?.or_else(|| zpd_from_boot(&input));
     let payload = payload::resolve(args.apk.as_deref(), args.timeout_ms)?;
     let built_extras = build_extras(&args)?;
     let patched =
@@ -73,7 +74,7 @@ pub fn run_offline(raw_args: &[String]) -> Result<(), Box<dyn std::error::Error>
         boot::render_report(&patched, &out.display().to_string(), &source)
     );
     let json_body = format!(
-        "{{\"ok\":true,\"source\":{},\"part\":{},\"out\":{},\"version\":{},\"ramdisk_format\":{},\"entries\":{},\"patched_bytes\":{}{},\"recovery_style\":{}{}}}",
+        "{{\"ok\":true,\"source\":{},\"part\":{},\"out\":{},\"version\":{},\"ramdisk_format\":{},\"entries\":{},\"patched_bytes\":{}{},\"recovery_style\":{}{},\"meta\":{}}}",
         jstr(&source),
         jstr(&part_guess),
         jstr(&out.display().to_string()),
@@ -83,7 +84,8 @@ pub fn run_offline(raw_args: &[String]) -> Result<(), Box<dyn std::error::Error>
         patched.bytes.len(),
         extras_json(&built_extras),
         patched.inspection.recovery_style,
-        zpd_json
+        zpd_json,
+        meta_json(&patched.inspection.metadata)
     );
     emit(&args, text, json_body);
     eprintln!(
@@ -237,7 +239,7 @@ pub fn run_device(
         WriteCheckpoint::clear(&out_str);
     }
 
-    let profile = resolve_zpd(&args)?;
+    let profile = resolve_zpd(&args)?.or_else(|| zpd_from_boot(&input));
     let payload = payload::resolve(args.apk.as_deref(), args.timeout_ms)?;
     let source = payload.source.clone();
     let built_extras = build_extras(&args)?;
@@ -282,6 +284,41 @@ pub fn cmd_boot_inspect(args: &[String]) -> Result<(), Box<dyn std::error::Error
         info.state,
         info.cmdline
     );
+    let m = &info.metadata;
+    if let Some(v) = &m.android_version {
+        println!("android      : {v}");
+    }
+    if let Some(v) = &m.build_fingerprint {
+        println!("fingerprint  : {v}");
+    }
+    if let Some(v) = &m.build_incremental {
+        println!("build id     : {v}");
+    }
+    if let Some(v) = &m.product_model {
+        println!("product      : {v}");
+    }
+    if let Some(v) = &m.product_device {
+        println!("device       : {v}");
+    }
+    if let Some(v) = &m.hardware {
+        println!("hardware     : {v}");
+    }
+    if let Some(v) = &m.slot_suffix {
+        println!("slot suffix  : {v}");
+    }
+    if let Some(p) = m
+        .product_model
+        .as_deref()
+        .and_then(zpd::find)
+        .or_else(|| m.product_device.as_deref().and_then(zpd::find))
+    {
+        println!(
+            "zpd profile  : {} ({}) boot target={}",
+            p.model,
+            p.aliases.join("/"),
+            p.boot_target.as_str()
+        );
+    }
     if info.recovery_style {
         println!("recovery-style ramdisk: yes (normal boot likely uses vendor_boot)");
     }

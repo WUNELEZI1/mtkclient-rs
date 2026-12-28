@@ -2,8 +2,9 @@
 //!
 //! Subcommands:
 //!   zpd list                 show all bundled profiles
-//!   zpd show <model|alias|board|hw:0x0707>
-//!   zpd match <file>         inspect an LK/boot image (or filename) and match
+//!   zpd show <model|alias|board|hw:0x0707|cid:..|sej:..>
+//!   zpd preloaders           list known preloader SHA-256 fingerprints
+//!   zpd match <file>         inspect an LK/boot/preloader image and match
 //!
 //! Read-only; never connects to a device or performs network I/O.
 
@@ -13,7 +14,7 @@ use crate::output::{Envelope, Json, OutputFormat, emit};
 use crate::security::{lk, magisk::boot, zpd};
 
 fn usage() -> String {
-    "zpd <list|show <query>|match <file>> [--format text|json]\n\
+    "zpd <list|show <query>|preloaders|match <file>> [--format text|json]\n\
      \n\
      Built-in 作业帮 ZPD (学习机) profiles: board, SoC/hw code, preloader CID,\n\
      SEJ profiles, LK geometry and normal-boot target (boot vs vendor_boot).\n\
@@ -22,6 +23,8 @@ fn usage() -> String {
      Examples:\n\
        zpd list\n\
        zpd show ZPD1203\n       zpd show hw:0x0788 | cid:EC29004133344D38 | sej:<sha256>\n\
+       zpd preloaders\n\
+       zpd match preloader_k69v1_64_k419.bin\n\
        zpd match lk_b.img\n\
        zpd match vendor_boot_a.img"
         .to_string()
@@ -164,6 +167,29 @@ pub fn cmd_zpd(args: &[String], root_format: OutputFormat) -> Result<(), String>
                 .ok_or_else(|| format!("no bundled ZPD profile matches '{query}'"))?;
             show_one(p, format)
         }
+        Some("preloaders") => {
+            let rows: Vec<String> = zpd::preloader::KNOWN_FINGERPRINTS
+                .iter()
+                .map(|fp| {
+                    let models: Vec<String> = fp.models.iter().map(|m| jstr(m)).collect();
+                    format!(
+                        "{{\"sha256\":{},\"board\":{},\"project\":{},\"build_time\":{},\"models\":[{}]}}",
+                        jstr(fp.sha256),
+                        jstr(fp.board),
+                        jstr(fp.project),
+                        jstr(fp.build_time),
+                        models.join(",")
+                    )
+                })
+                .collect();
+            emit_out(
+                format,
+                "zpd-preloaders",
+                zpd::preloader::render_table(),
+                Some(("preloaders", Json::raw(format!("[{}]", rows.join(","))))),
+            );
+            Ok(())
+        }
         Some("match") => {
             let file = positional.get(1).ok_or("Usage: zpd match <file>")?;
             match_file(file, format)
@@ -215,6 +241,48 @@ fn match_file(file: &str, format: OutputFormat) -> Result<(), String> {
                 header.load_addr,
                 header.has_cert2
             );
+        } else if zpd::preloader::looks_like(&bytes) {
+            let info = zpd::preloader::inspect(&bytes);
+            lines.push(format!(
+                "preloader    : {}",
+                info.image_name.as_deref().unwrap_or("-")
+            ));
+            if let Some(v) = &info.bloader_info {
+                lines.push(format!("bloader info : {v}"));
+            }
+            if let Some(v) = &info.board {
+                lines.push(format!("board        : {v}"));
+            }
+            if let Some(v) = &info.build_time {
+                lines.push(format!("build time   : {v}"));
+            }
+            if let Some(v) = &info.build_project {
+                lines.push(format!("build project: {v}"));
+            }
+            lines.push(format!("sha256       : {}", info.sha256));
+            if !info.matched_models.is_empty() {
+                lines.push(format!(
+                    "fingerprint  : known ({})",
+                    info.matched_models.join("/")
+                ));
+            } else {
+                lines.push("fingerprint  : no exact match in known preloader table".into());
+            }
+            if path_profile.is_none() && info.matched_models.len() == 1 {
+                path_profile = zpd::find(info.matched_models[0]);
+            }
+            let models: Vec<String> = info.matched_models.iter().map(|m| jstr(m)).collect();
+            let sopt = |v: &Option<String>| v.as_deref().map(jstr).unwrap_or_else(|| "null".into());
+            extra_fields = format!(
+                ",\"preloader\":{{\"sha256\":{},\"bloader_info\":{},\"image_name\":{},\"board\":{},\"build_time\":{},\"build_project\":{},\"matched_models\":[{}]}}",
+                jstr(&info.sha256),
+                sopt(&info.bloader_info),
+                sopt(&info.image_name),
+                sopt(&info.board),
+                sopt(&info.build_time),
+                sopt(&info.build_project),
+                models.join(",")
+            );
         } else if bytes.starts_with(b"ANDROID!") {
             let info = boot::inspect(&bytes)?;
             lines.push(format!(
@@ -232,12 +300,49 @@ fn match_file(file: &str, format: OutputFormat) -> Result<(), String> {
                         .into(),
                 );
             }
+            let m = &info.metadata;
+            let sopt = |v: &Option<String>| v.as_deref().map(jstr).unwrap_or_else(|| "null".into());
+            if let Some(v) = &m.android_version {
+                lines.push(format!("android      : {v}"));
+            }
+            if let Some(v) = &m.build_fingerprint {
+                lines.push(format!("fingerprint  : {v}"));
+            }
+            if let Some(v) = &m.build_incremental {
+                lines.push(format!("build id     : {v}"));
+            }
+            if let Some(v) = &m.product_model {
+                lines.push(format!("product      : {v}"));
+            }
+            if let Some(v) = &m.product_device {
+                lines.push(format!("device       : {v}"));
+            }
+            if let Some(v) = &m.hardware {
+                lines.push(format!("hardware     : {v}"));
+            }
+            if let Some(v) = &m.slot_suffix {
+                lines.push(format!("slot suffix  : {v}"));
+            }
+            if path_profile.is_none() {
+                path_profile = m
+                    .product_model
+                    .as_deref()
+                    .and_then(zpd::find)
+                    .or_else(|| m.product_device.as_deref().and_then(zpd::find));
+            }
             extra_fields = format!(
-                ",\"boot\":{{\"version\":{},\"ramdisk_format\":{},\"entries\":{},\"recovery_style\":{}}}",
+                ",\"boot\":{{\"version\":{},\"ramdisk_format\":{},\"entries\":{},\"recovery_style\":{},\"meta\":{{\"android_version\":{},\"build_fingerprint\":{},\"build_incremental\":{},\"product_model\":{},\"product_device\":{},\"hardware\":{},\"slot_suffix\":{}}}}}",
                 jstr(&info.version),
                 jstr(&info.ramdisk_format),
                 info.cpio_entries,
-                info.recovery_style
+                info.recovery_style,
+                sopt(&m.android_version),
+                sopt(&m.build_fingerprint),
+                sopt(&m.build_incremental),
+                sopt(&m.product_model),
+                sopt(&m.product_device),
+                sopt(&m.hardware),
+                sopt(&m.slot_suffix)
             );
         }
     }

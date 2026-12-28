@@ -452,3 +452,49 @@ fn patch_boot_refuses_recovery_style_and_reports_zpd_profile() {
     assert!(jo.contains("\"zpd\":\"ZPD1202\""), "{jo}");
     assert!(jo.contains("\"recovery_style\":true"), "{jo}");
 }
+
+#[test]
+fn zpd_matches_boot_fingerprint_and_lists_preloader_fingerprints() {
+    let dir = fresh_dir();
+    let props = "ro.build.fingerprint=qti/zpd1202/zpd1202:12/SP1A.210812.016/85:user/release-keys\n\
+                 ro.build.version.incremental=85\n\
+                 ro.product.model=ZPD1202\n\
+                 ro.product.device=tb8788p1_64_wifi_k419\n";
+    let _ = make_boot_with_entries(
+        &dir,
+        "boot_fp.img",
+        &[("system/etc/ramdisk/build.prop", props.as_bytes(), 0o100644)],
+    );
+
+    let inspect = run_clean_in(
+        &dir,
+        &["--no_elevate", "patch", "boot", "inspect", "boot_fp.img"],
+    );
+    assert!(inspect.status.success(), "{}", text(&inspect));
+    let so = stdout(&inspect);
+    assert!(
+        so.contains("fingerprint  : qti/zpd1202/zpd1202:12/"),
+        "{so}"
+    );
+    assert!(so.contains("build id     : 85"), "{so}");
+    assert!(so.contains("product      : ZPD1202"), "{so}");
+    assert!(so.contains("zpd profile  : ZPD1202"), "{so}");
+
+    let m = run_clean_in(&dir, &["--no_elevate", "zpd", "match", "boot_fp.img"]);
+    assert!(m.status.success(), "{}", text(&m));
+    let mo = stdout(&m);
+    assert!(
+        mo.contains("fingerprint  : qti/zpd1202/zpd1202:12/"),
+        "{mo}"
+    );
+    assert!(mo.contains("product      : ZPD1202"), "{mo}");
+    assert!(mo.contains("zpd profile  : ZPD1202"), "{mo}");
+    assert!(mo.contains("boot target  : vendor_boot"), "{mo}");
+
+    let pre = run_clean_in(&dir, &["--no_elevate", "zpd", "preloaders"]);
+    assert!(pre.status.success(), "{}", text(&pre));
+    let po = stdout(&pre);
+    assert!(po.contains("e5e8d56e23d891d6"), "{po}");
+    assert!(po.contains("Hera_release"), "{po}");
+    assert!(po.contains("ZPD1203"), "{po}");
+}

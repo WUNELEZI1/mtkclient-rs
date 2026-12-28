@@ -2,6 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::security::magisk::boot;
+use crate::security::magisk::boot_meta::BootMetadata;
 use crate::security::magisk::extras;
 use crate::security::zpd;
 
@@ -281,4 +283,29 @@ pub(super) fn jstr(s: &str) -> String {
     }
     out.push('"');
     out
+}
+
+/// Serialize boot build metadata for JSON patch reports.
+pub(super) fn meta_json(m: &BootMetadata) -> String {
+    let opt = |v: &Option<String>| v.as_deref().map(jstr).unwrap_or_else(|| "null".into());
+    format!(
+        "{{\"android_version\":{},\"build_fingerprint\":{},\"build_incremental\":{},\"product_model\":{},\"product_device\":{},\"hardware\":{},\"slot_suffix\":{}}}",
+        opt(&m.android_version),
+        opt(&m.build_fingerprint),
+        opt(&m.build_incremental),
+        opt(&m.product_model),
+        opt(&m.product_device),
+        opt(&m.hardware),
+        opt(&m.slot_suffix)
+    )
+}
+
+/// Infer a ZPD profile from boot ramdisk metadata (`ro.product.model` / device).
+pub(super) fn zpd_from_boot(input: &[u8]) -> Option<&'static zpd::ZpdProfile> {
+    let info = boot::inspect(input).ok()?;
+    info.metadata
+        .product_model
+        .as_deref()
+        .and_then(zpd::find)
+        .or_else(|| info.metadata.product_device.as_deref().and_then(zpd::find))
 }

@@ -7,6 +7,7 @@
 //! - `boot`: boot v0~v4 inspection, ramdisk injection and deterministic repack.
 
 pub mod boot;
+pub mod boot_meta;
 pub mod builtin;
 pub mod extras;
 pub mod http;

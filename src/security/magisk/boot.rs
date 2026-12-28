@@ -18,6 +18,7 @@ use fs_toolkit::image::bootimg::{
 };
 use fs_toolkit::io::MemImage;
 
+use super::boot_meta::{self, BootMetadata};
 use super::extras::{self, BootExtras};
 use super::payload::MagiskPayload;
 
@@ -35,6 +36,8 @@ pub struct BootInspection {
     pub cmdline: String,
     /// True when the ramdisk carries a recovery-style init (MTK recovery-as-boot).
     pub recovery_style: bool,
+    /// Build version / fingerprint metadata recovered from header + ramdisk.
+    pub metadata: BootMetadata,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -170,6 +173,11 @@ fn parse_and_inspect(input: &[u8]) -> Result<(BootHeader, BootInspection, Vec<u8
     } else {
         BootState::Stock
     };
+    let metadata = boot_meta::extract(
+        &format!("{} {}", header.cmdline, header.extra_cmdline),
+        &editor,
+        header.os_version,
+    );
     let inspection = BootInspection {
         version: format!("{:?}", header.version),
         page_size: header.page_size,
@@ -178,6 +186,7 @@ fn parse_and_inspect(input: &[u8]) -> Result<(BootHeader, BootInspection, Vec<u8
         state,
         cmdline: header.cmdline.clone(),
         recovery_style: is_recovery_style(&editor),
+        metadata,
     };
     Ok((header, inspection, cpio_bytes))
 }
@@ -372,6 +381,24 @@ pub fn verify_patched_image(bytes: &[u8], extras: &BootExtras) -> Result<BootIns
     Ok(info)
 }
 
+fn push_meta(out: &mut String, m: &BootMetadata) {
+    if let Some(v) = &m.android_version {
+        out.push_str(&format!("android      : {v}\n"));
+    }
+    if let Some(v) = &m.build_fingerprint {
+        out.push_str(&format!("fingerprint  : {v}\n"));
+    }
+    if let Some(v) = &m.build_incremental {
+        out.push_str(&format!("build id     : {v}\n"));
+    }
+    if let Some(v) = &m.product_model {
+        out.push_str(&format!("product      : {v}\n"));
+    }
+    if let Some(v) = &m.product_device {
+        out.push_str(&format!("device       : {v}\n"));
+    }
+}
+
 /// Render a concise inspection + patch summary.
 pub fn render_report(patched: &PatchedBoot, out_path: &str, source: &str) -> String {
     let mut out = String::new();
@@ -385,6 +412,7 @@ pub fn render_report(patched: &PatchedBoot, out_path: &str, source: &str) -> Str
         patched.inspection.ramdisk_format,
         patched.inspection.cpio_entries
     ));
+    push_meta(&mut out, &patched.inspection.metadata);
     out.push_str("injected     : ");
     out.push_str(&patched.added_entries.join(", "));
     if !patched.extras.is_empty() {
