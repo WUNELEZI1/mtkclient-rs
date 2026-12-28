@@ -2,7 +2,7 @@
 
 use crate::error::FsError;
 
-use super::consts::{POLICY_V1_LEN, POLICY_V2_LEN};
+use super::consts::POLICY_V2_LEN;
 
 /// Parsed fscrypt policy from an inode's `"c"` xattr.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,59 +29,18 @@ pub struct FscryptPolicy {
 /// `value` is the raw xattr *value* bytes (not the whole xattr entry), already
 /// read from either the inode's inline xattr area or the external xattr block.
 pub fn parse_policy(value: &[u8]) -> Result<FscryptPolicy, FsError> {
-    match value.len() {
-        POLICY_V1_LEN => {
-            // On-disk `fscrypt_context_v1.version` is FSCRYPT_CONTEXT_V1 = 1
-            // (kernel fs/crypto/fscrypt_private.h).  Do not confuse this with
-            // the userspace ioctl `fscrypt_policy_v1` whose version is 0.
-            if value[0] != 1 {
-                return Err(FsError::InvalidInput(format!(
-                    "v1 policy length but version byte = {} (expected FSCRYPT_CONTEXT_V1=1)",
-                    value[0]
-                )));
+    match fs_toolkit::crypto::fscrypt_policy::parse_policy(value) {
+        Ok(p) => Ok(super::from_toolkit(p)),
+        Err(e) => {
+            if e.to_string().contains("length") || e.to_string().contains("too short") {
+                Err(FsError::LengthMismatch {
+                    what: "fscrypt policy",
+                    expected: POLICY_V2_LEN as u64,
+                    got: value.len() as u64,
+                })
+            } else {
+                Err(FsError::InvalidInput(e.to_string()))
             }
-            // v1 layout: 4-byte header + 8-byte master_key_descriptor +
-            // 16-byte nonce = 28 bytes.  The 8-byte descriptor is stored
-            // left-aligned in the 16-byte identifier field.
-            let mut identifier = [0u8; 16];
-            identifier[..8].copy_from_slice(&value[4..12]);
-            let mut nonce = [0u8; 16];
-            nonce.copy_from_slice(&value[12..28]);
-            Ok(FscryptPolicy {
-                version: 1,
-                contents_mode: value[1],
-                filenames_mode: value[2],
-                flags: value[3],
-                log2_data_unit_size: 0,
-                identifier,
-                nonce,
-            })
         }
-        POLICY_V2_LEN => {
-            if value[0] != 2 {
-                return Err(FsError::InvalidInput(format!(
-                    "v2 policy length but version byte = {}",
-                    value[0]
-                )));
-            }
-            let mut identifier = [0u8; 16];
-            identifier.copy_from_slice(&value[8..24]);
-            let mut nonce = [0u8; 16];
-            nonce.copy_from_slice(&value[24..40]);
-            Ok(FscryptPolicy {
-                version: 2,
-                contents_mode: value[1],
-                filenames_mode: value[2],
-                flags: value[3],
-                log2_data_unit_size: value[4],
-                identifier,
-                nonce,
-            })
-        }
-        n => Err(FsError::LengthMismatch {
-            what: "fscrypt_context",
-            expected: POLICY_V2_LEN as u64,
-            got: n as u64,
-        }),
     }
 }

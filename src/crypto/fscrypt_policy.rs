@@ -58,3 +58,27 @@ use xattr::{INODE_EXTRA_ISIZE_OFF, INODE_FILE_ACL_LO_OFF, XATTR_ENTRY_HDR, find_
 #[cfg(test)]
 #[path = "fscrypt_policy/tests.rs"]
 mod tests;
+
+pub(crate) fn from_toolkit(p: fs_toolkit::crypto::fscrypt_policy::FscryptPolicy) -> FscryptPolicy {
+    FscryptPolicy {
+        version: p.version,
+        contents_mode: p.contents_mode,
+        filenames_mode: p.filenames_mode,
+        flags: p.flags,
+        log2_data_unit_size: p.log2_data_unit_size,
+        identifier: p.key_identifier,
+        nonce: p.nonce,
+    }
+}
+
+pub(crate) fn to_toolkit(p: &FscryptPolicy) -> fs_toolkit::crypto::fscrypt_policy::FscryptPolicy {
+    fs_toolkit::crypto::fscrypt_policy::FscryptPolicy {
+        version: p.version,
+        contents_mode: p.contents_mode,
+        filenames_mode: p.filenames_mode,
+        flags: p.flags,
+        log2_data_unit_size: p.log2_data_unit_size,
+        key_identifier: p.identifier,
+        nonce: p.nonce,
+    }
+}

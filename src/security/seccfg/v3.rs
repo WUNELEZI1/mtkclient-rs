@@ -1,18 +1,16 @@
-//! SecCfg V3 structure (44-byte header + SEJ encrypted segment + 4-byte endflag)
+//! SecCfg V3 structure (44-byte header + SEJ encrypted segment + 4-byte endflag).
 //!
-//! Encryption types: SW / V2 / V3 / V4 hwtypes, each mapping to a different SEJ cipher.
+//! Parsing, cipher identification and plaintext scoring are delegated to
+//! `fs_toolkit::image::mtk::seccfg`; this wrapper keeps the legacy field names
+//! and the project's software-SEJ write-back path.
 
-use log::{debug, info, warn};
+use log::info;
 
 use crate::security::sej::{
-    sej_sec_cfg_hw_decrypt, sej_sec_cfg_hw_encrypt, sej_sec_cfg_hw_v3_decrypt,
-    sej_sec_cfg_hw_v3_encrypt, sej_sec_cfg_sw_decrypt, sej_sec_cfg_sw_encrypt,
+    sej_sec_cfg_hw_encrypt, sej_sec_cfg_hw_v3_encrypt, sej_sec_cfg_sw_encrypt,
 };
 
 use super::plain::{self, Plain};
-
-/// Minimum trusted plaintext score: below this value treat it as "decryption failed / algorithm mismatch"
-const MIN_PLAIN_SCORE: u32 = 40;
 
 pub(crate) struct SecCfgV3 {
     pub(crate) info_header: [u8; 16],
@@ -27,20 +25,16 @@ pub(crate) struct SecCfgV3 {
     pub(crate) page_count: u32,
     pub(crate) seccfg_attr: u32,
     pub(crate) seccfg_status: u32,
-    /// SIU (secure image update) status bits; must be preserved verbatim on write-back
     pub(crate) siu_status: u32,
     pub(crate) endflag: u32,
     pub(crate) hwtype: String,
     pub(crate) imginfo: Vec<[u8; 0x68]>,
-    /// Structured view of the decrypted plaintext (name/status/lock state) for `seccfg info` output
     pub(crate) plain: Option<Plain>,
-    /// Special 0x850 layout: parseable but writes are refused
     pub(crate) alt_layout: bool,
     pub(crate) seccfg_ext: Vec<u8>,
 }
 
-/// Build a valid synthetic V3 seccfg (SW cipher, single image name group) shared by the virtual device and unit tests.
-/// `locked=true` generates ATTR_DEFAULT (locked); false generates ATTR_UNLOCK.
+/// Build a valid synthetic V3 seccfg (SW cipher, single image name group).
 pub(crate) fn synthetic_v3_image(locked: bool) -> Vec<u8> {
     let attr = if locked {
         SecCfgV3::ATTR_DEFAULT
@@ -55,7 +49,7 @@ pub(crate) fn synthetic_v3_image(locked: bool) -> Vec<u8> {
         plain[off..off + n.len()].copy_from_slice(n.as_bytes());
         plain[off + 32..off + 36].copy_from_slice(&0x1000u32.to_le_bytes());
     }
-    plain.extend_from_slice(&0x1234u32.to_le_bytes()); // siu_status
+    plain.extend_from_slice(&0x1234u32.to_le_bytes());
     plain.extend_from_slice(&plain::STATUS_COMPLETE.to_le_bytes());
     plain.extend_from_slice(&attr.to_le_bytes());
     plain.extend(std::iter::repeat_n(0xA5u8, plain::EXT_LEN));
@@ -67,10 +61,10 @@ pub(crate) fn synthetic_v3_image(locked: bool) -> Vec<u8> {
     out.extend_from_slice(&SecCfgV3::MAGIC.to_le_bytes());
     out.extend_from_slice(&3u32.to_le_bytes());
     out.extend_from_slice(&(size as u32).to_le_bytes());
-    out.extend_from_slice(&0u32.to_le_bytes()); // enc_offset
-    out.extend_from_slice(&0x0100_0000u32.to_le_bytes()); // enc_len
-    out.push(0); // sw_sec_lock_try
-    out.push(0); // sw_sec_lock_done
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&0x0100_0000u32.to_le_bytes());
+    out.push(0);
+    out.push(0);
     out.extend_from_slice(&0x200u16.to_le_bytes());
     out.extend_from_slice(&0u32.to_le_bytes());
     out.extend_from_slice(&enc);
@@ -88,113 +82,42 @@ impl SecCfgV3 {
     pub(crate) const ATTR_DEFAULT: u32 = 0x33333333;
 
     pub(crate) fn parse(data: &[u8]) -> Result<SecCfgV3, String> {
-        if data.len() < 44 {
-            return Err("seccfg V3 data too small".to_string());
+        let v3 = super::parse_v3_image(data)?;
+        let h = &v3.header;
+        let plain = v3.plain.clone();
+        let attr = plain.as_ref().map(|p| p.attr).unwrap_or(0);
+        let status = plain.as_ref().map(|p| p.status).unwrap_or(0);
+        let siu_status = plain.as_ref().map(|p| p.siu_status).unwrap_or(0);
+        let hwtype = v3.hwtype.clone().unwrap_or_default();
+        if let Some(p) = &plain
+            && p.marker_offset != 0
+        {
+            log::warn!("seccfg V3 uses the special 0x850 layout; view-only, writes are forbidden");
         }
-
-        let info_header: [u8; 16] = data[0..16].try_into().unwrap();
-        if &info_header != b"AND_SECCFG_v\x00\x00\x00\x00" {
-            return Err("Not a V3 seccfg structure".to_string());
-        }
-
-        let magic = u32::from_le_bytes(data[16..20].try_into().unwrap());
-        let ver = u32::from_le_bytes(data[20..24].try_into().unwrap());
-        let size = u32::from_le_bytes(data[24..28].try_into().unwrap());
-        let enc_off = u32::from_le_bytes(data[28..32].try_into().unwrap());
-        let enc_len = u32::from_le_bytes(data[32..36].try_into().unwrap());
-        let sw_try = data[36];
-        let sw_done = data[37];
-        let pg_size = u16::from_le_bytes(data[38..40].try_into().unwrap());
-        let pg_count = u32::from_le_bytes(data[40..44].try_into().unwrap());
-
-        if magic != Self::MAGIC {
-            return Err("seccfg V3 magic mismatch".to_string());
-        }
-
-        // The encrypted segment follows the 44-byte header; length = seccfg_size - header(0x2C) - endflag(4)
-        // (matching mtkclient: data = rrf.bytes(seccfg_size - 0x2C - 4))
-        const HEAD_LEN: usize = 0x2C;
-        let body_len = (size as usize)
-            .checked_sub(HEAD_LEN + 4)
-            .ok_or_else(|| format!("seccfg V3 size field invalid: {}", size))?;
-        let body_end = HEAD_LEN + body_len;
-        if body_len == 0 || body_end + 4 > data.len() {
-            return Err(format!(
-                "seccfg V3 encrypted data segment out of range: size={}, data length={}",
-                size,
-                data.len()
-            ));
-        }
-        let enc_data = &data[HEAD_LEN..body_end];
-
-        let endflag = u32::from_le_bytes(data[body_end..body_end + 4].try_into().unwrap());
-        if endflag != Self::ENDFLAG {
-            return Err("seccfg V3 endflag mismatch".to_string());
-        }
-
-        // Try all four ciphers, score each resulting plaintext structure, and take the best score,
-        // avoiding the hwtype misdetection caused by the old "first success wins" approach.
-        let mut candidates: Vec<(&'static str, Vec<u8>)> = Vec::with_capacity(4);
-        if let Ok(d) = sej_sec_cfg_sw_decrypt(enc_data) {
-            candidates.push(("SW", d));
-        }
-        if let Ok(d) = sej_sec_cfg_hw_v3_decrypt(enc_data, false) {
-            candidates.push(("V2", d));
-        }
-        if let Ok(d) = sej_sec_cfg_hw_decrypt(enc_data) {
-            candidates.push(("V3", d));
-        }
-        if let Ok(d) = sej_sec_cfg_hw_v3_decrypt(enc_data, true) {
-            candidates.push(("V4", d));
-        }
-
-        let (hwtype, plain) = plain::best_plain(candidates, MIN_PLAIN_SCORE).ok_or_else(|| {
-            "Cannot identify the seccfg V3 encryption type (none of the four decryption results looks like valid plaintext)".to_string()
-        })?;
-
-        debug!(
-            "seccfg V3 plaintext breakdown: hwtype={}, marker={}, score={}, names={:?}",
-            hwtype,
-            plain.marker.label(),
-            plain.score,
-            plain.non_empty_names()
-        );
-
-        let imginfo: Vec<[u8; 0x68]> = plain.imgs.iter().map(|i| i.raw).collect();
-        let seccfg_status = plain.status;
-        let seccfg_attr = plain.attr;
-        let siu_status = plain.siu_status;
-        // seccfg_ext must be preserved verbatim; otherwise write-back truncates the extension area (the old implementation wrote an empty Vec → device anomaly)
-        let mut ext = plain.ext.clone();
-        if plain.marker_offset != 0 {
-            warn!("seccfg V3 uses the special 0x850 layout; view-only, writes are forbidden");
-        }
-
         info!(
             "seccfg V3 parsed: hwtype={}, attr=0x{:08X}, status=0x{:08X}",
-            hwtype, seccfg_attr, seccfg_status
+            hwtype, attr, status
         );
-
         Ok(SecCfgV3 {
-            info_header,
-            magic,
-            seccfg_ver: ver,
-            seccfg_size: size,
-            seccfg_enc_offset: enc_off,
-            seccfg_enc_len: enc_len,
-            sw_sec_lock_try: sw_try,
-            sw_sec_lock_done: sw_done,
-            page_size: pg_size,
-            page_count: pg_count,
-            seccfg_attr,
-            seccfg_status,
+            info_header: h.info_header,
+            magic: h.magic,
+            seccfg_ver: h.seccfg_ver,
+            seccfg_size: h.seccfg_size,
+            seccfg_enc_offset: h.seccfg_enc_offset,
+            seccfg_enc_len: h.seccfg_enc_len,
+            sw_sec_lock_try: h.sw_sec_lock_try,
+            sw_sec_lock_done: h.sw_sec_lock_done,
+            page_size: h.page_size,
+            page_count: h.page_count,
+            seccfg_attr: attr,
+            seccfg_status: status,
             siu_status,
-            endflag,
+            endflag: h.endflag,
             hwtype,
-            imginfo,
-            alt_layout: plain.marker_offset != 0,
-            seccfg_ext: std::mem::take(&mut ext),
-            plain: Some(plain),
+            imginfo: v3.imginfo().iter().map(|i| i.raw).collect(),
+            plain,
+            alt_layout: v3.alt_layout,
+            seccfg_ext: v3.plain.as_ref().map(|p| p.ext.clone()).unwrap_or_default(),
         })
     }
 
@@ -247,25 +170,22 @@ impl SecCfgV3 {
             _ => return Err(format!("Unsupported hwtype: {}", self.hwtype)),
         };
 
-        let mut result = Vec::new();
-        result.extend_from_slice(&self.info_header);
-        result.extend_from_slice(&self.magic.to_le_bytes());
-        result.extend_from_slice(&self.seccfg_ver.to_le_bytes());
-        // size field = header + encrypted segment + endflag, kept consistent with the byte stream
-        let new_size = (0x2C + enc_data.len() + 4) as u32;
-        result.extend_from_slice(&new_size.to_le_bytes());
-        result.extend_from_slice(&self.seccfg_enc_offset.to_le_bytes());
-        result.extend_from_slice(&new_enc_len.to_le_bytes());
-        result.push(self.sw_sec_lock_try);
-        result.push(self.sw_sec_lock_done);
-        result.extend_from_slice(&self.page_size.to_le_bytes());
-        result.extend_from_slice(&self.page_count.to_le_bytes());
-        result.extend_from_slice(&enc_data);
-        result.extend_from_slice(&self.endflag.to_le_bytes());
-
-        while result.len() % 0x200 != 0 {
-            result.push(0);
-        }
+        let header = fs_toolkit::image::mtk::seccfg::SecCfgV3Header {
+            info_header: self.info_header,
+            magic: self.magic,
+            seccfg_ver: self.seccfg_ver,
+            seccfg_size: self.seccfg_size,
+            seccfg_enc_offset: self.seccfg_enc_offset,
+            seccfg_enc_len: new_enc_len,
+            sw_sec_lock_try: self.sw_sec_lock_try,
+            sw_sec_lock_done: self.sw_sec_lock_done,
+            page_size: self.page_size,
+            page_count: self.page_count,
+            endflag: self.endflag,
+            encrypted: Vec::new(),
+        };
+        let mut result = fs_toolkit::image::mtk::seccfg::build_v3_image(&header, &enc_data)
+            .map_err(|e| e.to_string())?;
         while result.len() < partition_size {
             result.push(0);
         }

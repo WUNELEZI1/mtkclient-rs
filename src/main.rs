@@ -15,7 +15,6 @@ mod cancel;
 mod cases;
 mod cmd;
 mod color;
-mod compress;
 // Note: this was once mistakenly written as `#[path = "connection/mod.rs"] mod confirm;`,
 // making `crate::confirm` actually point to the connection module while src/confirm/mod.rs was never compiled
 // (effectively disabling the danger-operation confirmer). The two modules must be declared independently.
@@ -29,7 +28,6 @@ mod error;
 mod exec;
 mod exploit;
 mod format;
-mod fs;
 mod fskit;
 mod i18n;
 mod logging;

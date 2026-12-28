@@ -110,7 +110,7 @@ fn decompress_rejects_garbage() {
 
 #[test]
 fn read_fs_file_from_minimal_ext4() {
-    let mut image = crate::fs::ext4::create_minimal_ext4(IMAGE_SIZE);
+    let mut image = fs_toolkit::fs::ext4::format_empty(IMAGE_SIZE).unwrap();
     // The minimal image has no files; the call must fail cleanly, not panic.
     let err = FsToolkitApi
         .read_fs_file(&image, "no/such/file")
@@ -152,8 +152,8 @@ fn super_spec_roundtrip() {
     );
     let image = FsToolkitApi.write_super_metadata(&spec).unwrap();
     let mut io = MemImage::new(image.as_slice());
-    let (parts, _extents, _devices) = superimg::parse(&mut io).unwrap();
-    let names: Vec<&str> = parts.iter().map(|p| p.name.as_str()).collect();
+    let meta = superimg::parse(&mut io).unwrap();
+    let names: Vec<&str> = meta.partitions.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["system", "vendor"]);
 }
 

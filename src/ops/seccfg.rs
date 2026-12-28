@@ -199,7 +199,7 @@ impl Op for SeccfgOp {
         let digest = crate::crypto::hash::Sha256::digest(header);
         let enc = ctx.session.seccfg_sign(&digest, &v4.hwtype)?;
         let image =
-            crate::security::seccfg::build::pad_seccfg_image(&header, &enc, span.size as usize);
+            crate::security::seccfg::build::pad_seccfg_image(&header, &enc, span.size as usize)?;
 
         ctx.session.write_flash(span.addr, &image)?;
 

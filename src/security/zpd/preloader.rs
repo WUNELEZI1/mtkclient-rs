@@ -5,8 +5,7 @@
 //! `Hera_release`, `20251027-125300`). Combined with the full-image SHA-256
 //! these identify a firmware far more precisely than a board name alone.
 
-use crate::crypto::hash::Sha256;
-
+#![allow(dead_code)]
 /// One exact preloader fingerprint with its verified ZPD model mapping.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PreloaderFingerprint {
@@ -212,61 +211,24 @@ fn extract_project(s: &str) -> Option<String> {
 }
 
 /// Extract build/fingerprint metadata from a preloader image.
+///
+/// Binary metadata extraction and SHA-256 are delegated to
+/// `fs_toolkit::image::mtk::preloader`; only the ZPD fingerprint table lookup
+/// stays in this project.
 pub fn inspect(data: &[u8]) -> PreloaderInfo {
-    let digest = hex(&Sha256::digest(data));
+    let parsed = fs_toolkit::image::mtk::preloader::inspect(data).unwrap_or_default();
+    let digest = parsed.sha256_hex();
     let mut info = PreloaderInfo {
-        sha256: digest.clone(),
-        ..PreloaderInfo::default()
+        bloader_info: parsed.bloader_info,
+        image_name: parsed.image_name,
+        board: parsed.board,
+        build_time: parsed.build_time,
+        build_project: parsed.build_project,
+        sha256: digest,
+        matched_models: Vec::new(),
+        matched_project: None,
+        matched_build_time: None,
     };
-
-    if let Some(pos) = find_bytes(data, b"MTK_BLOADER_INFO_v")
-        && let Some(v) = cstr_at(data, pos, 32)
-    {
-        // The image name follows the NUL-padded info string.
-        let mut p = pos + v.len();
-        while data.get(p) == Some(&0) {
-            p += 1;
-        }
-        info.bloader_info = Some(v);
-        if let Some(name) = cstr_at(data, p, 64)
-            && name.ends_with(".bin")
-        {
-            info.image_name = Some(name);
-        }
-    }
-
-    let strings = ascii_strings(&data[..data.len().min(4 * 1024 * 1024)], 6);
-    for s in &strings {
-        if info.build_time.is_none() && is_build_time(s) {
-            info.build_time = Some((*s).to_string());
-        }
-        if info.build_project.is_none() {
-            info.build_project = extract_project(s);
-        }
-        if info.board.is_none() && is_board_token(s) {
-            info.board = Some((*s).to_string());
-        }
-        if info.build_time.is_some() && info.build_project.is_some() && info.board.is_some() {
-            break;
-        }
-    }
-    if info.board.is_none() {
-        for s in &strings {
-            if let Some(tok) = find_board_substr(s) {
-                info.board = Some(tok.to_string());
-                break;
-            }
-        }
-    }
-    if info.image_name.is_none() {
-        for s in &strings {
-            let base = s.rsplit('/').next().unwrap_or(s);
-            if base.starts_with("preloader") && base.ends_with(".bin") && base.len() <= 80 {
-                info.image_name = Some(base.to_string());
-                break;
-            }
-        }
-    }
 
     if let Some(fp) = by_sha256(&info.sha256) {
         info.matched_models = fp.models.to_vec();
@@ -292,29 +254,6 @@ pub fn inspect(data: &[u8]) -> PreloaderInfo {
         info.matched_models = models.to_vec();
     }
     info
-}
-
-fn is_board_token(s: &str) -> bool {
-    let s = s.trim();
-    s.len() >= 8
-        && s.len() <= 48
-        && (s.starts_with("tb878") || s.starts_with("k69v") || s.starts_with("tb876"))
-        && s.bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-        && s.contains('_')
-}
-
-fn find_board_substr(s: &str) -> Option<&str> {
-    for prefix in ["tb8788p1_64_", "tb8786p1_64_", "k69v1_64_", "tb8768p1_64_"] {
-        if let Some(pos) = s.find(prefix) {
-            let rest = &s[pos..];
-            let end = rest
-                .find(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'))
-                .unwrap_or(rest.len());
-            return Some(&rest[..end]);
-        }
-    }
-    None
 }
 
 /// Map a Jenkins workspace project name to candidate ZPD models when the exact

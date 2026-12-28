@@ -207,7 +207,7 @@ impl Op for FsShellOp {
                 if !matches!(self.action, FsAction::Show | FsAction::Info) {
                     return Err("proinfo target only supports show".to_string());
                 }
-                let pi = crate::format::proinfo::parse(&data);
+                let pi = crate::format::proinfo::parse(&data).map_err(|e| e.to_string())?;
                 if let Some(m) = &pi.magic {
                     println!("  magic  : {}", m);
                 }

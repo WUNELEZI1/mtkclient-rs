@@ -53,7 +53,7 @@ flowchart LR
 
 
 文件系统与容器层——ext4 / f2fs / erofs 读写、Android sparse、GPT、vendor_boot、OTA payload、
-super/LP metadata 与压缩编解码——由配套项目
+super/LP metadata、boot ramdisk/CPIO、压缩编解码、ext4 空镜像格式化、离线 fscrypt 栈，以及 MTK 分区/二进制解析（proinfo、seccfg、LK、preloader、DA）——由配套项目
 **[fs_toolkit-rs](https://github.com/WUNELEZI1/fs_toolkit-rs)** 提供（零第三方依赖，MIT）。
 `Cargo.toml` 中按 commit 锁定；首次构建会拉取，之后复用 Cargo 缓存。
 

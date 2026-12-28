@@ -139,8 +139,8 @@ fn cmd_lk_unlock(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             .map(|o| {
                 format!(
                     "{{\"category\":{},\"summary\":{},\"offset\":{}}}",
-                    jstr(o.category),
-                    jstr(o.summary),
+                    jstr(&o.category),
+                    jstr(&o.summary),
                     o.offset
                         .map(|v| v.to_string())
                         .unwrap_or_else(|| "null".into())

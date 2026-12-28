@@ -14,7 +14,7 @@ use crate::format::boot::slice;
 // so legacy `crate::cmd::bootimg::*` paths keep working unchanged.
 #[allow(unused_imports)]
 pub use crate::format::boot::{
-    BootImage, CpioEntry, Version, classify, decompress, lz4_block_decompress, parse, parse_cpio,
+    BootImage, CpioEntry, Version, classify, decompress, parse, parse_cpio,
 };
 
 // ── Command entry ──

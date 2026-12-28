@@ -1,9 +1,10 @@
 //! ext4 inline / external xattr scanning for the fscrypt `"c"` policy value.
 
+#![allow(dead_code)]
 use crate::error::FsError;
 
 use super::consts::{FSCRYPT_XATTR_INDEX, FSCRYPT_XATTR_NAME, XATTR_IBODY_MAGIC};
-use super::parse::{FscryptPolicy, parse_policy};
+use super::parse::FscryptPolicy;
 
 /// Offset of `i_extra_isize` in an ext4 inode.
 pub(crate) const INODE_EXTRA_ISIZE_OFF: usize = 0x80;
@@ -98,27 +99,9 @@ fn check_region_len(len: usize) -> Result<(), FsError> {
 /// Returns `Ok(None)` when the inode has no inline fscrypt policy (caller may
 /// then try the external xattr block).
 pub fn policy_from_inode_inline(inode_raw: &[u8]) -> Result<Option<FscryptPolicy>, FsError> {
-    if inode_raw.len() < INODE_EXTRA_ISIZE_OFF + 2 {
-        // A 128-byte inode (i_extra_isize lives at 0x80) has NO inline xattr
-        // area at all. This is normal, not corruption: return None so the
-        // caller falls back to the external xattr block (i_file_acl_lo).
-        return Ok(None);
-    }
-    let extra = u16::from_le_bytes(
-        inode_raw[INODE_EXTRA_ISIZE_OFF..INODE_EXTRA_ISIZE_OFF + 2]
-            .try_into()
-            .unwrap(),
-    ) as usize;
-    let start = 128usize
-        .checked_add(extra)
-        .ok_or_else(|| FsError::InvalidInput("xattr start overflow".into()))?;
-    if start >= inode_raw.len() {
-        return Ok(None); // no room for inline xattrs
-    }
-    match find_fscrypt_xattr(&inode_raw[start..])? {
-        Some(value) => Ok(Some(parse_policy(&value)?)),
-        None => Ok(None),
-    }
+    fs_toolkit::crypto::fscrypt_policy::policy_from_inode_inline(inode_raw)
+        .map(|o| o.map(super::from_toolkit))
+        .map_err(|e| FsError::InvalidInput(e.to_string()))
 }
 
 /// Read the fscrypt policy from an external xattr block.
@@ -126,66 +109,13 @@ pub fn policy_from_inode_inline(inode_raw: &[u8]) -> Result<Option<FscryptPolicy
 /// `block` is a full xattr block (starts with `ext4_xattr_header`, magic at +2),
 /// entries start at offset 16. `e_value_offs` is relative to the block start.
 pub fn policy_from_xattr_block(block: &[u8]) -> Result<Option<FscryptPolicy>, FsError> {
-    if block.len() < 8 {
-        return Err(FsError::InvalidInput("xattr block too short".into()));
-    }
-    let magic = u32::from_le_bytes(block[..4].try_into().unwrap());
-    if magic != XATTR_IBODY_MAGIC {
-        return Err(FsError::InvalidInput(format!(
-            "xattr block magic mismatch: 0x{:08X}",
-            magic
-        )));
-    }
-    check_region_len(block.len())?;
-    // External block: entries begin at 16; e_value_offs relative to block start.
-    let mut pos = 16usize;
-    while pos + XATTR_ENTRY_HDR <= block.len() {
-        let name_len = block[pos] as usize;
-        let name_index = block[pos + 1];
-        let value_offs = u16::from_le_bytes(block[pos + 2..pos + 4].try_into().unwrap()) as usize;
-        let value_inum = u32::from_le_bytes(block[pos + 4..pos + 8].try_into().unwrap());
-        let value_size = u32::from_le_bytes(block[pos + 8..pos + 12].try_into().unwrap()) as usize;
-        if name_len == 0 && value_offs == 0 && value_size == 0 {
-            break;
-        }
-        let name_start = pos + XATTR_ENTRY_HDR;
-        let name_end = name_start + name_len;
-        if name_end > block.len() {
-            return Err(FsError::InvalidInput("xattr name overruns block".into()));
-        }
-        if name_index == FSCRYPT_XATTR_INDEX
-            && &block[name_start..name_end] == FSCRYPT_XATTR_NAME.as_bytes()
-        {
-            if value_inum != 0 {
-                return Err(FsError::InvalidInput(format!(
-                    "fscrypt xattr has e_value_inum={} (unsupported)",
-                    value_inum
-                )));
-            }
-            let vend = value_offs
-                .checked_add(value_size)
-                .ok_or_else(|| FsError::InvalidInput("xattr value offset overflow".into()))?;
-            if vend > block.len() {
-                return Err(FsError::InvalidInput("xattr value overruns block".into()));
-            }
-            return Ok(Some(parse_policy(&block[value_offs..vend])?));
-        }
-        pos = (name_end + 3) & !3;
-    }
-    Ok(None)
+    fs_toolkit::crypto::fscrypt_policy::policy_from_xattr_block(block)
+        .map(|o| o.map(super::from_toolkit))
+        .map_err(|e| FsError::InvalidInput(e.to_string()))
 }
 
 /// The external xattr block number from `i_file_acl_lo` (offset 0x68).
 pub fn inode_external_xattr_block(inode_raw: &[u8]) -> Result<Option<u32>, FsError> {
-    if inode_raw.len() < INODE_FILE_ACL_LO_OFF + 4 {
-        return Err(FsError::InvalidInput(
-            "inode too short for i_file_acl_lo".into(),
-        ));
-    }
-    let b = u32::from_le_bytes(
-        inode_raw[INODE_FILE_ACL_LO_OFF..INODE_FILE_ACL_LO_OFF + 4]
-            .try_into()
-            .unwrap(),
-    );
-    Ok(if b == 0 { None } else { Some(b) })
+    fs_toolkit::crypto::fscrypt_policy::inode_external_xattr_block(inode_raw)
+        .map_err(|e| FsError::InvalidInput(e.to_string()))
 }

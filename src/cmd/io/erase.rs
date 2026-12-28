@@ -58,10 +58,9 @@ pub fn cmd_erase_data(da: &mut DAXFlash) -> Result<(), Box<dyn std::error::Error
             let fmt = da
                 .find_partition_addr(part)
                 .map_err(|e| format!("Failed to find {}: {}", part, e))
-                .and_then(|(addr, size)| {
-                    crate::fs::format_image_for(part, size)
-                        .map(|img| (addr, img))
-                        .ok_or_else(|| "Formatting is not supported for this partition".to_string())
+                .map(|(addr, size)| {
+                    let size = size.clamp(1024 * 1024, 64 * 1024 * 1024 * 1024);
+                    (addr, fs_toolkit::fs::f2fs::create_minimal_f2fs(size))
                 });
             match fmt {
                 Ok((addr, img)) => match da.write_flash_data(addr, &img, 1, 8) {

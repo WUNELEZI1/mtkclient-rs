@@ -14,12 +14,6 @@ use crate::partition::lp::SuperMetadata;
 /// bytes each, which is the same mapping the partition reader uses on-device.
 pub fn unpack(image: &[u8], partition: &str) -> Result<Vec<u8>, DynPartError> {
     let meta = SuperMetadata::parse(image).map_err(DynPartError::InvalidImage)?;
-    let block = u64::from(meta.block_size);
-    if block == 0 {
-        return Err(DynPartError::InvalidImage(
-            "logical block size is 0".to_string(),
-        ));
-    }
     let entry = meta
         .partitions
         .iter()
@@ -39,14 +33,8 @@ pub fn unpack(image: &[u8], partition: &str) -> Result<Vec<u8>, DynPartError> {
                 "extent index {index} of `{partition}` is out of range"
             ))
         })?;
-        let offset = extent
-            .target_data
-            .checked_mul(block)
-            .ok_or_else(|| DynPartError::InvalidImage("extent offset overflow".to_string()))?;
-        let length = extent
-            .num_sectors
-            .checked_mul(block)
-            .ok_or_else(|| DynPartError::InvalidImage("extent length overflow".to_string()))?;
+        let offset = extent.phys_offset;
+        let length = extent.size;
         validate_extent_bounds(partition, offset, length, image.len() as u64)?;
         let start = offset as usize;
         out.extend_from_slice(&image[start..start + length as usize]);

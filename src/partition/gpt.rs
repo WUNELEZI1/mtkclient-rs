@@ -1,9 +1,5 @@
-//! GPT partition table data structures and parsing
-//!
-//! - `PartitionEntry` — single partition entry
-//! - `GptInfo`       — full GPT header + partition table parser
+//! GPT partition table facade over `fs_toolkit::image::gpt`.
 
-/// Partition entry information
 #[derive(Debug, Clone)]
 pub struct PartitionEntry {
     pub name: String,
@@ -11,16 +7,18 @@ pub struct PartitionEntry {
     pub size: u64,
 }
 
-/// GPT partition table information
 pub struct GptInfo<'a> {
     pub num_part_entries: u32,
     pub part_entry_size: u32,
     pub part_entry_start_lba: u64,
     pub header_size: u32,
+    #[allow(dead_code)]
     pub header_crc32: u32,
+    #[allow(dead_code)]
     pub partition_entries_crc32: u32,
     data: &'a [u8],
     pub base_offset: usize,
+    entries: Vec<PartitionEntry>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,17 +40,15 @@ impl GptCrcReport {
 }
 
 impl<'a> GptInfo<'a> {
-    /// Parse GPT information from GPT data
+    /// Parse a GPT image through fs_toolkit (header CRC, entry table bounds, entries).
     pub fn parse(data: &'a [u8]) -> Result<Self, String> {
         let base_offset = data
             .windows(8)
             .position(|w| w == b"EFI PART")
             .ok_or_else(|| "GPT data invalid".to_string())?;
-        // The header fields read below extend to base_offset + 92.
         if base_offset + 92 > data.len() {
             return Err("GPT data invalid".to_string());
         }
-
         let header_size =
             u32::from_le_bytes(data[base_offset + 12..base_offset + 16].try_into().unwrap());
         let header_crc32 =
@@ -66,6 +62,23 @@ impl<'a> GptInfo<'a> {
         let part_entry_start_lba =
             u64::from_le_bytes(data[base_offset + 72..base_offset + 80].try_into().unwrap());
 
+        let table = fs_toolkit::image::gpt::parse(data).map_err(|e| e.to_string())?;
+        let sector = table.sector_size;
+        let entries = table
+            .entries
+            .iter()
+            .filter(|e| e.type_guid.iter().any(|&b| b != 0))
+            .map(|e| {
+                let start_addr = e.first_lba * sector;
+                let size = e.sectors() * sector;
+                PartitionEntry {
+                    name: e.name.clone(),
+                    start_addr,
+                    size,
+                }
+            })
+            .collect();
+
         Ok(GptInfo {
             num_part_entries,
             part_entry_size,
@@ -75,119 +88,36 @@ impl<'a> GptInfo<'a> {
             partition_entries_crc32,
             data,
             base_offset,
+            entries,
         })
     }
 
     pub fn crc_report(&self) -> Result<GptCrcReport, String> {
-        let header_size = self.header_size as usize;
-        if self.base_offset + header_size > self.data.len() || header_size < 20 {
-            return Err("GPT header size exceeds data bounds".to_string());
-        }
-
-        let mut header = self.data[self.base_offset..self.base_offset + header_size].to_vec();
-        header[16..20].fill(0);
-        let calculated_header_crc32 = crate::util::crc32(&header);
-
-        let entries_offset = (self.part_entry_start_lba * 512) as usize;
-        let entries_len = self
-            .num_part_entries
-            .checked_mul(self.part_entry_size)
-            .ok_or("GPT partition entry length overflow")? as usize;
-        if entries_offset + entries_len > self.data.len() {
-            return Err("GPT partition entry area exceeds data bounds".to_string());
-        }
-        let calculated_partition_entries_crc32 =
-            crate::util::crc32(&self.data[entries_offset..entries_offset + entries_len]);
-
+        let validation = fs_toolkit::image::gpt::verify(self.data).map_err(|e| e.to_string())?;
         Ok(GptCrcReport {
-            stored_header_crc32: self.header_crc32,
-            calculated_header_crc32,
-            stored_partition_entries_crc32: self.partition_entries_crc32,
-            calculated_partition_entries_crc32,
+            stored_header_crc32: validation.primary_header_crc_stored,
+            calculated_header_crc32: validation.primary_header_crc_calculated,
+            stored_partition_entries_crc32: validation.primary_entries_crc_stored,
+            calculated_partition_entries_crc32: validation.primary_entries_crc_calculated,
         })
     }
 
-    fn parse_entry(&self, entry_offset: usize) -> Result<PartitionEntry, String> {
-        // Fixed layout reads through byte 128; undersized entries must be rejected.
-        if self.part_entry_size < 128 {
-            return Err("Partition entry data out of bounds".to_string());
-        }
-        if entry_offset + self.part_entry_size as usize > self.data.len() {
-            return Err("Partition entry data out of bounds".to_string());
-        }
-        let entry = &self.data[entry_offset..entry_offset + self.part_entry_size as usize];
-
-        // GPT partition entry layout (128 bytes):
-        // offset  0: type GUID (16 bytes)
-        // offset 16: unique GUID (16 bytes)
-        // offset 32: first_lba (8 bytes, u64 LE)
-        // offset 40: last_lba (8 bytes, u64 LE)
-        // offset 48: flags (8 bytes)
-        // offset 56: name (72 bytes, UTF-16LE)
-        let first_lba = u64::from_le_bytes(entry[32..40].try_into().unwrap());
-        let last_lba = u64::from_le_bytes(entry[40..48].try_into().unwrap());
-
-        // Parse partition name (offset 56, 72 bytes, UTF-16LE, NUL-terminated)
-        let name_offset = 56;
-        let name_len = 72;
-        let mut name_bytes = [0u8; 72];
-        name_bytes.copy_from_slice(&entry[name_offset..name_offset + name_len]);
-        let name_u16: Vec<u16> = name_bytes
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|c| u16::from_le_bytes(*c))
-            .take_while(|&c| c != 0)
-            .collect();
-        let name = String::from_utf16_lossy(&name_u16);
-        let start_addr = first_lba
-            .checked_mul(512)
-            .ok_or("GPT start_addr overflow")?;
-        let sector_count = last_lba
-            .checked_sub(first_lba)
-            .and_then(|d| d.checked_add(1))
-            .ok_or("GPT invalid partition: last_lba < first_lba")?;
-        let size = sector_count.checked_mul(512).ok_or("GPT size overflow")?;
-
-        Ok(PartitionEntry {
-            name,
-            start_addr,
-            size,
-        })
-    }
-
-    /// Iterate over all partitions
+    /// Iterate over all non-empty partitions.
     pub fn iter_partitions(&self) -> impl Iterator<Item = PartitionEntry> + '_ {
-        let part_entry_start_byte = (self.part_entry_start_lba * 512) as usize;
-        let entry_size = self.part_entry_size as usize;
-        let num_entries = self.num_part_entries as usize;
-
-        let data_len = self.data.len();
-        (0..num_entries).filter_map(move |i| {
-            let entry_offset = part_entry_start_byte + i * entry_size;
-            if entry_offset + entry_size > data_len {
-                return None;
-            }
-            // Skip entries whose type GUID is all zeros (empty entry)
-            if self.data[entry_offset..entry_offset + 16]
-                .iter()
-                .all(|&b| b == 0)
-            {
-                return None;
-            }
-            self.parse_entry(entry_offset).ok()
-        })
+        self.entries.iter().cloned()
     }
 
-    /// Find a partition by name (case-insensitive)
+    /// Find a partition by name (case-insensitive).
     pub fn find_partition(&self, name: &str) -> Option<PartitionEntry> {
-        self.iter_partitions()
+        self.entries
+            .iter()
             .find(|entry| entry.name.eq_ignore_ascii_case(name))
+            .cloned()
     }
 
-    /// Get the full partition list
+    /// Get the full partition list.
     pub fn partitions(&self) -> Vec<PartitionEntry> {
-        self.iter_partitions().collect()
+        self.entries.clone()
     }
 }
 

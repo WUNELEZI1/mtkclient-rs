@@ -19,8 +19,6 @@ pub mod lp;
 #[path = "partition_table.rs"]
 pub mod partition_table;
 pub(crate) mod render;
-/// Android sparse image parsing and streaming expansion (expand to a raw linear image before writing).
-pub mod sparse;
 pub(crate) mod write;
 
 pub use gpt::GptInfo;

@@ -1,36 +1,77 @@
-//! In-house avbtool: parse and rewrite Android Verified Boot vbmeta images
+//! Android Verified Boot vbmeta image parsing / rewriting.
 //!
-//! Covers the core `avbtool` (libavb) capabilities in pure Rust with no dependencies:
-//! - [`VbmetaImage::parse`]: fully parse the vbmeta header (0xB0 bytes) and all descriptors;
-//! - [`VbmetaImage::info`]: output equivalent to `avbtool info-image`;
-//! - [`VbmetaImage::disable_verification`]: rewrite flags to turn off verity/verification
-//!   (equivalent to `avbtool make_vbmeta_image --flags`; the bootloader reads flags and skips
-//!   verification, avoiding a dm-verity boot failure);
-//! - `VbmetaImage::strip_descriptors`: optionally clears all hash/hashtree descriptors
-//!   (equivalent to repacking an empty vbmeta; the most aggressive option).
-//!
-//! All multi-byte fields are **big-endian** as required by libavb.
+//! All structural parsing, descriptor decoding, flag patching and stripping are
+//! delegated to `fs_toolkit::image::avb`; this module preserves the project-facing
+//! type names and human-readable report format.
 
 use std::fmt::Write as _;
 
-mod parse;
-
-pub use parse::{Descriptor, DescriptorTag};
-
-use parse::parse_partition_name;
-
-/// vbmeta magic.
 pub const AVB_MAGIC: &[u8; 4] = b"AVB0";
-/// vbmeta header size (0x80 header + 48-byte release_string).
-pub const AVB_HEADER_SIZE: usize = 0xB0;
-
-/// Flag bit: hashtree disabled (dm-verity off).
+pub const AVB_HEADER_SIZE: usize = fs_toolkit::image::avb::AVB_HEADER_SIZE;
 pub const FLAG_HASHTREE_DISABLED: u32 = 0x01;
-/// Flag bit: signature verification disabled.
 pub const FLAG_VERIFICATION_DISABLED: u32 = 0x02;
 
-/// vbmeta header fields (all converted from big-endian).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DescriptorTag {
+    Property,
+    Hashtree,
+    Hash,
+    KernelCmdline,
+    ChainPartition,
+    Unknown(u64),
+}
+
+impl From<u64> for DescriptorTag {
+    fn from(v: u64) -> Self {
+        match v {
+            0 => Self::Property,
+            1 => Self::Hashtree,
+            2 => Self::Hash,
+            3 => Self::KernelCmdline,
+            4 => Self::ChainPartition,
+            other => Self::Unknown(other),
+        }
+    }
+}
+
+impl DescriptorTag {
+    pub fn tag_debug_name(&self) -> &'static str {
+        match self {
+            Self::Property => "Property",
+            Self::Hashtree => "Hashtree",
+            Self::Hash => "Hash",
+            Self::KernelCmdline => "KernelCmdline",
+            Self::ChainPartition => "ChainPartition",
+            Self::Unknown(_) => "Unknown",
+        }
+    }
+
+    fn name(self) -> String {
+        match self {
+            Self::Property => "Property".into(),
+            Self::Hashtree => "Hashtree".into(),
+            Self::Hash => "Hash".into(),
+            Self::KernelCmdline => "Kernel Cmdline".into(),
+            Self::ChainPartition => "Chain Partition".into(),
+            Self::Unknown(v) => format!("Unknown ({v})"),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
+pub struct Descriptor {
+    pub tag: DescriptorTag,
+    pub partition_name: Option<String>,
+}
+
+impl Descriptor {
+    pub fn tag_debug_name(&self) -> &'static str {
+        self.tag.tag_debug_name()
+    }
+}
+
+#[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub struct VbmetaHeader {
     pub required_libavb_version_major: u32,
     pub required_libavb_version_minor: u32,
@@ -53,15 +94,15 @@ pub struct VbmetaHeader {
     pub release_string: String,
 }
 
-/// Full vbmeta image (header + descriptor list + raw auth/aux blocks).
 #[derive(Debug, Clone)]
 pub struct VbmetaImage {
     pub header: VbmetaHeader,
     pub descriptors: Vec<Descriptor>,
-    /// Raw bytes of the authentication block (signature + hash).
+    #[allow(dead_code)]
     pub auth_block: Vec<u8>,
-    /// Raw bytes of the auxiliary block (public key + descriptors + public key metadata).
+    #[allow(dead_code)]
     pub aux_block: Vec<u8>,
+    raw: Vec<u8>,
 }
 
 #[derive(Debug)]
@@ -74,10 +115,10 @@ pub enum AvbError {
 impl std::fmt::Display for AvbError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::TooSmall => write!(f, "Image too small for a vbmeta header (0xB0 bytes)"),
+            Self::TooSmall => write!(f, "Image too small for a vbmeta header (256 bytes)"),
             Self::BadMagic => write!(f, "Not a vbmeta format (AVB0 magic missing)"),
             Self::BadDescriptor => {
-                write!(f, "descriptor header incomplete or length out of bounds")
+                write!(f, "vbmeta descriptor/block structure is invalid")
             }
         }
     }
@@ -85,16 +126,7 @@ impl std::fmt::Display for AvbError {
 
 impl std::error::Error for AvbError {}
 
-fn rd_u64(b: &[u8], off: usize) -> u64 {
-    u64::from_be_bytes(b[off..off + 8].try_into().unwrap())
-}
-
-fn rd_u32(b: &[u8], off: usize) -> u32 {
-    u32::from_be_bytes(b[off..off + 4].try_into().unwrap())
-}
-
 impl VbmetaImage {
-    /// Parse a vbmeta image (full data: header + auth block + aux block).
     pub fn parse(data: &[u8]) -> Result<Self, AvbError> {
         if data.len() < AVB_HEADER_SIZE {
             return Err(AvbError::TooSmall);
@@ -102,82 +134,61 @@ impl VbmetaImage {
         if &data[0..4] != AVB_MAGIC {
             return Err(AvbError::BadMagic);
         }
-
-        let header = VbmetaHeader {
-            required_libavb_version_major: rd_u32(data, 0x04),
-            required_libavb_version_minor: rd_u32(data, 0x08),
-            authentication_data_block_size: rd_u64(data, 0x0C),
-            auxiliary_data_block_size: rd_u64(data, 0x14),
-            algorithm_type: rd_u32(data, 0x1C),
-            hash_offset: rd_u64(data, 0x20),
-            hash_size: rd_u64(data, 0x28),
-            signature_offset: rd_u64(data, 0x30),
-            signature_size: rd_u64(data, 0x38),
-            public_key_offset: rd_u64(data, 0x40),
-            public_key_size: rd_u64(data, 0x48),
-            public_key_metadata_offset: rd_u64(data, 0x50),
-            public_key_metadata_size: rd_u64(data, 0x58),
-            descriptors_offset: rd_u64(data, 0x60),
-            descriptors_size: rd_u64(data, 0x68),
-            rollback_index: rd_u64(data, 0x70),
-            flags: rd_u32(data, 0x78),
-            rollback_index_location: rd_u32(data, 0x7C),
-            release_string: String::from_utf8_lossy(&data[0x80..0xB0])
-                .trim_end_matches('\0')
-                .to_string(),
-        };
-
-        // The auth block follows the header, and the aux block follows the auth block.
-        // Use checked arithmetic so hostile size fields cannot wrap past the bounds check.
-        let auth_end = AVB_HEADER_SIZE
-            .checked_add(header.authentication_data_block_size as usize)
-            .ok_or(AvbError::BadDescriptor)?;
-        let aux_end = auth_end
-            .checked_add(header.auxiliary_data_block_size as usize)
-            .ok_or(AvbError::BadDescriptor)?;
-        if auth_end > data.len() || aux_end > data.len() {
-            return Err(AvbError::BadDescriptor);
-        }
-        let auth_block = data[AVB_HEADER_SIZE..auth_end].to_vec();
-        let aux_block = data[auth_end..aux_end].to_vec();
-
-        // Descriptors live in the aux block (descriptors_offset is relative to the aux block start).
-        let mut descriptors = Vec::new();
-        let d_start = header.descriptors_offset as usize;
-        let d_end = d_start
-            .checked_add(header.descriptors_size as usize)
-            .ok_or(AvbError::BadDescriptor)?;
-        if d_end > aux_block.len() {
-            return Err(AvbError::BadDescriptor);
-        }
-        let mut p = d_start;
-        while p + 16 <= d_end {
-            let tag = DescriptorTag::from(rd_u64(&aux_block, p));
-            let len = rd_u64(&aux_block, p + 8) as usize;
-            let entry_end = p
-                .checked_add(16)
-                .and_then(|v| v.checked_add(len))
-                .ok_or(AvbError::BadDescriptor)?;
-            if entry_end > d_end {
-                return Err(AvbError::BadDescriptor);
-            }
-            let raw = aux_block[p..entry_end].to_vec();
+        let tk = fs_toolkit::image::avb::parse_header(data).map_err(|_| AvbError::BadDescriptor)?;
+        let descs = tk.descriptors(data).map_err(|_| AvbError::BadDescriptor)?;
+        let mut descriptors = Vec::with_capacity(descs.len());
+        for d in descs {
+            let tag = DescriptorTag::from(d.tag);
+            let partition_name = match &d.kind {
+                fs_toolkit::image::avb::AvbDescriptorKind::Hash(h) => {
+                    Some(String::from_utf8_lossy(h.partition_name).into_owned())
+                }
+                fs_toolkit::image::avb::AvbDescriptorKind::Hashtree(h) => {
+                    Some(String::from_utf8_lossy(h.partition_name).into_owned())
+                }
+                fs_toolkit::image::avb::AvbDescriptorKind::ChainPartition(c) => {
+                    Some(String::from_utf8_lossy(c.partition_name).into_owned())
+                }
+                _ => None,
+            };
             descriptors.push(Descriptor {
                 tag,
-                partition_name: parse_partition_name(&tag, &raw),
+                partition_name,
             });
-            p = entry_end;
         }
-
+        let auth = tk.auth_block_range();
+        let aux = tk.aux_block_range();
         Ok(Self {
-            header,
+            header: VbmetaHeader {
+                required_libavb_version_major: tk.required_libavb_version_major,
+                required_libavb_version_minor: tk.required_libavb_version_minor,
+                authentication_data_block_size: tk.auth_block_size,
+                auxiliary_data_block_size: tk.aux_block_size,
+                algorithm_type: tk.algorithm_type,
+                hash_offset: tk.hash_offset,
+                hash_size: tk.hash_size,
+                signature_offset: tk.signature_offset,
+                signature_size: tk.signature_size,
+                public_key_offset: tk.public_key_offset,
+                public_key_size: tk.public_key_size,
+                public_key_metadata_offset: tk.public_key_metadata_offset,
+                public_key_metadata_size: tk.public_key_metadata_size,
+                descriptors_offset: tk.descriptors_offset,
+                descriptors_size: tk.descriptors_size,
+                rollback_index: tk.rollback_index,
+                flags: tk.flags,
+                rollback_index_location: tk.rollback_index_location,
+                release_string: String::from_utf8_lossy(&tk.release_string)
+                    .trim_end_matches('\0')
+                    .to_string(),
+            },
             descriptors,
-            auth_block,
-            aux_block,
+            auth_block: data[auth].to_vec(),
+            aux_block: data[aux].to_vec(),
+            raw: data.to_vec(),
         })
     }
 
-    /// Format equivalent to `avbtool info-image`.
     pub fn info(&self) -> String {
         let h = &self.header;
         let mut s = String::new();
@@ -216,138 +227,28 @@ impl VbmetaImage {
         s
     }
 
-    /// Rewrite flags and rebuild the image. `flags` is usually passed as
-    /// `FLAG_HASHTREE_DISABLED | FLAG_VERIFICATION_DISABLED` (=3, recommended for flashing).
-    ///
-    /// Note: changing flags invalidates the original signature, but the bootloader reads the flags
-    /// first, so with verification off it will not refuse to boot (same as official avbtool).
     pub fn disable_verification(&self, flags: u32) -> Vec<u8> {
-        let mut out =
-            Vec::with_capacity(AVB_HEADER_SIZE + self.auth_block.len() + self.aux_block.len());
-        out.extend_from_slice(&encode_header(&self.rebuild_header(flags)));
-        out.extend_from_slice(&self.auth_block);
-        out.extend_from_slice(&self.aux_block);
+        let mut out = self.raw.clone();
+        let _ = fs_toolkit::image::avb::disable_verification(&mut out, flags);
         out
     }
 
     #[cfg(test)]
-    /// Aggressive mode: clear all hash/hashtree descriptors (repack as an empty vbmeta)
-    /// while keeping the chain partition chain. Equivalent to an all-empty `--flags 3` image.
     pub fn strip_descriptors(&self, flags: u32) -> Vec<u8> {
-        let mut aux = Vec::new();
-        // The public key stays at the start of the aux block (public_key_offset); descriptors move after it.
-        let h = &self.header;
-        let pk_end = (h.public_key_offset + h.public_key_size) as usize;
-        let pk = if (h.public_key_size as usize) <= self.aux_block.len()
-            && pk_end <= self.aux_block.len()
-        {
-            self.aux_block[..pk_end].to_vec()
-        } else {
-            Vec::new()
-        };
-        aux.extend_from_slice(&pk);
-
-        // Rebuild the header: descriptor area points past the public key with length 0; signature/hash zeroed;
-        // the auth block is dropped, so both block sizes must be updated (otherwise parsers overrun).
-        let mut header = self.rebuild_header(flags);
-        header.authentication_data_block_size = 0;
-        header.auxiliary_data_block_size = aux.len() as u64;
-        header.descriptors_offset = aux.len() as u64;
-        header.descriptors_size = 0;
-        header.hash_offset = 0;
-        header.hash_size = 0;
-        header.signature_offset = 0;
-        header.signature_size = 0;
-
-        let mut out = Vec::with_capacity(AVB_HEADER_SIZE + aux.len());
-        out.extend_from_slice(&encode_header(&header));
-        out.extend_from_slice(&aux);
-        out
-    }
-
-    fn rebuild_header(&self, flags: u32) -> VbmetaHeader {
-        let mut h = self.header.clone();
-        h.flags = flags;
-        h
+        let mut out = self.raw.clone();
+        let _ = fs_toolkit::image::avb::disable_verification(&mut out, flags);
+        match fs_toolkit::image::avb::strip_hash_descriptors_len(&mut out) {
+            Ok(len) => {
+                out.truncate(len);
+                out
+            }
+            Err(_) => out,
+        }
     }
 }
 
-/// Build a minimal valid vbmeta image (header + hash descriptor list, no auth block).
-///
-/// Purpose: simulated devices and unit tests need an image that `VbmetaImage::parse` accepts
-/// and whose flags can be modified.
-/// Real devices carry a signature block; algorithm_type=0 (unsigned) is also valid for avbtool
-/// (as produced by `avbtool make_vbmeta_image --flags N` without a key).
 pub fn synthetic_vbmeta(flags: u32, partition_names: &[&str]) -> Vec<u8> {
-    let mut aux = Vec::new();
-    for name in partition_names {
-        let name = name.as_bytes();
-        let payload_len = 8 + 32 + 4 + 4 + 4 + 4 + name.len();
-        aux.extend_from_slice(&3u64.to_be_bytes()); // tag = Hash
-        aux.extend_from_slice(&(payload_len as u64).to_be_bytes());
-        aux.extend_from_slice(&0x10_0000u64.to_be_bytes()); // image_size
-        let mut algo = b"sha256".to_vec();
-        algo.resize(32, 0);
-        aux.extend_from_slice(&algo);
-        aux.extend_from_slice(&(name.len() as u32).to_be_bytes());
-        aux.extend_from_slice(&0u32.to_be_bytes()); // salt_len
-        aux.extend_from_slice(&0u32.to_be_bytes()); // digest_len
-        aux.extend_from_slice(&0u32.to_be_bytes()); // flags
-        aux.extend_from_slice(name);
-    }
-
-    let h = VbmetaHeader {
-        required_libavb_version_major: 1,
-        required_libavb_version_minor: 0,
-        authentication_data_block_size: 0,
-        auxiliary_data_block_size: aux.len() as u64,
-        algorithm_type: 0,
-        hash_offset: 0,
-        hash_size: 0,
-        signature_offset: 0,
-        signature_size: 0,
-        public_key_offset: 0,
-        public_key_size: 0,
-        public_key_metadata_offset: 0,
-        public_key_metadata_size: 0,
-        descriptors_offset: 0,
-        descriptors_size: aux.len() as u64,
-        rollback_index: 0,
-        flags,
-        rollback_index_location: 0,
-        release_string: "synthetic".to_string(),
-    };
-    let mut out = encode_header(&h);
-    out.extend_from_slice(&aux);
-    out
-}
-
-/// Encode the header in libavb byte order (used to rebuild after stripping).
-fn encode_header(h: &VbmetaHeader) -> Vec<u8> {
-    let mut b = Vec::with_capacity(AVB_HEADER_SIZE);
-    b.extend_from_slice(AVB_MAGIC);
-    b.extend_from_slice(&h.required_libavb_version_major.to_be_bytes());
-    b.extend_from_slice(&h.required_libavb_version_minor.to_be_bytes());
-    b.extend_from_slice(&h.authentication_data_block_size.to_be_bytes());
-    b.extend_from_slice(&h.auxiliary_data_block_size.to_be_bytes());
-    b.extend_from_slice(&h.algorithm_type.to_be_bytes());
-    b.extend_from_slice(&h.hash_offset.to_be_bytes());
-    b.extend_from_slice(&h.hash_size.to_be_bytes());
-    b.extend_from_slice(&h.signature_offset.to_be_bytes());
-    b.extend_from_slice(&h.signature_size.to_be_bytes());
-    b.extend_from_slice(&h.public_key_offset.to_be_bytes());
-    b.extend_from_slice(&h.public_key_size.to_be_bytes());
-    b.extend_from_slice(&h.public_key_metadata_offset.to_be_bytes());
-    b.extend_from_slice(&h.public_key_metadata_size.to_be_bytes());
-    b.extend_from_slice(&h.descriptors_offset.to_be_bytes());
-    b.extend_from_slice(&h.descriptors_size.to_be_bytes());
-    b.extend_from_slice(&h.rollback_index.to_be_bytes());
-    b.extend_from_slice(&h.flags.to_be_bytes());
-    b.extend_from_slice(&h.rollback_index_location.to_be_bytes());
-    let mut rel = h.release_string.as_bytes().to_vec();
-    rel.resize(48, 0);
-    b.extend_from_slice(&rel);
-    b
+    fs_toolkit::image::avb::synthetic_vbmeta(flags, partition_names).unwrap_or_default()
 }
 
 #[cfg(test)]

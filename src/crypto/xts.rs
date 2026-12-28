@@ -22,10 +22,6 @@
 
 #![allow(dead_code)]
 
-use aes::Aes256;
-use aes::cipher::{Array, KeyInit, consts::U64};
-use xts_mode::{Xts128, get_tweak_default};
-
 use crate::error::FsError;
 
 /// AES-256-XTS key size: two independent 32-byte AES keys.
@@ -59,51 +55,26 @@ fn validate(key: &[u8], tweak: &[u8], data: &mut [u8]) -> Result<(), FsError> {
     Ok(())
 }
 
-/// Build the `Xts128<Aes256>` cipher from a 64-byte double key.
-///
-/// Layout: `key[0..32]` is the data key, `key[32..64]` the tweak key — the same
-/// convention used by dm-crypt and fscrypt, and by the original in-house XTS.
-fn make_cipher(key: &[u8]) -> Xts128<Aes256> {
-    let key_arr: Array<u8, U64> = Array(key.try_into().expect("XTS key length validated"));
-    let (k1, k2) = key_arr.split::<aes::cipher::consts::U32>();
-    Xts128::<Aes256>::new(Aes256::new(&k1), Aes256::new(&k2))
-}
-
-/// Decrypt `data` in place with AES-256-XTS.
-///
-/// `key` is 64 bytes: `key[0..32]` is the data key, `key[32..64]` the tweak key.
-/// `tweak` is the 16-byte initial tweak; for dm-crypt / fscrypt this is the
-/// little-endian sector (or logical block) number padded to 16 bytes.
 pub fn decrypt_xts(key: &[u8], tweak: &[u8], data: &mut [u8]) -> Result<(), FsError> {
     validate(key, tweak, data)?;
-    let cipher = make_cipher(key);
-    let tweak_arr: Array<u8, aes::cipher::consts::U16> =
-        Array(tweak.try_into().expect("XTS tweak length validated"));
-    cipher.decrypt_sector(data, tweak_arr);
-    Ok(())
+    fs_toolkit::crypto::xts::decrypt_xts(key, tweak, data)
+        .map_err(|e| FsError::InvalidInput(e.to_string()))
 }
 
-/// Encrypt `data` in place with AES-256-XTS (symmetric counterpart, used to
-/// build synthetic encrypted fixtures for the simulator and tests).
 pub fn encrypt_xts(key: &[u8], tweak: &[u8], data: &mut [u8]) -> Result<(), FsError> {
     validate(key, tweak, data)?;
-    let cipher = make_cipher(key);
-    let tweak_arr: Array<u8, aes::cipher::consts::U16> =
-        Array(tweak.try_into().expect("XTS tweak length validated"));
-    cipher.encrypt_sector(data, tweak_arr);
-    Ok(())
+    fs_toolkit::crypto::xts::encrypt_xts(key, tweak, data)
+        .map_err(|e| FsError::InvalidInput(e.to_string()))
 }
 
-/// Convenience: decrypt one sector with a little-endian sector number as tweak.
 pub fn decrypt_sector(key: &[u8], sector: u64, data: &mut [u8]) -> Result<(), FsError> {
-    let tweak = get_tweak_default(sector as u128);
-    decrypt_xts(key, tweak.as_slice(), data)
+    let tweak = fs_toolkit::crypto::xts::sector_tweak(sector);
+    decrypt_xts(key, &tweak, data)
 }
 
-/// Convenience: encrypt one sector with a little-endian sector number as tweak.
 pub fn encrypt_sector(key: &[u8], sector: u64, data: &mut [u8]) -> Result<(), FsError> {
-    let tweak = get_tweak_default(sector as u128);
-    encrypt_xts(key, tweak.as_slice(), data)
+    let tweak = fs_toolkit::crypto::xts::sector_tweak(sector);
+    encrypt_xts(key, &tweak, data)
 }
 
 #[cfg(test)]

@@ -25,7 +25,7 @@ pub fn cmd_proinfo(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         .first()
         .ok_or("Missing proinfo.bin path (Usage: proinfo <proinfo.bin>)")?;
     let buf = std::fs::read(file).map_err(|e| format!("Failed to read {}: {}", file, e))?;
-    let info = parse(&buf);
+    let info = parse(&buf)?;
 
     println!(
         "{}",

@@ -5,7 +5,7 @@ use zeroize::Zeroizing;
 /// Build an encrypted userdata fixture: a valid minimal ext4 image whose
 /// every 512-byte sector is AES-256-XTS encrypted (the dm-default-key layer).
 fn encrypted_ext4_fixture(key: &[u8; 64]) -> Vec<u8> {
-    let plain = crate::fs::ext4::create_minimal_ext4(64 * 1024 * 1024);
+    let plain = fs_toolkit::fs::ext4::format_empty(64 * 1024 * 1024).unwrap();
     let mut ct = plain;
     for (s, chunk) in ct.as_chunks_mut::<512>().0.iter_mut().enumerate() {
         encrypt_sector(key, s as u64, chunk).unwrap();
@@ -63,7 +63,7 @@ fn decrypted_list_lists_root_entries() {
     let key = [0x42u8; 64];
     // Build a plaintext image, patch the root inode to extent mapping so
     // the explorer can read it, then encrypt it at the block layer.
-    let mut plain = crate::fs::ext4::create_minimal_ext4(64 * 1024 * 1024);
+    let mut plain = fs_toolkit::fs::ext4::format_empty(64 * 1024 * 1024).unwrap();
     patch_root_inode_to_extents(&mut plain, 20);
     let mut ct = plain;
     for (s, chunk) in ct.as_chunks_mut::<512>().0.iter_mut().enumerate() {
@@ -296,7 +296,7 @@ fn gate2_ls_decrypts_real_fscrypt_filename() {
     const ROOT_DIR_OFF: usize = 20 * BLOCK;
 
     // 1) plaintext image + extent-mapped root dir.
-    let mut plain = crate::fs::ext4::create_minimal_ext4(64 * 1024 * 1024);
+    let mut plain = fs_toolkit::fs::ext4::format_empty(64 * 1024 * 1024).unwrap();
     patch_root_inode_to_extents(&mut plain, 20);
 
     // 2) put a v2 fscrypt policy into the root inode's inline xattr area.

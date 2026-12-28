@@ -7,9 +7,8 @@
 //! `crypto: cts - document NIST standard status` ("cts(cbc(aes)) as used in
 //! the kernel ... CBC-CS3") and by Eric Biggers' CTS patch series.
 //!
-//! The `cts` crate maps this exactly to [`cts::CbcCs3`] (verified against
-//! OpenSSL 3.0 `EVP_aes_256_cbc_cts()` with `ctsMode="CS3"`). The old
-//! `CbcCs1` mapping was WRONG: CS1 leaves block-aligned messages as plain CBC
+//! `fs_toolkit::crypto::cts` implements this exact CBC-CS3 scheme (verified against OpenSSL 3.0 `EVP_aes_256_cbc_cts()` with `ctsMode="CS3"`). A
+//! CS1 mapping would be WRONG: CS1 leaves block-aligned messages as plain CBC
 //! (no swap), so every filename of >= 2 blocks decrypted to garbage.
 //!
 //! - ciphertext longer than one block -> [`cts::CbcCs3`].
@@ -25,17 +24,11 @@
 // Staged rollout: not yet wired into a CLI command (needs the key provider).
 #![allow(dead_code)]
 
-use aes::Aes256;
-use aes::cipher::{Block, BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
-use cts::{CbcCs3, Decrypt, Encrypt, KeyIvInit};
-
 use crate::error::FsError;
 
 const BLOCK: usize = 16;
 /// fscrypt max filename is 255 bytes; CTS ciphertext is at most 255+15.
 pub const MAX_FILENAME_BYTES: u64 = 512;
-
-type Aes256CbcCs3 = CbcCs3<Aes256>;
 
 fn validate(key: &[u8], data: &[u8]) -> Result<(), FsError> {
     if key.len() != 32 {
@@ -53,54 +46,16 @@ fn validate(key: &[u8], data: &[u8]) -> Result<(), FsError> {
     Ok(())
 }
 
-/// Decrypt an fscrypt filename (AES-256-CBC-CTS / CBC-CS3, kernel variant).
-///
-/// `ct` length is preserved. One-block inputs are plain CBC; multi-block
-/// inputs use CS3 (unconditional last-two-block swap), matching
-/// `crypto/cts.c`. `iv` is all-zero on the target policy but is accepted as a
-/// parameter for generality.
 pub fn decrypt_cts(key: &[u8], iv: &[u8; BLOCK], ct: &[u8]) -> Result<Vec<u8>, FsError> {
     validate(key, ct)?;
-    let key_arr: [u8; 32] = key.try_into().expect("CTS key length validated");
-    let mut out = ct.to_vec();
-    if ct.len() == BLOCK {
-        // Kernel special case: nbytes == bsize -> plain CBC of one block,
-        // i.e. P = AES-dec(C) XOR IV (AES-256 key from the filename key).
-        let cipher = Aes256::new_from_slice(&key_arr).expect("CTS key length validated");
-        let mut block = Block::<Aes256>::from([0u8; BLOCK]);
-        block.copy_from_slice(ct);
-        cipher.decrypt_block(&mut block);
-        for i in 0..BLOCK {
-            out[i] = block[i] ^ iv[i];
-        }
-    } else {
-        Aes256CbcCs3::new(&key_arr.into(), &(*iv).into())
-            .decrypt(&mut out)
-            .map_err(|_| FsError::InvalidInput("CTS decrypt failed".into()))?;
-    }
-    Ok(out)
+    fs_toolkit::crypto::cts::decrypt_cts(key, iv, ct)
+        .map_err(|e| FsError::InvalidInput(e.to_string()))
 }
 
-/// Encrypt an fscrypt filename (inverse of [`decrypt_cts`]).
 pub fn encrypt_cts(key: &[u8], iv: &[u8; BLOCK], pt: &[u8]) -> Result<Vec<u8>, FsError> {
     validate(key, pt)?;
-    let key_arr: [u8; 32] = key.try_into().expect("CTS key length validated");
-    let mut out = pt.to_vec();
-    if pt.len() == BLOCK {
-        // Plain CBC of one block: C = AES-enc(P XOR IV).
-        let cipher = Aes256::new_from_slice(&key_arr).expect("CTS key length validated");
-        let mut block = Block::<Aes256>::from([0u8; BLOCK]);
-        for i in 0..BLOCK {
-            block[i] = pt[i] ^ iv[i];
-        }
-        cipher.encrypt_block(&mut block);
-        out.copy_from_slice(block.as_slice());
-    } else {
-        Aes256CbcCs3::new(&key_arr.into(), &(*iv).into())
-            .encrypt(&mut out)
-            .map_err(|_| FsError::InvalidInput("CTS encrypt failed".into()))?;
-    }
-    Ok(out)
+    fs_toolkit::crypto::cts::encrypt_cts(key, iv, pt)
+        .map_err(|e| FsError::InvalidInput(e.to_string()))
 }
 
 #[cfg(test)]

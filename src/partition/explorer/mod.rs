@@ -9,6 +9,7 @@
 //!                → LpTranslator (logical offset → super.img physical offset)
 //!                → FnMut(u64,u64) callback reads
 
+#![allow(dead_code)]
 pub(crate) mod ext4;
 pub(crate) mod lp;
 pub(crate) mod read;

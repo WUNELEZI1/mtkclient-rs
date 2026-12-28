@@ -1,13 +1,11 @@
 //! Filename (CTS) and content (XTS) decryption of the gate-2 call chain.
 
-use crate::crypto::cts::{MAX_FILENAME_BYTES, decrypt_cts};
-use crate::crypto::fscrypt::{CONTENTS_KEY_LEN, MASTER_KEY_LEN};
+#![allow(dead_code)]
+use crate::crypto::cts::MAX_FILENAME_BYTES;
+use crate::crypto::fscrypt::MASTER_KEY_LEN;
 use crate::crypto::fscrypt_policy::{FscryptPolicy, ensure_supported};
-use crate::crypto::xts::{MAX_SECTOR_BYTES, decrypt_xts};
+use crate::crypto::xts::MAX_SECTOR_BYTES;
 use crate::error::FsError;
-
-use super::iv::{content_iv, filename_iv, inode_hash_for};
-use super::key_select::{contents_key_for, filename_key_for};
 
 /// Largest single file-content data unit accepted (matches XTS primitive cap).
 pub const MAX_CONTENT_BLOCK: usize = MAX_SECTOR_BYTES as usize;
@@ -31,26 +29,11 @@ pub fn decrypt_filename(
             ciphertext.len()
         )));
     }
-    // fscrypt ciphertext length must be a multiple of the policy filename pad
-    // (4 << (flags & 3)); this catches a wrong policy/nonce before any decrypt.
-    let pad = policy.filename_pad() as usize;
-    if !ciphertext.len().is_multiple_of(pad) {
-        return Err(FsError::InvalidInput(format!(
-            "fscrypt filename length {} is not a multiple of pad {}",
-            ciphertext.len(),
-            pad
-        )));
-    }
-    let fname_key = filename_key_for(policy, master_key, fs_uuid)?;
-    let hashed_ino = inode_hash_for(policy, master_key, dir_ino)?;
-    let iv = filename_iv(policy, dir_ino, hashed_ino)?;
-    let mut plain = decrypt_cts(&fname_key, &iv, ciphertext)?;
-
-    // Strip fscrypt padding: olen = round_up(max(len,16), pad); the plaintext
-    // is NUL-padded within olen. Remove trailing zeros only (never leading).
-    while plain.last() == Some(&0) {
-        plain.pop();
-    }
+    let tk = crate::crypto::fscrypt_policy::to_toolkit(policy);
+    let plain = fs_toolkit::crypto::fscrypt_io::decrypt_filename(
+        &tk, master_key, fs_uuid, dir_ino, ciphertext,
+    )
+    .map_err(|e| FsError::InvalidInput(e.to_string()))?;
     if plain.is_empty() {
         return Err(FsError::InvalidInput(
             "fscrypt filename decrypted to empty (wrong key or nonce)".into(),
@@ -87,11 +70,9 @@ pub fn decrypt_content_block(
             got: block.len() as u64,
         });
     }
-    let contents_key = contents_key_for(policy, master_key, fs_uuid)?;
-    let contents_key_arr: [u8; CONTENTS_KEY_LEN] = contents_key
-        .try_into()
-        .map_err(|_| FsError::InvalidInput("contents key length".into()))?;
-    let hashed_ino = inode_hash_for(policy, master_key, ino)?;
-    let iv = content_iv(policy, ino, lblk, hashed_ino)?;
-    decrypt_xts(&contents_key_arr, &iv, block)
+    let tk = crate::crypto::fscrypt_policy::to_toolkit(policy);
+    fs_toolkit::crypto::fscrypt_io::decrypt_content_block(
+        &tk, master_key, fs_uuid, ino, lblk, block,
+    )
+    .map_err(|e| FsError::InvalidInput(e.to_string()))
 }

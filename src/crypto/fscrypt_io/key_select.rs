@@ -1,9 +1,10 @@
 //! Master-key selection by policy identifier and the per-policy contents /
 //! filename key choice (per-file vs per-mode, kernel `fscrypt_setup_v2_file_key`).
 
+#![allow(dead_code)]
 use crate::crypto::fscrypt::{
     CONTENTS_KEY_LEN, MASTER_KEY_LEN, PER_FILE_KEY_LEN, derive_contents_key, derive_filename_key,
-    derive_mode_key, key_identifier,
+    derive_mode_key,
 };
 use crate::crypto::fscrypt_policy::{
     FscryptPolicy, MODE_AES_256_CTS, MODE_AES_256_XTS, ensure_supported,
@@ -41,14 +42,31 @@ pub fn select_master_key<'a>(
                 got: c.key.len() as u64,
             });
         }
-        let id = key_identifier(c.key)?;
-        if id == policy.identifier {
-            return Ok(c.clone());
+    }
+    let tk = crate::crypto::fscrypt_policy::to_toolkit(policy);
+    let tk_candidates: Vec<fs_toolkit::crypto::fscrypt_io::MasterKeyCandidate<'a>> = candidates
+        .iter()
+        .map(|c| fs_toolkit::crypto::fscrypt_io::MasterKeyCandidate {
+            label: c.label,
+            key: c.key,
+        })
+        .collect();
+    match fs_toolkit::crypto::fscrypt_io::select_master_key(&tk, &tk_candidates) {
+        Ok(sel) => Ok(MasterKeyCandidate {
+            label: sel.label,
+            key: sel.key,
+        }),
+        Err(e) => {
+            let msg = e.to_string();
+            if msg.contains("identifier") || msg.contains("matches") {
+                Err(FsError::AuthFailure {
+                    what: "fscrypt key identifier (no candidate matches policy)",
+                })
+            } else {
+                Err(FsError::InvalidInput(msg))
+            }
         }
     }
-    Err(FsError::AuthFailure {
-        what: "fscrypt key identifier (no candidate matches policy)",
-    })
 }
 /// Derive the contents key for a policy, choosing per-file vs per-mode per
 /// the kernel's `fscrypt_setup_v2_file_key()`.

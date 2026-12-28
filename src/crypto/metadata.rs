@@ -17,6 +17,7 @@
 //! Absolute Defense: every field is length-checked before any slice/index; an
 //! oversized or truncated blob is rejected, never read past its end.
 
+#![allow(dead_code)]
 use crate::error::FsError;
 
 /// AOSP Keymaster KeyBlob magic: ASCII "pKMblob\0".
@@ -81,65 +82,39 @@ pub fn parse_encrypted_key(data: &[u8]) -> Result<EncryptedKeyInfo, FsError> {
             max: MAX_ENCRYPTED_KEY,
         });
     }
-    // nonce + at least one ciphertext block + tag
-    let min = GCM_NONCE_LEN + 16 + GCM_TAG_LEN;
-    if data.len() < min {
-        return Err(FsError::LengthMismatch {
-            what: "encrypted_key",
-            expected: min as u64,
-            got: data.len() as u64,
-        });
-    }
-    let mut nonce = [0u8; GCM_NONCE_LEN];
-    nonce.copy_from_slice(&data[..GCM_NONCE_LEN]);
-    let ciphertext_len = data.len() - GCM_NONCE_LEN - GCM_TAG_LEN;
-    let looks_like_xts_key = ciphertext_len == XTS_PLAINTEXT_LEN;
-    Ok(EncryptedKeyInfo {
-        nonce,
-        ciphertext_len,
-        looks_like_xts_key,
-    })
+    fs_toolkit::crypto::metadata::parse_encrypted_key(data)
+        .map(|k| EncryptedKeyInfo {
+            nonce: k.nonce,
+            ciphertext_len: k.ciphertext_len,
+            looks_like_xts_key: k.looks_like_xts_key,
+        })
+        .map_err(|e| FsError::InvalidInput(e.to_string()))
 }
 
 /// Parse the AOSP Keymaster KeyBlob header.
 pub fn parse_keymaster_blob(data: &[u8]) -> Result<KmBlobInfo, FsError> {
     if data.len() as u64 > MAX_KM_BLOB {
         return Err(FsError::TooLarge {
-            what: "keymaster_key_blob",
+            what: "keymaster key blob",
             got: data.len() as u64,
             max: MAX_KM_BLOB,
         });
     }
-    if data.len() < KM_BLOB_MAGIC.len() + 4 {
-        return Err(FsError::LengthMismatch {
-            what: "keymaster_key_blob",
-            expected: (KM_BLOB_MAGIC.len() + 4) as u64,
-            got: data.len() as u64,
-        });
-    }
-    let standard_magic = &data[..8] == KM_BLOB_MAGIC;
-    // AOSP blob header: magic(8) | version(u16 LE) | ... ; read version when
-    // magic is present, otherwise report 0 and flag non-standard.
-    let version = if standard_magic {
-        u16::from_le_bytes([data[8], data[9]])
-    } else {
-        0
-    };
-    Ok(KmBlobInfo {
-        version,
-        blob_len: data.len(),
-        standard_magic,
-    })
+    fs_toolkit::crypto::metadata::parse_keymaster_blob(data)
+        .map(|k| KmBlobInfo {
+            version: k.version,
+            blob_len: k.blob_len,
+            standard_magic: k.standard_magic,
+        })
+        .map_err(|e| FsError::InvalidInput(e.to_string()))
 }
 
 /// Classify the `stretching` file content.
 pub fn parse_stretching(data: &[u8]) -> StretchMode {
-    if data == b"nopassword" {
-        StretchMode::NoPassword
-    } else if data.is_empty() {
-        StretchMode::Unknown
-    } else {
-        StretchMode::Stretched
+    match fs_toolkit::crypto::metadata::parse_stretching(data) {
+        fs_toolkit::crypto::metadata::StretchMode::NoPassword => StretchMode::NoPassword,
+        fs_toolkit::crypto::metadata::StretchMode::Stretched => StretchMode::Stretched,
+        fs_toolkit::crypto::metadata::StretchMode::Unknown => StretchMode::Unknown,
     }
 }
 

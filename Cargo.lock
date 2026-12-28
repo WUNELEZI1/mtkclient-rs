@@ -188,15 +188,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cts"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e6ae47d18aa4f3701bc9b644cf9a74a45e6eace39feabeab15864728aa1e45a9"
-dependencies = [
- "cipher",
-]
-
-[[package]]
 name = "ctutils"
 version = "0.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -274,7 +265,7 @@ checksum = "64cd1e32ddd350061ae6edb1b082d7c54915b5c672c389143b9a63403a109f24"
 [[package]]
 name = "fs-toolkit"
 version = "0.1.0"
-source = "git+https://github.com/WUNELEZI1/fs_toolkit-rs?rev=f48cb8924820#f48cb8924820123f0e5b7b57864c7822ab12c835"
+source = "git+https://github.com/WUNELEZI1/fs_toolkit-rs?rev=ebd96c0da794#ebd96c0da794bac11acf9e3ca7a1887824ef3003"
 dependencies = [
  "fs-toolkit-archive",
  "fs-toolkit-base",
@@ -286,7 +277,7 @@ dependencies = [
 [[package]]
 name = "fs-toolkit-archive"
 version = "0.1.0"
-source = "git+https://github.com/WUNELEZI1/fs_toolkit-rs?rev=f48cb8924820#f48cb8924820123f0e5b7b57864c7822ab12c835"
+source = "git+https://github.com/WUNELEZI1/fs_toolkit-rs?rev=ebd96c0da794#ebd96c0da794bac11acf9e3ca7a1887824ef3003"
 dependencies = [
  "fs-toolkit-base",
 ]
@@ -294,12 +285,12 @@ dependencies = [
 [[package]]
 name = "fs-toolkit-base"
 version = "0.1.0"
-source = "git+https://github.com/WUNELEZI1/fs_toolkit-rs?rev=f48cb8924820#f48cb8924820123f0e5b7b57864c7822ab12c835"
+source = "git+https://github.com/WUNELEZI1/fs_toolkit-rs?rev=ebd96c0da794#ebd96c0da794bac11acf9e3ca7a1887824ef3003"
 
 [[package]]
 name = "fs-toolkit-crypto"
 version = "0.1.0"
-source = "git+https://github.com/WUNELEZI1/fs_toolkit-rs?rev=f48cb8924820#f48cb8924820123f0e5b7b57864c7822ab12c835"
+source = "git+https://github.com/WUNELEZI1/fs_toolkit-rs?rev=ebd96c0da794#ebd96c0da794bac11acf9e3ca7a1887824ef3003"
 dependencies = [
  "fs-toolkit-base",
 ]
@@ -307,7 +298,7 @@ dependencies = [
 [[package]]
 name = "fs-toolkit-fs"
 version = "0.1.0"
-source = "git+https://github.com/WUNELEZI1/fs_toolkit-rs?rev=f48cb8924820#f48cb8924820123f0e5b7b57864c7822ab12c835"
+source = "git+https://github.com/WUNELEZI1/fs_toolkit-rs?rev=ebd96c0da794#ebd96c0da794bac11acf9e3ca7a1887824ef3003"
 dependencies = [
  "fs-toolkit-archive",
  "fs-toolkit-base",
@@ -318,7 +309,7 @@ dependencies = [
 [[package]]
 name = "fs-toolkit-image"
 version = "0.1.0"
-source = "git+https://github.com/WUNELEZI1/fs_toolkit-rs?rev=f48cb8924820#f48cb8924820123f0e5b7b57864c7822ab12c835"
+source = "git+https://github.com/WUNELEZI1/fs_toolkit-rs?rev=ebd96c0da794#ebd96c0da794bac11acf9e3ca7a1887824ef3003"
 dependencies = [
  "fs-toolkit-archive",
  "fs-toolkit-base",
@@ -497,7 +488,6 @@ dependencies = [
  "aes",
  "aes-gcm",
  "cbc",
- "cts",
  "fs-toolkit",
  "getrandom",
  "hkdf",
@@ -509,7 +499,6 @@ dependencies = [
  "siphasher",
  "toml",
  "x25519-dalek",
- "xts-mode",
  "zeroize",
 ]
 
@@ -1040,15 +1029,6 @@ dependencies = [
  "curve25519-dalek",
  "rand_core",
  "zeroize",
-]
-
-[[package]]
-name = "xts-mode"
-version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e2acb658219ff8afdcedc1ea506709b2b32812719eb6ac36f47ae43f50404157"
-dependencies = [
- "cipher",
 ]
 
 [[package]]

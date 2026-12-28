@@ -19,7 +19,7 @@
 //!   configurations use 4096. It is a *parameter*, never guessed: callers must
 //!   pass the device's actual value.
 //! - The XTS tweak is the little-endian physical sector number via
-//!   [`xts_mode::get_tweak_default`], i.e. `base_sector + offset / sector_size`.
+//!   `fs_toolkit::crypto::xts::sector_tweak`, i.e. `base_sector + offset / sector_size`.
 //!   `base_sector` lets a whole-disk image start at the partition's LBA while a
 //!   bare partition image uses 0.
 //! - Unaligned reads are expanded to whole sectors, decrypted, then sliced back

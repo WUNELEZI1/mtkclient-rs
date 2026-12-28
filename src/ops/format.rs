@@ -37,7 +37,7 @@ impl Op for FormatOp {
             return Err(format!("Partition {} has size 0; cannot format", self.part));
         }
 
-        let image = crate::fs::format_image_as(&self.fs, span.size)?;
+        let image = format_image(&self.fs, span.size)?;
 
         ctx.authorize_partition(&self.part, Operation::Format)?;
 
@@ -84,5 +84,18 @@ impl Op for FormatOp {
                 ("image_bytes".into(), image.len().to_string()),
             ],
         })
+    }
+}
+
+/// Generate a minimal filesystem structure prefix through fs_toolkit.
+fn format_image(fs: &str, partition_size: u64) -> Result<Vec<u8>, String> {
+    let size = partition_size.clamp(1024 * 1024, 64 * 1024 * 1024 * 1024);
+    match fs.to_ascii_lowercase().as_str() {
+        "f2fs" => Ok(fs_toolkit::fs::f2fs::create_minimal_f2fs(size)),
+        "ext4" => fs_toolkit::fs::ext4::format_empty(size).map_err(|e| e.to_string()),
+        other => Err(format!(
+            "Unsupported filesystem: {} (only f2fs / ext4)",
+            other
+        )),
     }
 }

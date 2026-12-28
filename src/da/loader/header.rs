@@ -1,229 +1,31 @@
-//! MTK AllInOne DA header parsing (pure data processing, no USB traffic)
+//! MTK AllInOne DA header parsing — delegated to `fs_toolkit::image::mtk::da`.
 //!
-//! - `DaRegion`         — metadata for a single region in the DA file
-//! - `parse_da_regions` — parse the region list from the DA header area
-//! - `parse_da_header`  — parse an entire AllInOne DA file
+//! This module keeps the legacy tuple return shape used by the upload path and
+//! the project-specific Carbonara / hash-check heuristics.
 
 use log::{info, warn};
 
-/// DA file region structure
-#[derive(Debug, Clone)]
-pub struct DaRegion {
-    pub(crate) buf_offset: u32, // offset within the file
-    pub(crate) len: u32,        // size
-    pub(crate) start_addr: u32, // load address
-    pub(crate) sig_len: u32,    // signature length
-}
+pub use fs_toolkit::image::mtk::da::DaRegion;
 
-/// Parse region information from the DA header data
-pub(crate) fn parse_da_regions(
-    header: &[u8],
-    region_start: usize,
-    entry_region_count: u16,
-) -> Vec<DaRegion> {
-    let mut regions = Vec::new();
-
-    for j in 0..entry_region_count as usize {
-        let region_offset = region_start + j * 20;
-        if region_offset + 20 > header.len() {
-            break;
-        }
-
-        let buf_offset = u32::from_le_bytes([
-            header[region_offset],
-            header[region_offset + 1],
-            header[region_offset + 2],
-            header[region_offset + 3],
-        ]);
-        let len = u32::from_le_bytes([
-            header[region_offset + 4],
-            header[region_offset + 5],
-            header[region_offset + 6],
-            header[region_offset + 7],
-        ]);
-        let start_addr = u32::from_le_bytes([
-            header[region_offset + 8],
-            header[region_offset + 9],
-            header[region_offset + 10],
-            header[region_offset + 11],
-        ]);
-        let sig_len = u32::from_le_bytes([
-            header[region_offset + 16],
-            header[region_offset + 17],
-            header[region_offset + 18],
-            header[region_offset + 19],
-        ]);
-
-        regions.push(DaRegion {
-            buf_offset,
-            len,
-            start_addr,
-            sig_len,
-        });
-    }
-
-    regions
-}
-
-// Parse an MTK AllInOne DA file
+/// Parse an MTK DA header and return `(magic, regions, is_v6)`.
 pub(crate) fn parse_da_header(
     da_data: &[u8],
     target_hw_code: u16,
 ) -> Result<(u32, Vec<DaRegion>, bool), String> {
-    if da_data.len() < 0x6C {
-        return Err("DA file too small to parse a header".to_string());
+    let header = fs_toolkit::image::mtk::da::parse_da_header(da_data, target_hw_code)
+        .map_err(|e| e.to_string())?;
+    for note in &header.warnings {
+        warn!("{note}");
     }
-
-    // Check whether this is the MTK AllInOne DA format
-    let header = &da_data[0..0x68];
-    let is_allinone = header.contains(&0x4D) && header.contains(&0x54) && header.contains(&0x4B);
-
-    if is_allinone {
-        // Read the DA count
-        let count_da =
-            u32::from_le_bytes([da_data[0x68], da_data[0x69], da_data[0x6A], da_data[0x6B]]);
-
-        // Check whether this is the v6 format
-        let is_v6 = header.windows(8).any(|window| window == b"MTK_DA_v6");
-
-        // Check whether this is an old loader
-        let old_ldr: bool;
-        let offset: usize;
-
-        if da_data.len() > 0x6C + 0xD8 + 1 {
-            let marker = [da_data[0x6C + 0xD8], da_data[0x6C + 0xD8 + 1]];
-            if marker == [0xDA, 0xDA] {
-                offset = 0xD8;
-                old_ldr = true;
-            } else {
-                offset = 0xDC;
-                old_ldr = false;
-            }
-        } else {
-            offset = 0xDC;
-            old_ldr = false;
-        }
-
-        // Find the DA matching the target HW Code
-        for i in 0..count_da {
-            let da_offset = 0x6C + (i as usize) * offset;
-            if da_offset + offset > da_data.len() {
-                continue;
-            }
-
-            let da_header = &da_data[da_offset..da_offset + offset];
-
-            // Read DA information
-            let magic = u16::from_le_bytes([da_header[0], da_header[1]]);
-            let hw_code = u16::from_le_bytes([da_header[2], da_header[3]]);
-            let _hw_sub_code = u16::from_le_bytes([da_header[4], da_header[5]]);
-            let _hw_version = u16::from_le_bytes([da_header[6], da_header[7]]);
-
-            // Newer loaders carry sw_version + reserved1 (4 bytes)
-            let _sw_version: u16;
-            let _page_size: u16;
-            let _entry_region_index: u16;
-            let entry_region_count: u16;
-            let region_start: usize;
-
-            if old_ldr {
-                _sw_version = 0;
-                _page_size = u16::from_le_bytes([da_header[8], da_header[9]]);
-                let _reserved = u16::from_le_bytes([da_header[10], da_header[11]]);
-                _entry_region_index = u16::from_le_bytes([da_header[12], da_header[13]]);
-                entry_region_count = u16::from_le_bytes([da_header[14], da_header[15]]);
-                region_start = 16;
-            } else {
-                _sw_version = u16::from_le_bytes([da_header[8], da_header[9]]);
-                let _reserved1 = u16::from_le_bytes([da_header[10], da_header[11]]);
-                _page_size = u16::from_le_bytes([da_header[12], da_header[13]]);
-                let _reserved3 = u16::from_le_bytes([da_header[14], da_header[15]]);
-                _entry_region_index = u16::from_le_bytes([da_header[16], da_header[17]]);
-                entry_region_count = u16::from_le_bytes([da_header[18], da_header[19]]);
-                region_start = 20;
-            }
-
-            // Skip non-matching DAs silently
-            if hw_code != target_hw_code {
-                continue;
-            }
-
-            info!("Found matching DA {}, HW code: 0x{:04X}", i, hw_code);
-
-            let regions = parse_da_regions(da_header, region_start, entry_region_count);
-
-            return Ok((magic as u32, regions, is_v6));
-        }
-
-        // No DA matched the HW Code: fall back to the first valid DA (hw_code != 0)
-        warn!(
-            "No DA found for HW code 0x{:04X}; trying the first valid DA",
-            target_hw_code
-        );
-        for i in 0..count_da {
-            let da_offset = 0x6C + (i as usize) * offset;
-            if da_offset + offset > da_data.len() {
-                continue;
-            }
-
-            let da_header = &da_data[da_offset..da_offset + offset];
-            let hw_code = u16::from_le_bytes([da_header[2], da_header[3]]);
-
-            if hw_code != 0 {
-                // region_start is relative to da_header, not an absolute file offset.
-                let region_start = 16;
-                let entry_region_count = if offset >= 16 {
-                    u16::from_le_bytes([da_header[14], da_header[15]])
-                } else {
-                    0
-                };
-
-                let mut regions = parse_da_regions(da_header, region_start, entry_region_count);
-
-                // No regions parsed: use the default Stage1 and Stage2 regions
-                if regions.is_empty() {
-                    warn!("Fallback DA has no region information; using defaults");
-                    // Default Stage1 region
-                    regions.push(DaRegion {
-                        buf_offset: 0x376C,
-                        len: 0x270,
-                        start_addr: 0x200000,
-                        sig_len: 0x0,
-                    });
-                    // Default Stage2 region
-                    regions.push(DaRegion {
-                        buf_offset: 0x39E4,
-                        len: 0xE660,
-                        start_addr: 0x80000000,
-                        sig_len: 0x100,
-                    });
-                }
-
-                info!("Using DA {} (HW code: 0x{:04X}) as a fallback", i, hw_code);
-                return Ok((0, regions, is_v6));
-            }
-        }
-
-        Err("No valid DA configuration found in the AllInOne DA".to_string())
-    } else {
-        // Legacy DA format parsing
-        let magic = u32::from_le_bytes([da_data[0], da_data[1], da_data[2], da_data[3]]);
-        let hw_code = u16::from_le_bytes([da_data[4], da_data[5]]);
-        let entry_region_count = u16::from_le_bytes([da_data[16], da_data[17]]);
-
-        if hw_code != target_hw_code {
-            warn!(
-                "DA HW code (0x{:04X}) does not match target (0x{:04X})",
-                hw_code, target_hw_code
-            );
-        }
-
-        let is_v6 = magic == 0x5644415F;
-
-        let regions = parse_da_regions(da_data, 0x6C, entry_region_count);
-
-        Ok((magic, regions, is_v6))
-    }
+    info!(
+        "DA header parsed: index={} hw_code=0x{:04X} regions={} v6={} all_in_one={}",
+        header.da_index,
+        header.hw_code,
+        header.regions.len(),
+        header.is_v6,
+        header.all_in_one
+    );
+    Ok((header.magic, header.regions, header.is_v6))
 }
 
 /// Carbonara vulnerability patch detection

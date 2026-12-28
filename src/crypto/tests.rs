@@ -63,20 +63,11 @@ fn fstab_rejects_non_utf8() {
 #[test]
 fn triage_from_ramdisk_finds_fstab_variant() {
     let entries = vec![
-        CpioEntry {
-            name: "init".into(),
-            mode: 0,
-            uid: 0,
-            gid: 0,
-            data: vec![],
-        },
-        CpioEntry {
-            name: "fstab.mtk".into(),
-            mode: 0,
-            uid: 0,
-            gid: 0,
-            data: b"/dev/block/u /data f2fs rw,fileencryption=aes-256-xts 0 0\n".to_vec(),
-        },
+        CpioEntry::file("init", vec![]),
+        CpioEntry::file(
+            "fstab.mtk",
+            b"/dev/block/u /data f2fs rw,fileencryption=aes-256-xts 0 0\n".to_vec(),
+        ),
     ];
     let t = triage_from_ramdisk(&entries).unwrap().unwrap();
     assert!(t.has_fbe);
@@ -84,13 +75,7 @@ fn triage_from_ramdisk_finds_fstab_variant() {
 
 #[test]
 fn triage_from_ramdisk_returns_none_without_fstab() {
-    let entries = vec![CpioEntry {
-        name: "init".into(),
-        mode: 0,
-        uid: 0,
-        gid: 0,
-        data: vec![],
-    }];
+    let entries = vec![CpioEntry::file("init", vec![])];
     assert!(triage_from_ramdisk(&entries).unwrap().is_none());
 }
 

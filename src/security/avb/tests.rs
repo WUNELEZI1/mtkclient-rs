@@ -4,9 +4,10 @@ use super::*;
 fn make_test_vbmeta() -> Vec<u8> {
     // descriptor: tag=3(Hash), len = payload size
     let name = b"boot";
-    let d_payload_len = 8 + 32 + 4 + 4 + 4 + 4 + name.len();
+    let raw_len = 8 + 32 + 4 + 4 + 4 + 4 + 60 + name.len();
+    let d_payload_len = raw_len.div_ceil(8) * 8;
     let mut d = Vec::new();
-    d.extend_from_slice(&3u64.to_be_bytes());
+    d.extend_from_slice(&2u64.to_be_bytes());
     d.extend_from_slice(&(d_payload_len as u64).to_be_bytes());
     d.extend_from_slice(&0x1000u64.to_be_bytes()); // image_size
     d.extend_from_slice(&[0u8; 32]); // hash algorithm "sha256" padded? lenient test
@@ -14,7 +15,9 @@ fn make_test_vbmeta() -> Vec<u8> {
     d.extend_from_slice(&0u32.to_be_bytes()); // salt_len
     d.extend_from_slice(&0u32.to_be_bytes()); // digest_len
     d.extend_from_slice(&0u32.to_be_bytes()); // flags
+    d.extend_from_slice(&[0u8; 60]); // reserved
     d.extend_from_slice(name);
+    d.resize(16 + d_payload_len, 0);
 
     // Aux block: public key (empty) + descriptors
     let aux = d.clone();
@@ -43,6 +46,7 @@ fn make_test_vbmeta() -> Vec<u8> {
     rel.resize(48, 0);
     hdr.extend_from_slice(&rel);
 
+    hdr.resize(AVB_HEADER_SIZE, 0);
     let mut out = hdr;
     out.extend_from_slice(&aux);
     out

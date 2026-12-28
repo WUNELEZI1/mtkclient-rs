@@ -5,30 +5,30 @@
 //! return convention so call sites need no `GenericArray` handling. There is no
 //! cryptographic logic here — all hashing is done by the `sha2` crate.
 
-use sha2::{Digest, Sha256 as Sha2Sha256};
+use fs_toolkit::sha256::Sha256 as TkSha256;
 
-/// SHA-256 hasher producing fixed `[u8; 32]` digests.
-pub struct Sha256(Sha2Sha256);
+/// SHA-256 hasher producing fixed `[u8; 32]` digests (delegates to fs_toolkit).
+pub struct Sha256(TkSha256);
 
 impl Sha256 {
     /// Create a new hasher.
     pub fn new() -> Self {
-        Self(Sha2Sha256::new())
+        Self(TkSha256::new())
     }
 
     /// Absorb more data into the hash state.
     pub fn update(&mut self, data: impl AsRef<[u8]>) {
-        self.0.update(data);
+        self.0.update(data.as_ref());
     }
 
     /// Finish hashing and return the 32-byte digest.
     pub fn finalize(self) -> [u8; 32] {
-        self.0.finalize().into()
+        self.0.finalize()
     }
 
     /// One-shot digest over any `AsRef<[u8]>` input.
     pub fn digest(data: impl AsRef<[u8]>) -> [u8; 32] {
-        Sha2Sha256::digest(data).into()
+        TkSha256::digest(data.as_ref())
     }
 }
 

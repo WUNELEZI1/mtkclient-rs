@@ -3,6 +3,7 @@
 //! Values are fixed by Linux `include/uapi/linux/fscrypt.h` and the ext4 xattr
 //! ABI; they are constants of the on-disk format, never computed at runtime.
 
+#![allow(dead_code)]
 /// v1 fscrypt_context length.
 pub const POLICY_V1_LEN: usize = 28;
 /// v2 fscrypt_context length.

@@ -13,12 +13,6 @@ use crate::partition::lp::SuperMetadata;
 /// Returns a new image buffer; the input is left untouched.
 pub fn pack(super_image: &[u8], parts: &[(&str, &[u8])]) -> Result<Vec<u8>, DynPartError> {
     let meta = SuperMetadata::parse(super_image).map_err(DynPartError::InvalidImage)?;
-    let block = u64::from(meta.block_size);
-    if block == 0 {
-        return Err(DynPartError::InvalidImage(
-            "logical block size is 0".to_string(),
-        ));
-    }
     let mut out = super_image.to_vec();
 
     for (name, payload) in parts {
@@ -43,14 +37,8 @@ pub fn pack(super_image: &[u8], parts: &[(&str, &[u8])]) -> Result<Vec<u8>, DynP
                     "extent index {index} of `{name}` is out of range"
                 ))
             })?;
-            let offset = extent
-                .target_data
-                .checked_mul(block)
-                .ok_or_else(|| DynPartError::InvalidImage("extent offset overflow".to_string()))?;
-            let length = extent
-                .num_sectors
-                .checked_mul(block)
-                .ok_or_else(|| DynPartError::InvalidImage("extent length overflow".to_string()))?;
+            let offset = extent.phys_offset;
+            let length = extent.size;
             validate_extent_bounds(name, offset, length, super_image.len() as u64)?;
             layout.push((offset as usize, length as usize));
             capacity = capacity

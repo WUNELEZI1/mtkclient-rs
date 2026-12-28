@@ -176,7 +176,7 @@ fn shell_boot(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn std::err
 fn shell_proinfo(da: &mut DAXFlash, args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let file = args.first();
     let buf = load_source(da, "proinfo", file)?;
-    let analysis = proinfo::parse(&buf);
+    let analysis = proinfo::parse(&buf).map_err(|e| e.to_string())?;
 
     println!("{}", "═══ proinfo browser ═══".cyan().bold());
     println!(

@@ -14,6 +14,7 @@
 //! This module reads a caller-provided byte slice (the first few KB of the
 //! partition). It never reads the whole userdata image into memory.
 
+#![allow(dead_code)]
 use crate::error::FsError;
 use crate::fskit::guard::check_size;
 
@@ -80,41 +81,16 @@ pub fn inspect_userdata(data: &[u8]) -> Result<LayoutInfo, FsError> {
             data.len()
         )));
     }
-
-    // ext4: magic at 0x438.
-    if let Some(magic) = read_u16_le(data, EXT4_SB_OFFSET + EXT4_MAGIC_OFF)
-        && magic == EXT4_MAGIC
-    {
-        let feat = read_u32_le(data, EXT4_SB_OFFSET + EXT4_FEATURE_INCOMPAT_OFF)
-            .ok_or_else(|| FsError::InvalidInput("ext4 feature fields out of bounds".into()))?;
-        return Ok(LayoutInfo {
-            kind: FsKind::Ext4,
-            fscrypt_feature: (feat & EXT4_INCOMPAT_ENCRYPT) != 0,
-            magic: magic as u32,
-            note: format!("ext4 superblock, feature_incompat=0x{feat:08X}"),
-        });
-    }
-
-    // f2fs: magic at 1024 + 0x000.
-    if let Some(magic) = read_u32_le(data, F2FS_SB_OFFSET + F2FS_MAGIC_OFF)
-        && magic == F2FS_MAGIC
-    {
-        let feat = read_u32_le(data, F2FS_SB_OFFSET + F2FS_FEATURE_OFF)
-            .ok_or_else(|| FsError::InvalidInput("f2fs feature fields out of bounds".into()))?;
-        return Ok(LayoutInfo {
-            kind: FsKind::F2fs,
-            fscrypt_feature: (feat & F2FS_FEATURE_ENCRYPT) != 0,
-            magic,
-            note: format!("f2fs superblock, feature=0x{feat:08X}"),
-        });
-    }
-
-    // Report the first u32 as a diagnostic hint; do not claim a filesystem.
-    let hint = read_u32_le(data, 0).unwrap_or(0);
+    let info = fs_toolkit::crypto::layout::inspect_userdata(data)
+        .map_err(|e| FsError::InvalidInput(e.to_string()))?;
     Ok(LayoutInfo {
-        kind: FsKind::Unknown,
-        fscrypt_feature: false,
-        magic: hint,
-        note: "Unrecognized superblock (possibly fully encrypted by dm-default-key, or an unconventional layout)".into(),
+        kind: match info.kind {
+            fs_toolkit::crypto::layout::FsKind::Ext4 => FsKind::Ext4,
+            fs_toolkit::crypto::layout::FsKind::F2fs => FsKind::F2fs,
+            fs_toolkit::crypto::layout::FsKind::Unknown => FsKind::Unknown,
+        },
+        fscrypt_feature: info.fscrypt_feature,
+        magic: info.magic,
+        note: info.note,
     })
 }

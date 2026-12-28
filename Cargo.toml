@@ -21,7 +21,7 @@ winusb-driver = []
 # Upstream: https://github.com/WUNELEZI1/fs_toolkit-rs (zero-dependency, MIT).
 # Pinned to a commit so builds are reproducible; Cargo caches the checkout after
 # the first fetch, so only a cold build needs network access.
-fs-toolkit = { git = "https://github.com/WUNELEZI1/fs_toolkit-rs", rev = "f48cb8924820" }
+fs-toolkit = { git = "https://github.com/WUNELEZI1/fs_toolkit-rs", rev = "ebd96c0da794" }
 # Logging facade is in-house (src/logging.rs) — zero dependency.
 # CLI parsing is in-house (src/cmd/argparse.rs) — zero dependency.
 # Serial transport. Default features are off to avoid the Linux-only libudev dependency.
@@ -30,8 +30,6 @@ serialport = { version = "4.7", default-features = false }
 # All hashing (SHA-256 + SHA-512) comes from sha2; no in-house crypto remains.
 aes = "0.9"
 cbc = "0.2"
-xts-mode = "0.6"          # AES-256-XTS (block layer + fscrypt contents)
-cts = "0.7"               # AES-256-CTS / CBC-CS3 (fscrypt filenames)
 # fscrypt / soft-keymaster key derivation & unwrap (offline userdata decryption).
 sha2 = "0.11"
 hkdf = "0.13"

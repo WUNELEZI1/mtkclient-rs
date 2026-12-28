@@ -32,13 +32,13 @@ const IMAGE_SIZE: u64 = 64 * 1024 * 1024;
 
 #[test]
 fn detect_minimal_ext4_returns_ext4() {
-    let img = crate::fs::ext4::create_minimal_ext4(IMAGE_SIZE);
+    let img = fs_toolkit::fs::ext4::format_empty(IMAGE_SIZE).unwrap();
     assert_eq!(FsToolkitBackend.detect_fs_kind(&img).unwrap(), FsKind::Ext4);
 }
 
 #[test]
 fn detect_minimal_f2fs_returns_f2fs() {
-    let img = crate::fs::f2fs::create_minimal_f2fs(IMAGE_SIZE);
+    let img = fs_toolkit::fs::f2fs::create_minimal_f2fs(IMAGE_SIZE);
     assert_eq!(FsToolkitBackend.detect_fs_kind(&img).unwrap(), FsKind::F2fs);
 }
 

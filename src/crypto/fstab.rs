@@ -14,6 +14,7 @@
 //!
 //! This is classification only. No key is derived or unwrapped here.
 
+#![allow(dead_code)]
 use crate::error::FsError;
 use crate::format::boot::CpioEntry;
 use crate::fskit::guard::check_size;
@@ -148,55 +149,44 @@ fn option_value<'a>(options: &'a str, key: &str) -> Option<&'a str> {
 /// single vendor-specific line does not hide the rest of the table.
 pub fn parse_fstab(data: &[u8]) -> Result<Triage, FsError> {
     check_size("fstab", data.len() as u64, MAX_FSTAB_BYTES)?;
-    let text = std::str::from_utf8(data)
-        .map_err(|e| FsError::InvalidInput(format!("fstab not UTF-8: {e}")))?;
-
-    let mut entries = Vec::new();
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
+    let tk = fs_toolkit::crypto::fstab::parse_fstab(data).map_err(|e| {
+        let msg = e.to_string();
+        if msg.to_ascii_lowercase().contains("utf-8") {
+            FsError::InvalidInput(format!("fstab not UTF-8: {msg}"))
+        } else {
+            FsError::InvalidInput(msg)
         }
-        let mut fields = line.split_whitespace();
-        let source = fields.next().unwrap_or("");
-        let mount_point = fields.next().unwrap_or("");
-        let fs_type = fields.next().unwrap_or("");
-        let options = fields.next().unwrap_or("");
-        if source.is_empty() || mount_point.is_empty() || options.is_empty() {
-            continue;
-        }
-        check_size("fstab entries", entries.len() as u64, MAX_FSTAB_ENTRIES)?;
-
-        let fbe = option_value(options, "fileencryption").map(parse_fbe);
-        let metadata_encryption =
-            option_value(options, "metadata_encryption").map(parse_metadata_encryption);
-        let forceencrypt = option_value(options, "forceencrypt").map(str::to_string);
-
-        entries.push(FstabEntry {
-            source: source.to_string(),
-            mount_point: mount_point.to_string(),
-            fs_type: fs_type.to_string(),
-            options: options.to_string(),
-            fbe,
-            metadata_encryption,
-            forceencrypt,
-        });
-    }
-
-    let has_fbe = entries.iter().any(|e| e.fbe.is_some());
-    let has_metadata_encryption = entries.iter().any(|e| e.metadata_encryption.is_some());
-    let has_inlinecrypt = entries.iter().any(|e| {
-        e.fbe.as_ref().is_some_and(|f| f.inlinecrypt)
-            || e.metadata_encryption.as_ref().is_some_and(|m| m.ice)
-    });
-    let has_legacy_forceencrypt = entries.iter().any(|e| e.forceencrypt.is_some());
-
+    })?;
+    let entries = tk
+        .entries
+        .into_iter()
+        .map(|e| FstabEntry {
+            source: e.source,
+            mount_point: e.mount_point,
+            fs_type: e.fs_type,
+            options: e.options,
+            fbe: e.fbe.map(|f| FbeInfo {
+                raw: f.raw,
+                contents_cipher: f.contents_cipher,
+                filename_cipher: f.filename_cipher,
+                version: f.version,
+                inlinecrypt: f.inlinecrypt,
+                keydirectory: f.keydirectory,
+            }),
+            metadata_encryption: e.metadata_encryption.map(|m| MetadataEncryptionInfo {
+                raw: m.raw,
+                wrapped_key: m.wrapped_key,
+                ice: m.ice,
+            }),
+            forceencrypt: e.forceencrypt,
+        })
+        .collect();
     Ok(Triage {
         entries,
-        has_fbe,
-        has_metadata_encryption,
-        has_inlinecrypt,
-        has_legacy_forceencrypt,
+        has_fbe: tk.has_fbe,
+        has_metadata_encryption: tk.has_metadata_encryption,
+        has_inlinecrypt: tk.has_inlinecrypt,
+        has_legacy_forceencrypt: tk.has_legacy_forceencrypt,
     })
 }
 
