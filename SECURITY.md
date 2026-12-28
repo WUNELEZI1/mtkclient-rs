@@ -35,22 +35,23 @@ This tool performs low-level storage writes. Destructive operations require expl
 
 ## Optional telemetry privacy model
 
-Usage telemetry is **OFF by default** and opt-in (`telemetry on`). Before any
-data leaves the machine it is redacted (no paths, emails, IPs, MACs or serials)
-and sealed locally with ECIES (`X25519 + HKDF-SHA256 + AES-256-GCM`). The
-recipient public key is public by design; the matching **private key must never
-be committed to this repository or embedded in a binary**. `telemetry keygen`
-prints a short public-key fingerprint (`fp=...`) so the embedded key can be
-pinned and verified out of band against a tampered release.
+Usage telemetry is **OFF by default** and opt-in (`telemetry on`). Records are
+redacted before storage (no paths, emails, IPs, MACs or serials) and sealed
+locally with ECIES (`X25519 + HKDF-SHA256 + AES-256-GCM`). The recipient public
+key is public by design; the matching **private key must never be committed to
+this repository or embedded in a binary**. `telemetry keygen` prints a short
+public-key fingerprint (`fp=...`) so the embedded key can be pinned and verified
+out of band against a tampered release.
 
-The relay (`deploy/telemetry-worker/`) is open source and holds no decryption
-key. Open source does not weaken content confidentiality: Cloudflare, GitHub and
-the Worker see only sealed envelopes. It does **not** hide transport metadata
-(IP, timestamp, request size) from Cloudflare — the Worker stub therefore
-disables Workers Logs, never logs bodies, and never stores client IP. Collected
-envelopes belong in a private data repository; GitHub App keys and auth secrets
-are configured via `wrangler secret`, never in source.
+This build has **no telemetry server, relay, endpoint, token, or automatic
+network upload**. `telemetry bundle` (alias `telemetry send`) writes a local
+JSON file containing only sealed ciphertext envelopes and prints instructions
+and a `mailto:` link; the user must manually attach that file to an email sent
+to `wunelezi114514@gmail.com`. Whether to send it is entirely the user's
+decision, and the local bundle can be inspected or deleted at any time.
 
 Envelope `kid` binds the key identifier into AEAD associated data so keys can
-be rotated; legacy v1 envelopes remain decryptable. Both built-in transports
-(`stub-local-outbox`, `worker-stub`) are offline stubs and perform no network I/O.
+be rotated; legacy v1 envelopes remain decryptable. The maintainer decrypts a
+received bundle offline with `telemetry decrypt <file> --key-file <path>` (or
+`MTK_TELEMETRY_PRIVKEY`). No account token or private key is embedded in the
+client.

@@ -22,6 +22,7 @@ pub mod seccfg;
 pub mod sej;
 #[path = "vbmeta.rs"]
 pub mod vbmeta;
+pub mod zpd;
 
 // Public API re-exports.
 #[allow(unused_imports)]

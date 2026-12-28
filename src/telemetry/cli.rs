@@ -1,4 +1,4 @@
-//! `telemetry` — offline, opt-in local case records (M4.1).
+//! `telemetry` — opt-in, local-first case records + manual email support bundle.
 //!
 //! Subcommands:
 //!   telemetry status          show opt-in state, key source, data location
@@ -7,11 +7,14 @@
 //!   telemetry preview         show a sample redacted plaintext record (review)
 //!   telemetry export          seal a sample record into local JSONL (opt-in)
 //!   telemetry list            count locally sealed envelopes
-//!   telemetry plan            show the Worker delivery plan (dry-run, no I/O)
+//!   telemetry bundle          write a support bundle to email manually
+//!   telemetry plan            show the manual email handoff plan (no I/O)
+//!   telemetry decrypt         maintainer-side local decryption helper
 //!   telemetry clear           delete all local telemetry data
 //!
-//! No network. Envelopes are only written locally; a future milestone adds the
-//! Worker-proxy upload. Follows M2 output contract (stdout data, stderr notices).
+//! There is NO network upload: this build has no server, Worker, endpoint, or
+//! token. The user attaches the bundle to an email to wunelezi114514@gmail.com.
+//! Only ECIES-sealed ciphertext is packaged. Follows the M2 output contract.
 
 use crate::output::{Envelope, Json, OutputFormat, emit};
 use crate::style::Label;
@@ -21,25 +24,28 @@ use crate::telemetry::{
 };
 
 fn usage() -> String {
-    "telemetry <status|on|off|keygen|preview|export|list|send|outbox|plan|clear> [--format text|json]\n\
+    "telemetry <status|on|off|keygen|preview|export|list|bundle|send|decrypt|outbox|plan|clear> [--format text|json]\n\
      \n\
-     Opt-in, local-first usage telemetry. Default OFF. Nothing is sent over the\n\
-     network in this build: records are redacted, sealed and queued locally for\n\
-     review and deletion. See SECURITY notes in the repository.\n\
+     Opt-in, local-first usage telemetry. Default OFF. Records are redacted and\n\
+     ECIES-sealed locally. Nothing is uploaded to any server or GitHub; use\n\
+     `telemetry bundle` to create a file and email it to wunelezi114514@gmail.com.\n\
      \n\
      Subcommands:\n\
-       status    show opt-in state, key fingerprint, transport and data location\n\
+       status    show opt-in state, key fingerprint, data location and email address\n\
        on / off  enable or disable local collection\n\
        keygen    generate an X25519 keypair (public to embed, private keep safe)\n\
        preview   print a sample REDACTED plaintext record for review\n\
        export    seal a sample record into the local encrypted JSONL (requires on)\n\
        list      count locally sealed envelopes\n\
-       send      deliver pending envelopes via the active transport (stub: local only)\n\
-       outbox    show outbox queue state\n\
-       plan      show the Worker delivery plan for a sample envelope (dry-run)\n\
+       bundle    write a support bundle file for manual email (alias: send)\n\
+       send      alias for bundle (no network upload)\n\
+       decrypt <file>  decrypt envelope JSONL locally with MTK_TELEMETRY_PRIVKEY or --key-file <path>\n\
+       outbox    show local outbox state\n\
+       plan      show the manual email handoff plan for a sample envelope (no I/O)\n\
        clear     delete all local telemetry data\n\
      \n\
      Options:\n\
+       --out <path>         bundle output path (default: mtkclient-bundle-<unix>.json)\n\
        --format text|json   Machine-readable output (default: text)"
         .to_string()
 }
@@ -103,14 +109,11 @@ fn text_status() -> String {
         .map(|v| v.len())
         .unwrap_or(0);
     let transport = crate::telemetry::transport::active_transport();
-    let endpoint_line = match crate::telemetry::transport::configured_endpoint() {
-        Some(url) => format!("future endpoint configured (stub, inactive): {url}\n"),
-        None => String::new(),
-    };
     format!(
-        "telemetry: {state}\nkey: {key}\ntransport: {} (network={})\ndata: {}\nsealed envelopes: {count}\noutbox entries: {outbox}\n{endpoint_line}note: stub transport only; no network upload.",
+        "telemetry: {state}\nkey: {key}\ntransport: {} (network={})\nemail: {} (manual, attach the bundle)\ndata: {}\nsealed envelopes: {count}\noutbox entries: {outbox}\nnote: no server upload; use `telemetry bundle` and email the file to the address above.",
         transport.name(),
         transport.is_network(),
+        crate::telemetry::transport::SUPPORT_EMAIL,
         store::store_path()
     )
 }
@@ -168,11 +171,12 @@ pub fn cmd_telemetry(args: &[String], root_format: OutputFormat) -> Result<(), S
                 ),
                 ("network".into(), Json::b(false)),
                 (
-                    "endpoint".into(),
-                    match crate::telemetry::transport::configured_endpoint() {
-                        Some(url) => Json::s(url),
-                        None => Json::raw("null"),
-                    },
+                    "email".into(),
+                    Json::s(crate::telemetry::transport::SUPPORT_EMAIL),
+                ),
+                (
+                    "mailto".into(),
+                    Json::s(crate::telemetry::transport::mailto_link()),
                 ),
             ]);
             emit_result(
@@ -190,7 +194,7 @@ pub fn cmd_telemetry(args: &[String], root_format: OutputFormat) -> Result<(), S
                 &command,
                 format,
                 format!(
-                    "telemetry {} (local only)",
+                    "telemetry {} (local only; email bundle is manual)",
                     if on { "enabled" } else { "disabled" }
                 ),
                 Some(("enabled", Json::b(on))),
@@ -280,70 +284,127 @@ pub fn cmd_telemetry(args: &[String], root_format: OutputFormat) -> Result<(), S
             );
             Ok(())
         }
-        "send" => {
+        "bundle" | "send" => {
+            if args.iter().any(|a| a == "--live") {
+                emit_err(
+                    "telemetry-bundle",
+                    format,
+                    "live upload was removed; nothing is uploaded. Use `telemetry bundle` and email the file to wunelezi114514@gmail.com",
+                );
+                return Ok(());
+            }
             if !store::is_opted_in() {
                 emit_err(
-                    "telemetry-send",
+                    "telemetry-bundle",
                     format,
                     "telemetry is off; run `telemetry on` first (default is off)",
                 );
                 return Ok(());
             }
             let envelopes = store::read_envelopes()?;
-            let transport = crate::telemetry::transport::active_transport();
-            let mut queued = 0usize;
-            let mut last_outcome = "";
-            for env in &envelopes {
-                let outcome = transport.submit(env)?;
-                last_outcome = outcome.as_str();
-                if outcome == crate::telemetry::transport::SubmitOutcome::QueuedLocally
-                    || outcome == crate::telemetry::transport::SubmitOutcome::PlannedForWorker
-                {
-                    queued += 1;
-                }
+            if envelopes.is_empty() {
+                emit_err(
+                    "telemetry-bundle",
+                    format,
+                    "no local records yet; enable telemetry, reproduce the issue or run `telemetry export`, then bundle again",
+                );
+                return Ok(());
             }
+            let transport = crate::telemetry::transport::active_transport();
+            for env in &envelopes {
+                transport.submit(env)?;
+            }
+            let (ts_unix, ts_utc) = crate::telemetry::now_timestamps();
+            let out = args
+                .iter()
+                .position(|a| a == "--out")
+                .and_then(|i| args.get(i + 1))
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| {
+                    std::path::PathBuf::from(format!("mtkclient-bundle-{ts_unix}.json"))
+                });
+            let rows: Vec<String> = envelopes.iter().map(|e| e.to_json()).collect();
+            let bundle = format!(
+                "{{\"schema\":\"mtkclient-support-bundle/v1\",\"created_unix\":{ts_unix},\"created_utc\":{},\"recipient\":{},\"note\":\"Redacted, ECIES-sealed telemetry envelopes only. Nothing was uploaded; attach this file to an email.\",\"envelopes\":[{}]}}",
+                jstr(&ts_utc),
+                jstr(crate::telemetry::transport::SUPPORT_EMAIL),
+                rows.join(",")
+            );
+            std::fs::write(&out, &bundle)
+                .map_err(|e| format!("cannot write bundle {}: {e}", out.display()))?;
+            let out_str = out.display().to_string();
+            let mailto = crate::telemetry::transport::mailto_link();
             eprintln!(
                 "{}",
                 Label::Warn.plain(
-                    "stub transport: queued locally, no network upload (cloud backend not configured)"
+                    "no network upload: attach the bundle file to an email to wunelezi114514@gmail.com"
                 )
             );
             emit_result(
-                "telemetry-send",
+                "telemetry-bundle",
                 format,
                 format!(
-                    "{queued} envelope(s) queued via {} (outcome={last_outcome}, no network)",
-                    transport.name()
+                    "Support bundle written: {out_str}\nEmail it as an attachment to {}\nMail client: {mailto}",
+                    crate::telemetry::transport::SUPPORT_EMAIL
                 ),
-                Some(("queued", Json::n(queued))),
+                Some((
+                    "bundle",
+                    Json::raw(crate::output::json_object(&[
+                        ("path".into(), Json::s(&out_str)),
+                        (
+                            "email".into(),
+                            Json::s(crate::telemetry::transport::SUPPORT_EMAIL),
+                        ),
+                        ("mailto".into(), Json::s(mailto)),
+                        ("envelopes".into(), Json::n(envelopes.len() as u64)),
+                        ("network".into(), Json::b(false)),
+                    ])),
+                )),
             );
             Ok(())
         }
-        "plan" => match crate::telemetry::transport::WorkerConfig::from_env() {
-            None => {
-                emit_err(
-                    "telemetry-plan",
-                    format,
-                    "no HTTPS endpoint configured (set MTK_TELEMETRY_ENDPOINT)",
-                );
-                Ok(())
-            }
-            Some(cfg) => {
-                let env = build_and_seal(&sample_record())?;
-                let plan = crate::telemetry::transport::DeliveryPlan::new(&cfg, &env)?;
-                let json = plan.to_json();
-                emit_result(
-                    "telemetry-plan",
-                    format,
-                    format!(
-                        "dry-run plan: POST {} (kid={}, body={}B, no network)",
-                        plan.endpoint, plan.kid, plan.body_len
-                    ),
-                    Some(("plan", Json::raw(json))),
-                );
-                Ok(())
-            }
-        },
+        "plan" => {
+            let env = build_and_seal(&sample_record())?;
+            let plan = crate::telemetry::transport::DeliveryPlan::new(&env)?;
+            let json = plan.to_json();
+            emit_result(
+                "telemetry-plan",
+                format,
+                format!(
+                    "manual plan: email bundle to {} (subject: {}, body={}B, no network)",
+                    plan.recipient, plan.subject, plan.body_len
+                ),
+                Some(("plan", Json::raw(json))),
+            );
+            Ok(())
+        }
+        "decrypt" => {
+            let pos = positional(args);
+            let file = pos
+                .get(1)
+                .ok_or("Usage: telemetry decrypt <file.jsonl> [--key-file <path>]")?;
+            let key_file = args
+                .iter()
+                .position(|a| a == "--key-file")
+                .and_then(|i| args.get(i + 1));
+            let key_hex = match key_file {
+                Some(path) => std::fs::read_to_string(path)
+                    .map_err(|e| format!("cannot read key file {path}: {e}"))?,
+                None => std::env::var("MTK_TELEMETRY_PRIVKEY")
+                    .map_err(|_| "private key missing: set MTK_TELEMETRY_PRIVKEY or --key-file")?,
+            };
+            let text =
+                std::fs::read_to_string(file).map_err(|e| format!("cannot read {file}: {e}"))?;
+            let rows = crate::telemetry::decrypt::decrypt_envelopes(&text, &key_hex)?;
+            let joined = rows.join("\n");
+            emit_result(
+                "telemetry-decrypt",
+                format,
+                joined,
+                Some(("records", Json::raw(format!("[{}]", rows.join(","))))),
+            );
+            Ok(())
+        }
         "outbox" => {
             let entries = crate::telemetry::transport::read_outbox()?;
             let data = crate::output::json_object(&[
@@ -353,11 +414,19 @@ pub fn cmd_telemetry(args: &[String], root_format: OutputFormat) -> Result<(), S
                 ),
                 ("entries".into(), Json::n(entries.len())),
                 ("network".into(), Json::b(false)),
+                (
+                    "email".into(),
+                    Json::s(crate::telemetry::transport::SUPPORT_EMAIL),
+                ),
             ]);
             emit_result(
                 "telemetry-outbox",
                 format,
-                format!("{} outbox entries (stub, no network)", entries.len()),
+                format!(
+                    "{} outbox entries (local only, no network; email to {})",
+                    entries.len(),
+                    crate::telemetry::transport::SUPPORT_EMAIL
+                ),
                 Some(("outbox", Json::raw(data))),
             );
             Ok(())
@@ -380,6 +449,21 @@ pub fn cmd_telemetry(args: &[String], root_format: OutputFormat) -> Result<(), S
     }
 }
 
+fn jstr(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            _ => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -388,8 +472,8 @@ mod tests {
     fn usage_lists_all_subcommands() {
         let u = usage();
         for s in [
-            "status", "on", "off", "keygen", "preview", "export", "list", "send", "outbox", "plan",
-            "clear",
+            "status", "on", "off", "keygen", "preview", "export", "list", "bundle", "send",
+            "decrypt", "outbox", "plan", "clear",
         ] {
             assert!(u.contains(s), "usage missing {s}");
         }

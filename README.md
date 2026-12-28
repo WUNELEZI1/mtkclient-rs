@@ -34,6 +34,7 @@ The tool talks to the device's BROM or Preloader mode over USB (WinUSB). It reus
 - **Automatic driver install** — on first run, `wdi-rs` generates, signs, and installs the WinUSB driver; no Zadig needed.
 - **Dynamic chip loading** — chip/payload mapping is resolved at runtime from `data/sdata.json`; no hardcoded models.
 - **Deterministic plan optimizer** — the R9-M0 planner uses a risk-averse MDP with a machine-checked Lean model in [`formal/`](formal/README.md).
+- **Optional support bundle (off by default)** — `telemetry on` captures redacted command outcomes and seals them locally with ECIES; `telemetry bundle` writes a local file to attach to an email to `wunelezi114514@gmail.com`. There is no server, GitHub upload, or automatic network I/O; see [SECURITY.md](SECURITY.md#optional-telemetry-privacy-model).
 
 ## Architecture
 

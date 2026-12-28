@@ -1,15 +1,17 @@
 //! Telemetry subsystem (M4.1): opt-in, local-first, encrypted case records.
 //!
-//! M4.1 is fully offline: it builds redacted case records, renders them for
-//! local review, and seals them into ECIES envelopes for export. No network,
-//! no config files, no credentials. The transport (Worker proxy → data repo)
-//! lands in a later milestone once the backend is configured.
+//! Fully offline: it builds redacted case records, renders them for local
+//! review, seals them into ECIES envelopes, and packages them into a local
+//! support bundle that the user can email to the maintainer. There is no
+//! server, upload endpoint, token, or automatic network I/O.
 //!
 //! Privacy: default OFF. Nothing is collected or exported unless the user
-//! opts in explicitly. See develop/INNOVATION_PLAN.md sections 5, 19-22.
+//! opts in explicitly. See SECURITY.md and develop/INNOVATION_PLAN.md.
 
 pub mod cli;
 mod crypto;
+mod decrypt;
+mod event;
 mod model;
 mod redact;
 mod store;
@@ -31,6 +33,8 @@ pub use redact::{RedactError, current_environment, validate};
 #[allow(unused_imports)]
 pub use summary::{from_command, from_plan};
 
+pub use event::record_command_event;
+
 /// Environment variable carrying the recipient public key (hex, 32 bytes).
 /// In production the developer embeds their own key via `telemetry keygen`;
 /// this override lets the key be supplied without recompiling.
@@ -40,12 +44,14 @@ pub const KID_ENV: &str = "MTK_TELEMETRY_PUBKEY_KID";
 /// Environment variable carrying a key ring as `kid=hex,kid=hex`.
 pub const KEYRING_ENV: &str = "MTK_TELEMETRY_PUBKEYS";
 
-/// Placeholder recipient public key (all zero bytes). It is intentionally
-/// NOT a usable recipient: sealing works for tests, but only the matching
-/// (unknown) private key could decrypt. The developer MUST replace it with a
-/// key from `telemetry keygen` before enabling real collection.
-pub const PLACEHOLDER_PUBKEY_HEX: &str =
-    "0000000000000000000000000000000000000000000000000000000000000000";
+/// Embedded recipient public key for the public telemetry relay.
+///
+/// Generated with `telemetry keygen`; the matching private key is kept by the
+/// maintainer outside the repository and is never embedded in the binary.
+/// The public key is public by design (ECIES: only the holder of the private
+/// key can decrypt envelopes). Rotate via `MTK_TELEMETRY_PUBKEY`/`_PUBKEYS`.
+pub const RECIPIENT_PUBKEY_HEX: &str =
+    "3e330d447959d3b4d8153cfdba1c686e11440be488610f5d44525cc0edb87f12";
 
 /// Resolve the active recipient key id (validated safe ASCII token).
 pub fn recipient_kid() -> Result<String, String> {
@@ -79,7 +85,7 @@ pub fn keyring_from_env() -> Result<Vec<(String, [u8; 32])>, String> {
 }
 
 /// Resolve the recipient public key: explicit env override, key ring entry for
-/// the active kid, else the embedded placeholder.
+/// the active kid, else the embedded production public key.
 pub fn recipient_pubkey() -> Result<[u8; 32], String> {
     if let Ok(hex) = std::env::var(PUBKEY_ENV) {
         return parse_key_hex(&hex);
@@ -90,7 +96,7 @@ pub fn recipient_pubkey() -> Result<[u8; 32], String> {
             return Ok(pk);
         }
     }
-    parse_key_hex(PLACEHOLDER_PUBKEY_HEX)
+    parse_key_hex(RECIPIENT_PUBKEY_HEX)
 }
 
 /// Short public fingerprint of the active recipient key for pinning docs.
@@ -98,11 +104,12 @@ pub fn recipient_fingerprint() -> Result<String, String> {
     Ok(fingerprint(&recipient_pubkey()?))
 }
 
-/// Whether the resolved key is the non-production placeholder.
+/// Whether the resolved key is the all-zero non-production placeholder.
 pub fn using_placeholder_key() -> bool {
-    std::env::var(PUBKEY_ENV)
-        .map(|v| v.eq_ignore_ascii_case(PLACEHOLDER_PUBKEY_HEX))
-        .unwrap_or(true)
+    match recipient_pubkey() {
+        Ok(pk) => pk == [0u8; 32],
+        Err(_) => true,
+    }
 }
 
 /// Assemble and validate a case record from structured parts, then seal it.
@@ -171,10 +178,12 @@ mod tests {
     }
 
     #[test]
-    fn placeholder_detection() {
-        assert!(using_placeholder_key());
-        assert!(recipient_pubkey().is_ok());
-        assert_eq!(recipient_fingerprint().unwrap(), fingerprint(&[0u8; 32]));
+    fn embedded_recipient_key_is_real() {
+        assert!(!using_placeholder_key());
+        let pk = recipient_pubkey().unwrap();
+        assert_ne!(pk, [0u8; 32]);
+        assert_eq!(recipient_fingerprint().unwrap(), fingerprint(&pk));
+        assert_eq!(recipient_fingerprint().unwrap(), "01c62b1afdd6571c");
     }
 
     #[test]

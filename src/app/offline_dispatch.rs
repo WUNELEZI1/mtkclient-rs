@@ -11,10 +11,7 @@ use log::info;
 
 /// Try to handle `cmd` without touching USB/DA.
 /// Returns `None` when the command belongs to the device-connected path.
-pub(crate) fn try_offline(
-    cmd: &str,
-    cfg: &AppConfig,
-) -> Option<Result<(), Box<dyn std::error::Error>>> {
+fn dispatch_offline(cmd: &str, cfg: &AppConfig) -> Option<Result<(), Box<dyn std::error::Error>>> {
     // Phase E1: heapb8 — offline exploit planning from DA1/DA2 files (no device connection).
     if cmd == "heapb8" {
         return Some(
@@ -234,6 +231,13 @@ pub(crate) fn try_offline(
             Ok(())
         })());
     }
+    // `zpd` built-in Zuoyebang ZPD device profiles (offline, read-only).
+    if cmd == "zpd" {
+        return Some(
+            crate::cmd::zpd::cmd_zpd(&cfg.cmd_args, cfg.output_format)
+                .map_err(|e| e.to_string().into()),
+        );
+    }
     // `patch` experimental offline patchers (boot magisk / lk unlock).
     if cmd == "patch" {
         let mut args = cfg.cmd_args.clone();
@@ -246,4 +250,27 @@ pub(crate) fn try_offline(
         return Some(crate::cmd::patch::cmd_patch_offline(&args));
     }
     None
+}
+
+/// Wrapper around the offline dispatcher that captures a redacted telemetry
+/// event (when opted in) without ever influencing the command result.
+pub(crate) fn try_offline(
+    cmd: &str,
+    cfg: &AppConfig,
+) -> Option<Result<(), Box<dyn std::error::Error>>> {
+    let started = std::time::Instant::now();
+    let result = dispatch_offline(cmd, cfg);
+    if let Some(ref outcome) = result {
+        let ok = outcome.is_ok();
+        let err = outcome.as_ref().err().map(|e| e.to_string());
+        crate::telemetry::record_command_event(
+            cmd,
+            "offline",
+            cfg.expert,
+            started.elapsed().as_millis() as u64,
+            ok,
+            err.as_deref(),
+        );
+    }
+    result
 }

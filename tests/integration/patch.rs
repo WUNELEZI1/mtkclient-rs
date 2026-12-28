@@ -131,6 +131,14 @@ fn gzip_compress(data: &[u8]) -> Vec<u8> {
 
 /// Build a minimal Android boot v4 image with a gzip CPIO ramdisk.
 fn make_stock_boot(dir: &std::path::Path, name: &str) -> PathBuf {
+    make_boot_with_entries(dir, name, &[])
+}
+
+fn make_boot_with_entries(
+    dir: &std::path::Path,
+    name: &str,
+    extra: &[(&str, &[u8], u32)],
+) -> PathBuf {
     let mut cpio = cpio_entry("init", b"#!/system/bin/sh\necho stock\n", 0o100755, 1);
     cpio.extend_from_slice(&cpio_entry(
         "etc/fstab",
@@ -138,6 +146,9 @@ fn make_stock_boot(dir: &std::path::Path, name: &str) -> PathBuf {
         0o100644,
         2,
     ));
+    for (i, (path, data, mode)) in extra.iter().enumerate() {
+        cpio.extend_from_slice(&cpio_entry(path, data, *mode, 3 + i as u32));
+    }
     let trailer = b"TRAILER!!!\0";
     let mut hdr = "070701".to_string();
     for _ in 0..11 {
@@ -323,4 +334,121 @@ fn patch_boot_magisk_injects_adb_and_user_script_extras() {
         ],
     );
     assert!(!bad.status.success());
+}
+
+#[test]
+fn zpd_profiles_match_lk_and_report_in_patch() {
+    let dir = fresh_dir();
+    let list = run_clean_in(&dir, &["--no_elevate", "zpd", "list"]);
+    assert!(list.status.success(), "{}", text(&list));
+    assert!(stdout(&list).contains("ZPD1203"));
+    assert!(stdout(&list).contains("ZPD1202"));
+
+    let show = run_clean_in(&dir, &["--no_elevate", "zpd", "show", "P30"]);
+    assert!(show.status.success(), "{}", text(&show));
+    let so = stdout(&show);
+    assert!(so.contains("k69v1_64_k419"), "{so}");
+    assert!(so.contains("lk_b"), "{so}");
+    assert!(so.contains("0x4C400000"), "{so}");
+    assert!(so.contains("7CD161EB265D5447"), "{so}");
+
+    let cid = run_clean_in(
+        &dir,
+        &["--no_elevate", "zpd", "show", "cid:EC29004133344D38"],
+    );
+    assert!(cid.status.success(), "{}", text(&cid));
+    assert!(stdout(&cid).contains("ZPD1203"));
+
+    // MTK LK image matching ZPD1203 geometry: base 0x4C400000, size 0xF3634.
+    let mut img = vec![0u8; 512 + 0xF3634];
+    img[0..4].copy_from_slice(&0x5888_1688u32.to_le_bytes());
+    img[4..8].copy_from_slice(&0xF3634u32.to_le_bytes());
+    img[8..10].copy_from_slice(b"lk");
+    img[40..44].copy_from_slice(&0x4C40_0000u32.to_le_bytes());
+    img[512 + 32..512 + 40].copy_from_slice(&[0x2d, 0xe9, 0xf0, 0x4f, 0xad, 0xf5, 0xac, 0x5d]);
+    let lk_path = dir.join("ZPD1203_lk_b.img");
+    std::fs::write(&lk_path, &img).unwrap();
+
+    let m = run_clean_in(&dir, &["--no_elevate", "zpd", "match", "ZPD1203_lk_b.img"]);
+    assert!(m.status.success(), "{}", text(&m));
+    let mo = stdout(&m);
+    assert!(mo.contains("ZPD1203"), "{mo}");
+    assert!(mo.contains("load=0x4C400000"), "{mo}");
+    assert!(mo.contains("lk_b"), "{mo}");
+
+    let out = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--format",
+            "json",
+            "patch",
+            "lk",
+            "unlock",
+            "ZPD1203_lk_b.img",
+            "lk.unlocked.img",
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let jo = stdout(&out);
+    assert!(jo.contains("\"zpd\":\"ZPD1203\""), "{jo}");
+    assert!(jo.contains("\"applied\":1"), "{jo}");
+}
+
+#[test]
+fn patch_boot_refuses_recovery_style_and_reports_zpd_profile() {
+    let dir = fresh_dir();
+    let apk = make_test_apk(&dir);
+    let _ = make_boot_with_entries(
+        &dir,
+        "boot_a.img",
+        &[(
+            "system/etc/init/hw/init.rc",
+            b"service recovery /system/bin/recovery\n    disabled\n",
+            0o100644,
+        )],
+    );
+    let refused = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "patch",
+            "boot",
+            "magisk",
+            "boot_a.img",
+            "--magisk-apk",
+            apk.to_str().unwrap(),
+            "--out",
+            "boot_a.magisk.img",
+        ],
+    );
+    assert!(!refused.status.success());
+    let err = text(&refused);
+    assert!(err.contains("recovery-as-boot"), "{err}");
+    assert!(err.contains("vendor_boot"), "{err}");
+
+    // Explicit override still patches, and the ZPD1202 profile warning is surfaced.
+    let forced = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--format",
+            "json",
+            "patch",
+            "boot",
+            "magisk",
+            "boot_a.img",
+            "--magisk-apk",
+            apk.to_str().unwrap(),
+            "--zpd",
+            "ZPD1202",
+            "--allow-recovery-ramdisk",
+            "--out",
+            "boot_a.forced.img",
+        ],
+    );
+    assert!(forced.status.success(), "{}", text(&forced));
+    let jo = stdout(&forced);
+    assert!(jo.contains("\"zpd\":\"ZPD1202\""), "{jo}");
+    assert!(jo.contains("\"recovery_style\":true"), "{jo}");
 }

@@ -276,7 +276,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         group: CommandGroup::Offline,
         risk: RiskTier::Safe,
         audience: Audience::Developer,
-        summary: "Opt-in local case records: status/on/off/keygen/preview/export/list/clear (local-only, no network)",
+        summary: "Opt-in local case records + email support bundle: status/on/off/keygen/preview/export/list/bundle (no upload)",
     },
     CommandSpec {
         name: "remote",
@@ -311,12 +311,20 @@ pub static COMMANDS: &[CommandSpec] = &[
         summary: "Enumerate local COM/serial ports (VID:PID + MTK tag)",
     },
     CommandSpec {
+        name: "zpd",
+        aliases: &["zpd-profiles"],
+        group: CommandGroup::Offline,
+        risk: RiskTier::Safe,
+        audience: Audience::Both,
+        summary: "Built-in 作业帮 ZPD profiles: list/show/match LK & boot images (offline, read-only)",
+    },
+    CommandSpec {
         name: "patch",
         aliases: &[],
         group: CommandGroup::Offline,
         risk: RiskTier::Careful,
         audience: Audience::Both,
-        summary: "Experimental patchers: `patch boot magisk` (incl. ADB/boot scripts), `patch lk unlock`",
+        summary: "Experimental patchers: `patch boot magisk` (incl. ADB/boot scripts), `patch lk unlock` (ZPD-aware)",
     },
     CommandSpec {
         name: "boot",

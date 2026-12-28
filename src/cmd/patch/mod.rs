@@ -4,18 +4,19 @@
 //! patched image is written locally first, and flashing requires an explicit
 //! prompt (device mode) followed by the standard `w` M0-authorized write.
 
+mod boot_args;
 pub mod boot_magisk;
 
 use std::path::{Path, PathBuf};
 
 use crate::da::DAXFlash;
-use crate::security::lk;
+use crate::security::{lk, zpd};
 use crate::system::config::AppConfig;
 
 const USAGE: &str = "Usage:\n\
   patch boot inspect <boot.img>
   patch boot magisk <boot.img|boot_a|boot_b> [--slot a|b] [--out <path>] [--magisk-apk <apk>] [--adb [--adb-port 5555] [--adb-insecure] [--adb-su]] [--script <sh>] [--flash] [--yes] [--format text|json]\n\
-  patch lk unlock <lk.img> [out.img] [--format text|json]\n\
+  patch lk unlock <lk.img> [out.img] [--zpd <model>] [--format text|json]\n\
 Both commands are EXPERIMENTAL and do not flash unless explicitly confirmed.";
 
 /// Offline entry point (no device connected).
@@ -61,10 +62,19 @@ pub fn cmd_patch_device(
 fn cmd_lk_unlock(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let mut positional: Vec<String> = Vec::new();
     let mut json = false;
+    let mut zpd_query: Option<String> = None;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "unlock" => i += 1,
+            "--zpd" => {
+                zpd_query = Some(
+                    args.get(i + 1)
+                        .cloned()
+                        .ok_or("--zpd needs a model (for example ZPD1203)")?,
+                );
+                i += 2;
+            }
             "--format" => {
                 let value = args.get(i + 1).ok_or("--format needs text|json")?;
                 json = match value.as_str() {
@@ -85,7 +95,25 @@ fn cmd_lk_unlock(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         .first()
         .ok_or("Usage: patch lk unlock <lk.img> [out.img] [--format text|json]")?;
     let bytes = std::fs::read(input).map_err(|e| format!("Failed to read {input}: {e}"))?;
-    let result = lk::patch(&bytes)?;
+    let explicit_profile = match zpd_query.as_deref() {
+        Some(q) => Some(
+            zpd::find(q).ok_or_else(|| format!("unknown ZPD profile '{q}' (run `zpd list`)"))?,
+        ),
+        None => None,
+    };
+    let mut result = lk::patch(&bytes)?;
+    let header_profile = result
+        .header
+        .as_ref()
+        .and_then(|h| zpd::match_lk(h.load_addr, Some(h.data_size)));
+    let profile = explicit_profile
+        .or(header_profile)
+        .or_else(|| zpd::from_path(input));
+    if let Some(p) = profile
+        && let Some(warn) = zpd::lk_slot_warning(p, input)
+    {
+        result.warnings.push(warn);
+    }
     let out = positional
         .get(1)
         .map(PathBuf::from)
@@ -120,19 +148,37 @@ fn cmd_lk_unlock(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             })
             .collect();
         let warnings: Vec<String> = result.warnings.iter().map(|w| jstr(w)).collect();
+        let zpd_json = profile
+            .map(|p| jstr(p.model))
+            .unwrap_or_else(|| "null".into());
         println!(
-            "{{\"ok\":true,\"applied\":{},\"skipped\":{},\"out\":{},\"written\":{},\"mtk_header\":{},\"cert2\":{},\"warnings\":[{}],\"rules\":[{}]}}",
+            "{{\"ok\":true,\"applied\":{},\"skipped\":{},\"out\":{},\"written\":{},\"mtk_header\":{},\"cert2\":{},\"zpd\":{},\"warnings\":[{}],\"rules\":[{}]}}",
             result.applied_count(),
             result.outcomes.len() - result.applied_count(),
             jstr(&out.display().to_string()),
             written,
             result.header.is_some(),
             result.header.as_ref().is_some_and(|h| h.has_cert2),
+            zpd_json,
             warnings.join(","),
             rows.join(",")
         );
     } else {
         print!("{}", lk::render_text(&result));
+        if let Some(p) = profile {
+            println!(
+                "zpd profile  : {} ({}){}",
+                p.model,
+                p.aliases.join("/"),
+                p.lk.map(|l| format!(
+                    "; target {} ({} MiB), LK base=0x{:X}",
+                    l.partition,
+                    l.partition_size / (1024 * 1024),
+                    l.load_addr
+                ))
+                .unwrap_or_default()
+            );
+        }
         println!();
         if same_file && result.changed() {
             eprintln!("Refusing to overwrite the input LK image; choose a different output path.");

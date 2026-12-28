@@ -50,6 +50,8 @@ pub mod sim;
 pub mod spec;
 pub mod strategy;
 pub mod xml;
+/// Built-in ZPD (Zuoyebang learning-device) profiles.
+pub mod zpd;
 
 // Heavy entry functions live in submodules to keep this file under 500 lines
 mod dispatch;

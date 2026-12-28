@@ -155,7 +155,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    // Windows: driver installation (pnputil / wdi-rs) requires admin, so elevate early
+    // Windows: driver installation (SetupAPI/CryptoAPI) requires admin, so elevate early
     // Use the MTKCLIENT_ELEVATED env var to prevent child processes from re-elevating in an infinite loop
     #[cfg(target_os = "windows")]
     {
@@ -380,14 +380,25 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     // dump + load + bypass + upload_da are all handled inside handle_command
     // dump_preloader_payload / load_preloader_emi / upload_da are no longer called here
-    crate::cmd::handle_command(
+    let handle_started = std::time::Instant::now();
+    let handle_result = crate::cmd::handle_command(
         &mut da,
         &app_config,
         cli.log_level,
         cli.quiet_dump,
         &effective_preloader_path,
         &usb_context,
-    )?;
+    );
+    let handle_err = handle_result.as_ref().err().map(|e| e.to_string());
+    crate::telemetry::record_command_event(
+        cmd,
+        "device",
+        app_config.expert,
+        handle_started.elapsed().as_millis() as u64,
+        handle_result.is_ok(),
+        handle_err.as_deref(),
+    );
+    handle_result?;
 
     Ok(())
 }

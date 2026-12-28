@@ -240,6 +240,11 @@ pub fn verify_patch(result: &LkPatchResult) -> Result<(), String> {
     Ok(())
 }
 
+/// Parse the MTK LK image header without patching (for `zpd match`/diagnostics).
+pub fn inspect_header(input: &[u8]) -> Result<Option<LkHeaderInfo>, String> {
+    parse_mtk_chain(input)
+}
+
 /// Apply all default rules to an LK image, returning both bytes and a report.
 pub fn patch(input: &[u8]) -> Result<LkPatchResult, String> {
     if input.is_empty() {

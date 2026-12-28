@@ -2,7 +2,8 @@
 //!
 //! These guard user-visible guarantees that unit tests cannot: default OFF,
 //! opt-in gating, private key never on stdout, sealed envelopes never containing
-//! plaintext fields, and the stub transport never performing network I/O.
+//! plaintext fields, and support bundles being local files emailed manually
+//! (no server, no automatic upload).
 
 use crate::mock_device::{fresh_dir, run_clean_in, stderr, stdout, text};
 
@@ -19,8 +20,9 @@ fn default_is_opt_out_and_export_is_gated() {
     assert!(status.status.success(), "status failed: {}", text(&status));
     let s = stdout(&status);
     assert!(s.contains("\"opted_in\":false"), "{s}");
-    assert!(s.contains("\"placeholder_key\":true"), "{s}");
+    assert!(s.contains("\"placeholder_key\":false"), "{s}");
     assert!(s.contains("\"network\":false"), "{s}");
+    assert!(s.contains("\"email\":\"wunelezi114514@gmail.com\""), "{s}");
 
     let export = cmd(&dir, &["export"]);
     assert!(export.status.success(), "export failed: {}", text(&export));
@@ -64,12 +66,35 @@ fn export_list_send_outbox_clear_lifecycle() {
     let list = cmd(&dir, &["list"]);
     assert!(stdout(&list).contains("\"count\":1"), "{}", stdout(&list));
 
-    let send = cmd(&dir, &["send"]);
-    assert!(stdout(&send).contains("\"queued\":1"), "{}", stdout(&send));
+    let send = cmd(&dir, &["send", "--out", "bundle.json"]);
     assert!(
-        stderr(&send).contains("stub transport"),
-        "stub must disclose no network upload: {}",
+        stdout(&send).contains("\"email\":\"wunelezi114514@gmail.com\""),
+        "{}",
+        stdout(&send)
+    );
+    assert!(
+        stdout(&send).contains("\"path\":\"bundle.json\""),
+        "{}",
+        stdout(&send)
+    );
+    assert!(
+        stderr(&send).contains("no network upload"),
+        "bundle must disclose no upload: {}",
         stderr(&send)
+    );
+    let bundle = std::fs::read_to_string(dir.join("bundle.json")).expect("bundle.json");
+    assert!(bundle.contains("mtkclient-support-bundle/v1"), "{bundle}");
+    assert!(
+        bundle.contains("\"recipient\":\"wunelezi114514@gmail.com\""),
+        "{bundle}"
+    );
+    assert!(
+        !bundle.contains("MT6768"),
+        "plaintext chip leaked into bundle: {bundle}"
+    );
+    assert!(
+        !bundle.contains("doctor"),
+        "plaintext command leaked into bundle: {bundle}"
     );
 
     let outbox = cmd(&dir, &["outbox"]);
@@ -102,60 +127,155 @@ fn export_list_send_outbox_clear_lifecycle() {
 }
 
 #[test]
-fn plan_is_dry_run_and_worker_stub_stays_offline() {
+fn plan_is_manual_email_and_bundle_requires_records() {
     let dir = fresh_dir();
-    let no_plan = cmd(&dir, &["plan"]);
-    assert!(no_plan.status.success());
+    let plan = cmd(&dir, &["plan"]);
+    assert!(plan.status.success(), "{}", text(&plan));
+    let ps = stdout(&plan);
     assert!(
-        stdout(&no_plan).contains("\"status\":\"error\""),
-        "plan without endpoint must fail closed: {}",
-        stdout(&no_plan)
+        ps.contains("\"recipient\":\"wunelezi114514@gmail.com\""),
+        "{ps}"
+    );
+    assert!(ps.contains("\"method\":\"manual-email\""), "{ps}");
+    assert!(ps.contains("\"network\":false"), "{ps}");
+    assert!(!ps.contains("workers.dev"), "{ps}");
+
+    // Bundle is gated by opt-in and requires at least one local record.
+    let empty_off = cmd(&dir, &["bundle"]);
+    assert!(
+        stdout(&empty_off).contains("\"status\":\"error\""),
+        "{}",
+        stdout(&empty_off)
+    );
+    assert!(cmd(&dir, &["on"]).status.success());
+    let empty_on = cmd(&dir, &["bundle"]);
+    assert!(
+        stdout(&empty_on).contains("\"status\":\"error\""),
+        "{}",
+        stdout(&empty_on)
     );
 
-    let envs = [(
-        "MTK_TELEMETRY_ENDPOINT",
-        "https://telemetry.example.invalid/submit",
-    )];
-    let invoke = |args: &[&str]| {
-        let mut full = vec!["--no_elevate", "--format", "json", "telemetry"];
-        full.extend_from_slice(args);
-        crate::mock_device::run_with_env(&dir, &full, &envs)
-    };
-    let status = invoke(&["status"]);
-    let s = stdout(&status);
-    assert!(s.contains("\"key_fingerprint\":"), "{s}");
-    assert!(s.contains("\"key_kid\":\"k1\""), "{s}");
-    assert!(s.contains("\"transport\":\"worker-stub\""), "{s}");
-    assert!(s.contains("\"network\":false"), "{s}");
+    // Legacy --live flag is rejected rather than silently uploading.
+    assert!(cmd(&dir, &["export"]).status.success());
+    let live = cmd(&dir, &["send", "--live"]);
+    let ls = stdout(&live);
+    assert!(ls.contains("\"status\":\"error\""), "{ls}");
+    assert!(ls.contains("live upload was removed"), "{ls}");
+}
+
+#[test]
+fn bundle_json_is_email_ready_and_never_uploads() {
+    let dir = fresh_dir();
+    assert!(cmd(&dir, &["on"]).status.success());
+    assert!(cmd(&dir, &["export"]).status.success());
+    let out = cmd(&dir, &["bundle", "--out", "support.json"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(stderr(&out).contains("wunelezi114514@gmail.com"));
+    assert!(stderr(&out).contains("no network upload"));
+
+    let raw = std::fs::read_to_string(dir.join("support.json")).expect("support.json");
     assert!(
-        s.contains("\"endpoint\":\"https://telemetry.example.invalid/submit\""),
-        "{s}"
+        raw.starts_with("{") && raw.trim_end().ends_with("}"),
+        "{raw}"
     );
-    assert!(invoke(&["on"]).status.success());
-    assert!(invoke(&["export"]).status.success());
-    let send = invoke(&["send"]);
-    assert!(stdout(&send).contains("\"queued\":1"), "{}", stdout(&send));
     assert!(
-        stderr(&send).contains("no network upload"),
-        "{}",
-        stderr(&send)
+        raw.contains("\"schema\":\"mtkclient-support-bundle/v1\""),
+        "{raw}"
     );
+    assert!(
+        raw.contains("\"recipient\":\"wunelezi114514@gmail.com\""),
+        "{raw}"
+    );
+    assert!(raw.contains("\"envelopes\":[{"), "{raw}");
+    assert!(raw.contains("\"ct\":\""), "{raw}");
+
+    // The only outbox records are local metadata: no endpoint, no network.
     let outbox =
         std::fs::read_to_string(dir.join(".mtk-telemetry/outbox.jsonl")).expect("outbox.jsonl");
-    assert!(outbox.contains("\"transport\":\"worker-stub\""), "{outbox}");
+    assert!(outbox.contains("local-email-bundle"), "{outbox}");
     assert!(
-        outbox.contains("\"outcome\":\"planned_for_worker\""),
+        outbox.contains("\"recipient\":\"wunelezi114514@gmail.com\""),
         "{outbox}"
     );
-    let plan = invoke(&["plan"]);
+    assert!(!outbox.contains("https://"), "{outbox}");
+}
+
+#[test]
+fn opted_in_commands_are_captured_as_ciphertext() {
+    let dir = fresh_dir();
     assert!(
-        stdout(&plan).contains("\"method\":\"POST\""),
-        "{}",
-        stdout(&plan)
+        crate::mock_device::run_clean_in(&dir, &["--no_elevate", "telemetry", "on"])
+            .status
+            .success()
     );
+    let doctor = crate::mock_device::run_clean_in(&dir, &["--no_elevate", "doctor"]);
+    assert!(doctor.status.success(), "doctor failed: {}", text(&doctor));
+
+    let list = cmd(&dir, &["list"]);
     assert!(
-        stdout(&plan).contains("\"kid\":\"k1\""),
-        "{}",
-        stdout(&plan)
+        stdout(&list).contains("\"count\":1"),
+        "doctor run must be captured once: {}",
+        stdout(&list)
+    );
+    let jsonl = std::fs::read_to_string(dir.join(".mtk-telemetry/envelopes.jsonl")).unwrap();
+    assert!(jsonl.contains("\"epk\":") && jsonl.contains("\"ct\":"));
+    assert!(!jsonl.contains("doctor"), "command leaked: {jsonl}");
+    assert!(!jsonl.contains("MT6768"), "chip leaked: {jsonl}");
+
+    // Recursive telemetry commands must not record themselves.
+    let status = cmd(&dir, &["status"]);
+    assert!(status.status.success());
+    let list2 = cmd(&dir, &["list"]);
+    assert!(stdout(&list2).contains("\"count\":1"), "{}", stdout(&list2));
+}
+
+#[test]
+fn decrypt_roundtrips_with_supplied_keypair() {
+    let dir = fresh_dir();
+    let keygen = cmd(&dir, &["keygen"]);
+    let so = stdout(&keygen);
+    let se = stderr(&keygen);
+    let pk_start = so.find("\"public_key\":\"").map(|i| i + 14).unwrap();
+    let pk = &so[pk_start..pk_start + 64];
+    let sk = se
+        .lines()
+        .map(str::trim)
+        .find(|l| l.len() == 64 && l.bytes().all(|b| b.is_ascii_hexdigit()))
+        .expect("private key line");
+    let key_path = dir.join("priv.key");
+    std::fs::write(&key_path, format!("{sk}\n")).unwrap();
+
+    assert!(
+        crate::mock_device::run_with_env(&dir, &["--no_elevate", "telemetry", "on"], &[])
+            .status
+            .success()
+    );
+    let export = crate::mock_device::run_with_env(
+        &dir,
+        &["--no_elevate", "--format", "json", "telemetry", "export"],
+        &[("MTK_TELEMETRY_PUBKEY", pk)],
+    );
+    assert!(export.status.success(), "{}", text(&export));
+
+    let dec = crate::mock_device::run_with_env(
+        &dir,
+        &[
+            "--no_elevate",
+            "--format",
+            "json",
+            "telemetry",
+            "decrypt",
+            ".mtk-telemetry/envelopes.jsonl",
+            "--key-file",
+            key_path.to_str().unwrap(),
+        ],
+        &[],
+    );
+    let out = stdout(&dec);
+    assert!(
+        out.contains("\"records\"") && out.contains("MT6768"),
+        "decrypt failed: {} / {}",
+        out,
+        stderr(&dec)
     );
 }

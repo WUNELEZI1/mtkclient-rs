@@ -32,6 +32,7 @@
 - **驱动自动安装**：首次运行通过 `wdi-rs` 自动生成/签名/安装 WinUSB 驱动，无需 Zadig。
 - **动态芯片加载**：通过 `data/sdata.json` 运行时解析芯片与 payload，不硬编码机型。
 - **确定性规划器**：R9-M0 规划器采用风险敏感 MDP，其 Lean 机器验证模型见 [`formal/`](formal/README.md)。
+- **可选支持包（默认关闭）**：`telemetry on` 后记录脱敏命令结果并在本地 ECIES 密封，`telemetry bundle` 生成本地文件，由用户手动作为邮件附件发送到 `wunelezi114514@gmail.com`；没有服务器上传、GitHub 上传或任何自动联网，详见 [SECURITY.md](SECURITY.md#optional-telemetry-privacy-model)。
 
 ## 架构
 

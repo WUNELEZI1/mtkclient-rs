@@ -9,216 +9,15 @@
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
 
+use super::boot_args::{
+    BootMagiskArgs, build_extras, default_output, emit, extras_json, jstr, parse_args, resolve_zpd,
+    zpd_report,
+};
 use crate::da::DAXFlash;
 use crate::ops::checkpoint::WriteCheckpoint;
 use crate::security::magisk::boot::BootState;
-use crate::security::magisk::{boot, extras, payload};
+use crate::security::magisk::{boot, payload};
 use crate::system::config::AppConfig;
-
-const DEFAULT_TIMEOUT_MS: u64 = 15_000;
-
-pub struct BootMagiskArgs {
-    pub target: String,
-    pub out: Option<PathBuf>,
-    pub slot: Option<char>,
-    pub apk: Option<PathBuf>,
-    pub adb: bool,
-    pub adb_port: u16,
-    pub adb_insecure: bool,
-    pub adb_su: bool,
-    pub script: Option<PathBuf>,
-    pub flash: bool,
-    pub yes: bool,
-    pub timeout_ms: u64,
-    pub json: bool,
-}
-
-pub fn parse_args(args: &[String]) -> Result<BootMagiskArgs, String> {
-    let mut target: Option<String> = None;
-    let mut out = None;
-    let mut slot = None;
-    let mut apk = None;
-    let mut adb = false;
-    let mut adb_port = extras::DEFAULT_ADB_PORT;
-    let mut adb_insecure = false;
-    let mut adb_su = false;
-    let mut script = None;
-    let mut flash = false;
-    let mut yes = false;
-    let mut json = false;
-    let mut timeout_ms = DEFAULT_TIMEOUT_MS;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--out" => {
-                out = Some(
-                    args.get(i + 1)
-                        .map(PathBuf::from)
-                        .ok_or_else(|| "--out needs a path".to_string())?,
-                );
-                i += 2;
-            }
-            "--slot" => {
-                let value = args
-                    .get(i + 1)
-                    .ok_or_else(|| "--slot needs a|b".to_string())?
-                    .to_ascii_lowercase();
-                slot = match value.as_str() {
-                    "a" => Some('a'),
-                    "b" => Some('b'),
-                    _ => return Err(format!("Invalid slot: {value} (expected a or b)")),
-                };
-                i += 2;
-            }
-            "--magisk-apk" => {
-                apk = Some(
-                    args.get(i + 1)
-                        .map(PathBuf::from)
-                        .ok_or_else(|| "--magisk-apk needs a path".to_string())?,
-                );
-                i += 2;
-            }
-            "--timeout-ms" => {
-                timeout_ms = args
-                    .get(i + 1)
-                    .ok_or_else(|| "--timeout-ms needs a number".to_string())?
-                    .parse()
-                    .map_err(|_| "invalid --timeout-ms")?;
-                i += 2;
-            }
-            "--adb" => {
-                adb = true;
-                i += 1;
-            }
-            "--adb-port" => {
-                let value = args
-                    .get(i + 1)
-                    .ok_or_else(|| "--adb-port needs 1..65535".to_string())?;
-                adb_port = value
-                    .parse::<u16>()
-                    .map_err(|_| format!("Invalid --adb-port: {value}"))?;
-                if adb_port == 0 {
-                    return Err("--adb-port must be 1..65535".into());
-                }
-                adb = true;
-                i += 2;
-            }
-            "--adb-insecure" => {
-                adb = true;
-                adb_insecure = true;
-                i += 1;
-            }
-            "--adb-su" => {
-                adb = true;
-                adb_su = true;
-                i += 1;
-            }
-            "--script" => {
-                script = Some(
-                    args.get(i + 1)
-                        .map(PathBuf::from)
-                        .ok_or_else(|| "--script needs a shell script path".to_string())?,
-                );
-                i += 2;
-            }
-            "--flash" => {
-                flash = true;
-                i += 1;
-            }
-            "--yes" | "-y" => {
-                yes = true;
-                i += 1;
-            }
-            "--format" => {
-                let value = args
-                    .get(i + 1)
-                    .ok_or_else(|| "--format needs text|json".to_string())?;
-                json = match value.as_str() {
-                    "text" => false,
-                    "json" => true,
-                    _ => return Err(format!("Invalid format: {value}")),
-                };
-                i += 2;
-            }
-            other if !other.starts_with('-') && target.is_none() => {
-                target = Some(other.to_string());
-                i += 1;
-            }
-            other => return Err(format!("Unknown argument: {other}")),
-        }
-    }
-    let target = target.ok_or(
-        "Usage: patch boot magisk <boot.img|boot_a|boot_b> [--slot a|b] [--out <path>] [--magisk-apk <apk>] [--adb [--adb-port 5555] [--adb-insecure] [--adb-su]] [--script <sh>] [--flash] [--yes] [--format text|json]",
-    )?;
-    Ok(BootMagiskArgs {
-        target,
-        out,
-        slot,
-        apk,
-        adb,
-        adb_port,
-        adb_insecure,
-        adb_su,
-        script,
-        flash,
-        yes,
-        timeout_ms,
-        json,
-    })
-}
-
-fn build_extras(args: &BootMagiskArgs) -> Result<extras::BootExtras, String> {
-    let script = match &args.script {
-        Some(path) => Some(
-            std::fs::read_to_string(path)
-                .map_err(|e| format!("Failed to read boot script {}: {e}", path.display()))?,
-        ),
-        None => None,
-    };
-    let built = extras::BootExtras {
-        adb: args.adb,
-        adb_port: args.adb_port,
-        adb_insecure: args.adb_insecure,
-        adb_su: args.adb_su,
-        script,
-    };
-    built.validate()?;
-    Ok(built)
-}
-
-fn extras_json(built: &extras::BootExtras) -> String {
-    if built.active() {
-        format!(
-            ",\"adb\":{},\"adb_port\":{},\"user_script\":{}",
-            built.adb,
-            built.adb_port,
-            built.script.is_some()
-        )
-    } else {
-        String::new()
-    }
-}
-
-fn default_output(target: &str) -> PathBuf {
-    let path = Path::new(target);
-    let stem = path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "boot".into());
-    let ext = path
-        .extension()
-        .map(|s| format!(".{}", s.to_string_lossy()))
-        .unwrap_or_else(|| ".img".into());
-    path.with_file_name(format!("{stem}.magisk{ext}"))
-}
-
-fn emit(args: &BootMagiskArgs, text: String, json_body: String) {
-    if args.json {
-        println!("{json_body}");
-    } else {
-        print!("{text}");
-    }
-}
 
 fn ask_flash(assume_yes: bool, part: &str, out: &Path) -> Result<bool, String> {
     if assume_yes {
@@ -254,10 +53,12 @@ pub fn run_offline(raw_args: &[String]) -> Result<(), Box<dyn std::error::Error>
     if args.flash {
         return Err("--flash requires a device connection (partition target)".into());
     }
+    let profile = resolve_zpd(&args)?;
     let input = std::fs::read(path)?;
     let payload = payload::resolve(args.apk.as_deref(), args.timeout_ms)?;
     let built_extras = build_extras(&args)?;
-    let patched = boot::patch_boot_bytes_with_extras(&input, &payload, &built_extras)?;
+    let patched =
+        boot::patch_boot_bytes_checked(&input, &payload, &built_extras, args.allow_recovery)?;
     let source = payload.source.clone();
     drop(payload); // wipe ephemeral Magisk binaries before touching the output
     let out = args
@@ -266,9 +67,13 @@ pub fn run_offline(raw_args: &[String]) -> Result<(), Box<dyn std::error::Error>
         .unwrap_or_else(|| default_output(&args.target));
     std::fs::write(&out, &patched.bytes)?;
     let part_guess = boot::partition_from_filename(&args.target).unwrap_or_else(|| "boot".into());
-    let text = boot::render_report(&patched, &out.display().to_string(), &source);
+    let (zpd_text, zpd_json) = zpd_report(profile, &part_guess);
+    let text = format!(
+        "{}{zpd_text}",
+        boot::render_report(&patched, &out.display().to_string(), &source)
+    );
     let json_body = format!(
-        "{{\"ok\":true,\"source\":{},\"part\":{},\"out\":{},\"version\":{},\"ramdisk_format\":{},\"entries\":{},\"patched_bytes\":{}{}}}",
+        "{{\"ok\":true,\"source\":{},\"part\":{},\"out\":{},\"version\":{},\"ramdisk_format\":{},\"entries\":{},\"patched_bytes\":{}{},\"recovery_style\":{}{}}}",
         jstr(&source),
         jstr(&part_guess),
         jstr(&out.display().to_string()),
@@ -276,7 +81,9 @@ pub fn run_offline(raw_args: &[String]) -> Result<(), Box<dyn std::error::Error>
         jstr(&patched.inspection.ramdisk_format),
         patched.added_entries.len(),
         patched.bytes.len(),
-        extras_json(&built_extras)
+        extras_json(&built_extras),
+        patched.inspection.recovery_style,
+        zpd_json
     );
     emit(&args, text, json_body);
     eprintln!(
@@ -430,17 +237,21 @@ pub fn run_device(
         WriteCheckpoint::clear(&out_str);
     }
 
+    let profile = resolve_zpd(&args)?;
     let payload = payload::resolve(args.apk.as_deref(), args.timeout_ms)?;
     let source = payload.source.clone();
     let built_extras = build_extras(&args)?;
-    let patched = boot::patch_boot_bytes_with_extras(&input, &payload, &built_extras)?;
+    let patched =
+        boot::patch_boot_bytes_checked(&input, &payload, &built_extras, args.allow_recovery)?;
     drop(payload); // "clean binaries": zeroize extracted components before writing/flashing
     std::fs::write(&out, &patched.bytes)?;
 
     let mut text = boot::render_report(&patched, &out_str, &source);
+    let (zpd_text, zpd_json) = zpd_report(profile, &part);
+    text.push_str(&zpd_text);
     text.push_str(&format!("\noriginal     : {stock_str} (kept)"));
     let json_body = format!(
-        "{{\"ok\":true,\"source\":{},\"part\":{},\"out\":{},\"stock\":{},\"version\":{},\"ramdisk_format\":{},\"entries\":{},\"patched_bytes\":{}{}}}",
+        "{{\"ok\":true,\"source\":{},\"part\":{},\"out\":{},\"stock\":{},\"version\":{},\"ramdisk_format\":{},\"entries\":{},\"patched_bytes\":{}{},\"recovery_style\":{}{}}}",
         jstr(&source),
         jstr(&part),
         jstr(&out_str),
@@ -449,25 +260,12 @@ pub fn run_device(
         jstr(&patched.inspection.ramdisk_format),
         patched.added_entries.len(),
         patched.bytes.len(),
-        extras_json(&built_extras)
+        extras_json(&built_extras),
+        patched.inspection.recovery_style,
+        zpd_json
     );
     emit(&args, text, json_body);
     flash_patched(da, &args, &part, &out, &stock, app_config, log_level)
-}
-
-fn jstr(s: &str) -> String {
-    let mut out = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            _ => out.push(c),
-        }
-    }
-    out.push('"');
-    out
 }
 
 /// `patch boot inspect <boot.img>` — read-only boot inspection (no patch, no device).
@@ -484,5 +282,8 @@ pub fn cmd_boot_inspect(args: &[String]) -> Result<(), Box<dyn std::error::Error
         info.state,
         info.cmdline
     );
+    if info.recovery_style {
+        println!("recovery-style ramdisk: yes (normal boot likely uses vendor_boot)");
+    }
     Ok(())
 }
