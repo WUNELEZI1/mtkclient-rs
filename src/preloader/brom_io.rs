@@ -215,4 +215,213 @@ impl Preloader {
             Ok(false)
         }
     }
+
+    /// Probe whether the current session is BROM or Preloader.
+    ///
+    /// Mirrors mtkclient: writing `GET_BL_VER` (0xFE) returns 0xFE in BROM, while
+    /// Preloader answers with a version byte greater than 2. The `is_preloader_mode`
+    /// flag is updated according to the answer.
+    fn probe_brom_or_preloader(&mut self) -> Result<(), String> {
+        self.device
+            .write(&[0xFE])
+            .map_err(|e| format!("probe mode write 0xFE: {e}"))?;
+        let resp = self
+            .device
+            .read_exact_vec(1)
+            .map_err(|e| format!("probe mode read: {e}"))?;
+        if resp[0] == 0xFE {
+            self.is_preloader_mode = false;
+            Ok(())
+        } else if resp[0] > 2 {
+            self.is_preloader_mode = true;
+            Ok(())
+        } else {
+            Err(format!(
+                "unexpected GET_BL_VER response 0x{:02X} (neither BROM nor Preloader)",
+                resp[0]
+            ))
+        }
+    }
+
+    /// Send a BROM/Preloader ID query and read the length-prefixed response.
+    ///
+    /// Wire format (same for ME_ID 0xE1 and SOC_ID 0xE7):
+    /// write cmd -> read 1 byte echo -> read 4-byte BE length -> read data ->
+    /// read 2-byte little-endian status.
+    fn query_id(&mut self, cmd: u8, what: &str) -> Result<Vec<u8>, String> {
+        /// Upper bound on the response length to avoid a hostile/corrupted length
+        /// field driving an unbounded allocation.
+        const MAX_ID_RESPONSE_LEN: usize = 4096;
+
+        self.probe_brom_or_preloader()?;
+        self.device
+            .write(&[cmd])
+            .map_err(|e| format!("{what}: write cmd 0x{cmd:02X}: {e}"))?;
+        let echo = self
+            .device
+            .read_exact_vec(1)
+            .map_err(|e| format!("{what}: read echo: {e}"))?;
+        if echo[0] != cmd {
+            return Err(format!(
+                "{what}: echo mismatch (sent 0x{cmd:02X}, got 0x{:02X})",
+                echo[0]
+            ));
+        }
+        let len_bytes = self
+            .device
+            .read_exact_vec(4)
+            .map_err(|e| format!("{what}: read length: {e}"))?;
+        let length =
+            u32::from_be_bytes([len_bytes[0], len_bytes[1], len_bytes[2], len_bytes[3]]) as usize;
+        if length > MAX_ID_RESPONSE_LEN {
+            return Err(format!(
+                "{what}: response length {length} exceeds limit {MAX_ID_RESPONSE_LEN}"
+            ));
+        }
+        let data = self
+            .device
+            .read_exact_vec(length)
+            .map_err(|e| format!("{what}: read data: {e}"))?;
+        let status_bytes = self
+            .device
+            .read_exact_vec(2)
+            .map_err(|e| format!("{what}: read status: {e}"))?;
+        let status = u16::from_le_bytes([status_bytes[0], status_bytes[1]]);
+        if status != 0 {
+            return Err(format!("{what}: status error 0x{status:04X}"));
+        }
+        Ok(data)
+    }
+
+    /// GET_ME_ID (0xE1): read the device ME_ID.
+    pub fn get_me_id(&mut self) -> Result<Vec<u8>, String> {
+        self.query_id(0xE1, "GET_ME_ID")
+    }
+
+    /// GET_SOC_ID (0xE7): read the device SoC ID.
+    pub fn get_soc_id(&mut self) -> Result<Vec<u8>, String> {
+        self.query_id(0xE7, "GET_SOC_ID")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::preloader::transport::BromTransport;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::time::Duration;
+
+    struct IdMockTransport {
+        read_buf: Vec<u8>,
+        pos: usize,
+        written: Rc<RefCell<Vec<u8>>>,
+        timeout: Duration,
+    }
+
+    impl IdMockTransport {
+        fn new(read_buf: Vec<u8>) -> Self {
+            Self {
+                read_buf,
+                pos: 0,
+                written: Rc::new(RefCell::new(Vec::new())),
+                timeout: Duration::from_millis(1000),
+            }
+        }
+    }
+
+    impl BromTransport for IdMockTransport {
+        fn write(&mut self, data: &[u8]) -> Result<usize, String> {
+            self.written.borrow_mut().extend_from_slice(data);
+            Ok(data.len())
+        }
+        fn read_exact(&mut self, buf: &mut [u8]) -> Result<usize, String> {
+            if self.pos + buf.len() > self.read_buf.len() {
+                return Err("mock: timeout".to_string());
+            }
+            buf.copy_from_slice(&self.read_buf[self.pos..self.pos + buf.len()]);
+            self.pos += buf.len();
+            Ok(buf.len())
+        }
+        fn read(&mut self, buf: &mut [u8]) -> Result<usize, String> {
+            let n = buf.len().min(self.read_buf.len() - self.pos);
+            buf[..n].copy_from_slice(&self.read_buf[self.pos..self.pos + n]);
+            self.pos += n;
+            Ok(n)
+        }
+        fn set_timeout(&mut self, duration: Duration) {
+            self.timeout = duration;
+        }
+        fn get_timeout(&self) -> Duration {
+            self.timeout
+        }
+        fn do_handshake(&mut self) -> Result<bool, String> {
+            Ok(true)
+        }
+        fn is_libusb(&self) -> bool {
+            false
+        }
+    }
+
+    fn id_reply(probe: u8, cmd: u8, data: &[u8], status: u16) -> Vec<u8> {
+        let mut v = vec![probe, cmd];
+        v.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        v.extend_from_slice(data);
+        v.extend_from_slice(&status.to_le_bytes());
+        v
+    }
+
+    #[test]
+    fn get_me_id_in_brom_mode() {
+        let data = [0xAAu8; 16];
+        let transport = IdMockTransport::new(id_reply(0xFE, 0xE1, &data, 0));
+        let written = Rc::clone(&transport.written);
+        let mut p = Preloader::new(Box::new(transport));
+        let got = p.get_me_id().unwrap();
+        assert_eq!(got, data);
+        assert!(!p.is_preloader_mode);
+        assert_eq!(&*written.borrow(), &[0xFE, 0xE1]);
+    }
+
+    #[test]
+    fn get_soc_id_in_preloader_mode() {
+        let data = [0x55u8; 32];
+        let transport = IdMockTransport::new(id_reply(0x05, 0xE7, &data, 0));
+        let written = Rc::clone(&transport.written);
+        let mut p = Preloader::new(Box::new(transport));
+        p.is_preloader_mode = false;
+        let got = p.get_soc_id().unwrap();
+        assert_eq!(got, data);
+        assert!(p.is_preloader_mode);
+        assert_eq!(&*written.borrow(), &[0xFE, 0xE7]);
+    }
+
+    #[test]
+    fn id_query_rejects_non_zero_status() {
+        let transport = IdMockTransport::new(id_reply(0xFE, 0xE1, &[], 0x0101));
+        let mut p = Preloader::new(Box::new(transport));
+        let err = p.get_me_id().unwrap_err();
+        assert!(err.contains("0x0101"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn id_query_rejects_oversized_length_before_allocating() {
+        let mut buf = vec![0xFE, 0xE7];
+        buf.extend_from_slice(&u32::MAX.to_be_bytes());
+        let transport = IdMockTransport::new(buf);
+        let mut p = Preloader::new(Box::new(transport));
+        let err = p.get_soc_id().unwrap_err();
+        assert!(err.contains("exceeds limit"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn id_query_rejects_echo_mismatch_and_bad_probe() {
+        let transport = IdMockTransport::new(vec![0xFE, 0x55]);
+        let mut p = Preloader::new(Box::new(transport));
+        assert!(p.get_me_id().unwrap_err().contains("echo mismatch"));
+
+        let transport = IdMockTransport::new(vec![0x01]);
+        let mut p = Preloader::new(Box::new(transport));
+        assert!(p.get_me_id().unwrap_err().contains("unexpected GET_BL_VER"));
+    }
 }

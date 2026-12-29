@@ -99,6 +99,24 @@ pub fn handle_command(
             }
         };
 
+        // Optional device identity diagnostics (only at verbose log level so the
+        // default connection flow keeps its original timing).
+        if log_level >= 2 {
+            for (label, result) in [
+                ("ME_ID", da.preloader.get_me_id()),
+                ("SOC_ID", da.preloader.get_soc_id()),
+            ] {
+                match result {
+                    Ok(bytes) if !bytes.is_empty() => {
+                        let hex: String = bytes.iter().map(|b| format!("{b:02X}")).collect();
+                        info!("{label}: {hex}");
+                    }
+                    Ok(_) => debug!("{label}: empty response"),
+                    Err(e) => debug!("{label} query unavailable: {e}"),
+                }
+            }
+        }
+
         // Automatic preloader extraction (without --preloader) relies on read32(0xD1) to read the preloader from RAM.
         // MTK BROM's SRAM read restriction is unrelated to the SBC/SLA/DAA security flags: even with 0x0 unprotected,
         // read32 may still be rejected by BROM (observed: `--mode brom printgpt` auto-extraction reports
