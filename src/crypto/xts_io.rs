@@ -6,12 +6,13 @@
 //! filesystem (ext4 here) therefore only becomes visible once every physical
 //! sector is decrypted with a tweak equal to its sector number.
 //!
-//! This module turns any raw read callback into a **decrypting** callback with
-//! the exact shape the `partition::explorer` layer already expects:
-//! `FnMut(offset, len) -> Result<Vec<u8>, String>`. Wrapping the physical read
-//! with [`XtsBlockReader`] lets the existing ext4 explorer see plaintext
-//! superblocks / inodes / directory blocks without changing a single line of
-//! the explorer itself.
+//! This module is a thin adapter over `fs_toolkit::crypto::xts_io` (`decrypt_range`
+//! plus the sector-aligned AES-256-XTS block reader). It turns any raw read callback
+//! into a **decrypting** callback with the exact shape the `partition::explorer`
+//! layer already expects: `FnMut(offset, len) -> Result<Vec<u8>, String>`. Wrapping
+//! the physical read with [`XtsBlockReader`] lets the existing ext4 explorer see
+//! plaintext superblocks / inodes / directory blocks without changing a single line
+//! of the explorer itself.
 //!
 //! # Tweak / sector geometry
 //! - `sector_size` is the dm-crypt sector size in bytes (power of two, 16-byte
@@ -33,20 +34,20 @@
 //! - A single decrypted read is capped at [`MAX_DECRYPT_READ`].
 //!
 //! # Dependency direction
-//! Only `crypto::xts`, `crate::error` / `fskit::guard` and pure integers. No
-//! device / USB / Session access, no filesystem parsing, no I/O of its own.
+//! Only `fs_toolkit::crypto::xts_io`, `crate::error` / `fskit::guard` and pure
+//! integers. No device / USB / Session access, no filesystem parsing, no I/O of its own.
 
-use crate::crypto::xts::{XTS_KEY_LEN, decrypt_sector};
+use fs_toolkit::error::ErrorKind as TkErrorKind;
+use fs_toolkit::io::RandomRead;
+
+use crate::crypto::xts::XTS_KEY_LEN;
 use crate::error::FsError;
 use crate::fskit::guard::{MAX_IMAGE_BYTES, check_size};
 
-/// dm-crypt default sector size (bytes).
-pub const DEFAULT_SECTOR_SIZE: u64 = 512;
-/// Largest single decrypted read accepted (256 MiB). Bounded to keep the
-/// alignment expansion from driving an unbounded allocation.
-pub const MAX_DECRYPT_READ: u64 = 256 * 1024 * 1024;
+pub use fs_toolkit::crypto::xts_io::{DEFAULT_SECTOR_SIZE, MAX_DECRYPT_READ};
+
 /// Upper bound on the configurable sector size; matches the XTS primitive cap.
-const MAX_SECTOR_SIZE: u64 = 64 * 1024;
+const MAX_SECTOR_SIZE: u64 = fs_toolkit::crypto::xts_io::MAX_SECTOR_SIZE;
 
 /// Validate the key and sector geometry shared by every entry point.
 fn validate_geometry(key: &[u8], sector_size: u64) -> Result<(), FsError> {
@@ -65,31 +66,36 @@ fn validate_geometry(key: &[u8], sector_size: u64) -> Result<(), FsError> {
     Ok(())
 }
 
-/// Compute the whole-sector range covering `[offset, offset + len)`.
-///
-/// Returns `(first_sector, last_sector, aligned_start, aligned_len)` where
-/// sector indices are relative to offset 0 (add `base_sector` for the tweak).
-fn alignment(sector_size: u64, offset: u64, len: u64) -> Result<(u64, u64, u64, u64), FsError> {
-    if len == 0 {
-        return Err(FsError::InvalidInput("XTS read length must be > 0".into()));
+/// Adapt the explorer's `FnMut(offset, len) -> Result<Vec<u8>, String>` callback to
+/// `fs_toolkit` [`RandomRead`]. The full image cap is advertised as the source size
+/// so out-of-range reads are still rejected by the toolkit's alignment math.
+struct RawRead<'a, F> {
+    inner: &'a mut F,
+}
+
+impl<F> RandomRead for RawRead<'_, F>
+where
+    F: FnMut(u64, u64) -> Result<Vec<u8>, String>,
+{
+    fn size(&self) -> u64 {
+        MAX_IMAGE_BYTES
     }
-    check_size("XTS read", len, MAX_DECRYPT_READ)?;
-    let end = offset
-        .checked_add(len)
-        .ok_or_else(|| FsError::InvalidInput("XTS read offset overflow".into()))?;
-    check_size("XTS read end", end, MAX_IMAGE_BYTES)?;
-    let first = offset / sector_size;
-    let last = (end - 1) / sector_size;
-    let aligned_start = first * sector_size;
-    let aligned_end = (last + 1)
-        .checked_mul(sector_size)
-        .ok_or_else(|| FsError::InvalidInput("XTS aligned range overflow".into()))?;
-    check_size(
-        "XTS aligned read",
-        aligned_end - aligned_start,
-        MAX_DECRYPT_READ,
-    )?;
-    Ok((first, last, aligned_start, aligned_end - aligned_start))
+
+    fn read_at(&mut self, offset: u64, len: u64) -> fs_toolkit::Result<Vec<u8>> {
+        (self.inner)(offset, len).map_err(fs_toolkit::Error::msg)
+    }
+}
+
+fn map_toolkit_error(err: fs_toolkit::Error) -> FsError {
+    match err.error_kind() {
+        TkErrorKind::Length => FsError::LengthMismatch {
+            what: "XTS read",
+            expected: 0,
+            got: 0,
+        },
+        TkErrorKind::Io => FsError::Io(err.message().to_string()),
+        _ => FsError::InvalidInput(err.message().to_string()),
+    }
 }
 
 /// Decrypt a byte range read from a raw (encrypted) source.
@@ -109,29 +115,13 @@ where
     F: FnMut(u64, u64) -> Result<Vec<u8>, String>,
 {
     validate_geometry(key, sector_size)?;
-    let (first, last, aligned_start, aligned_len) = alignment(sector_size, offset, len)?;
-
-    let mut buf = raw_read(aligned_start, aligned_len).map_err(FsError::Io)?;
-    if buf.len() as u64 != aligned_len {
-        return Err(FsError::LengthMismatch {
-            what: "XTS raw read",
-            expected: aligned_len,
-            got: buf.len() as u64,
-        });
+    if len == 0 {
+        return Err(FsError::InvalidInput("XTS read length must be > 0".into()));
     }
-
-    let sector_count = last - first + 1;
-    for i in 0..sector_count as usize {
-        let start = i * sector_size as usize;
-        let end = start + sector_size as usize;
-        let physical_sector = base_sector
-            .checked_add(first + i as u64)
-            .ok_or_else(|| FsError::InvalidInput("XTS sector number overflow".into()))?;
-        decrypt_sector(key, physical_sector, &mut buf[start..end])?;
-    }
-
-    let skip = (offset - aligned_start) as usize;
-    Ok(buf[skip..skip + len as usize].to_vec())
+    check_size("XTS read", len, MAX_DECRYPT_READ)?;
+    let mut raw = RawRead { inner: raw_read };
+    fs_toolkit::crypto::xts_io::decrypt_range(key, sector_size, base_sector, offset, len, &mut raw)
+        .map_err(map_toolkit_error)
 }
 
 /// A stateful decrypting read adapter over a mutable raw read callback.
@@ -150,9 +140,8 @@ impl<'a, F> XtsBlockReader<'a, F>
 where
     F: FnMut(u64, u64) -> Result<Vec<u8>, String>,
 {
-    /// Build a reader. `sector_size` defaults to [`DEFAULT_SECTOR_SIZE`] when
-    /// the caller passes that constant; it must match the device dm-crypt
-    /// configuration. `base_sector` is the physical sector at image offset 0.
+    /// Build a reader. `sector_size` must match the device dm-crypt configuration;
+    /// `base_sector` is the physical sector at image offset 0.
     pub fn new(
         key: &[u8],
         sector_size: u64,

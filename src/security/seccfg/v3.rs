@@ -6,6 +6,10 @@
 
 use log::info;
 
+use fs_toolkit::image::mtk::seccfg::{
+    ImgInfo, PlainMarker, SecCfgV3Header, build_v3_image, build_v3_plain,
+};
+
 use crate::security::sej::{
     sej_sec_cfg_hw_encrypt, sej_sec_cfg_hw_v3_encrypt, sej_sec_cfg_sw_encrypt,
 };
@@ -24,13 +28,17 @@ pub(crate) struct SecCfgV3 {
     pub(crate) page_size: u16,
     pub(crate) page_count: u32,
     pub(crate) seccfg_attr: u32,
+    #[allow(dead_code)]
     pub(crate) seccfg_status: u32,
+    #[allow(dead_code)]
     pub(crate) siu_status: u32,
     pub(crate) endflag: u32,
     pub(crate) hwtype: String,
+    #[allow(dead_code)]
     pub(crate) imginfo: Vec<[u8; 0x68]>,
     pub(crate) plain: Option<Plain>,
     pub(crate) alt_layout: bool,
+    #[allow(dead_code)]
     pub(crate) seccfg_ext: Vec<u8>,
 }
 
@@ -41,18 +49,19 @@ pub(crate) fn synthetic_v3_image(locked: bool) -> Vec<u8> {
     } else {
         SecCfgV3::ATTR_UNLOCK
     };
-    let mut plain = vec![0u8; plain::PLAIN_HEAD_LEN];
-    plain[..4].copy_from_slice(b"IIII");
-    let names: &[&str] = &["preloader", "boot", "system"];
-    for (i, n) in names.iter().enumerate() {
-        let off = (i + 1) * plain::IMG_ENTRY_SIZE;
-        plain[off..off + n.len()].copy_from_slice(n.as_bytes());
-        plain[off + 32..off + 36].copy_from_slice(&0x1000u32.to_le_bytes());
-    }
-    plain.extend_from_slice(&0x1234u32.to_le_bytes());
-    plain.extend_from_slice(&plain::STATUS_COMPLETE.to_le_bytes());
-    plain.extend_from_slice(&attr.to_le_bytes());
-    plain.extend(std::iter::repeat_n(0xA5u8, plain::EXT_LEN));
+    let images: Vec<ImgInfo> = ["preloader", "boot", "system"]
+        .iter()
+        .map(|name| ImgInfo::new(name, &[0x1000]).expect("short image name"))
+        .collect();
+    let plain = build_v3_plain(
+        &PlainMarker::Img.bytes(),
+        &images,
+        0x1234,
+        plain::STATUS_COMPLETE,
+        attr,
+        &[0xA5u8; plain::EXT_LEN],
+    )
+    .expect("synthetic plaintext must encode");
 
     let enc = sej_sec_cfg_sw_encrypt(&plain).expect("SW encryption should not fail");
     let size = 0x2C + enc.len() + 4;
@@ -153,14 +162,12 @@ impl SecCfgV3 {
             0x01000000
         };
 
-        let mut inner = Vec::new();
-        for img in &self.imginfo {
-            inner.extend_from_slice(img);
-        }
-        inner.extend_from_slice(&self.siu_status.to_le_bytes());
-        inner.extend_from_slice(&self.seccfg_status.to_le_bytes());
-        inner.extend_from_slice(&new_attr.to_le_bytes());
-        inner.extend_from_slice(&self.seccfg_ext);
+        let plain = self.plain.as_ref().ok_or_else(|| {
+            "seccfg V3 has no decrypted plaintext structure to re-encode".to_string()
+        })?;
+        let inner = plain
+            .encode_with(Some(new_attr), None)
+            .map_err(|e| e.to_string())?;
 
         let enc_data = match self.hwtype.as_str() {
             "SW" => sej_sec_cfg_sw_encrypt(&inner)?,
@@ -170,7 +177,7 @@ impl SecCfgV3 {
             _ => return Err(format!("Unsupported hwtype: {}", self.hwtype)),
         };
 
-        let header = fs_toolkit::image::mtk::seccfg::SecCfgV3Header {
+        let header = SecCfgV3Header {
             info_header: self.info_header,
             magic: self.magic,
             seccfg_ver: self.seccfg_ver,
@@ -184,8 +191,7 @@ impl SecCfgV3 {
             endflag: self.endflag,
             encrypted: Vec::new(),
         };
-        let mut result = fs_toolkit::image::mtk::seccfg::build_v3_image(&header, &enc_data)
-            .map_err(|e| e.to_string())?;
+        let mut result = build_v3_image(&header, &enc_data).map_err(|e| e.to_string())?;
         while result.len() < partition_size {
             result.push(0);
         }

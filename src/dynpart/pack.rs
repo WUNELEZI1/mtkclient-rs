@@ -1,70 +1,21 @@
 //! `lpack` — write sub-partition images back into a `super` image.
 //!
-//! The extent layout is preserved: the metadata is not rebuilt because capacity
-//! does not change. A replacement image larger than the partition's total extent
-//! capacity is a hard error — never truncated. Short images are zero-filled to the
-//! end of their last extent so stale bytes cannot leak into the new partition.
+//! Extent layout handling (short payloads zero-filled past the payload, oversized
+//! payloads rejected, untouched input on error) is delegated to
+//! `fs_toolkit::image::superimg::pack_partitions`.
 
-use super::{DynPartError, validate_extent_bounds};
+use super::DynPartError;
 use crate::partition::lp::SuperMetadata;
 
 /// Write `parts` (`(name, image)`) back into `super_image`.
 ///
 /// Returns a new image buffer; the input is left untouched.
 pub fn pack(super_image: &[u8], parts: &[(&str, &[u8])]) -> Result<Vec<u8>, DynPartError> {
-    let meta = SuperMetadata::parse(super_image).map_err(DynPartError::InvalidImage)?;
-    let mut out = super_image.to_vec();
-
-    for (name, payload) in parts {
-        let entry = meta
-            .partitions
-            .iter()
-            .find(|p| p.name == *name)
-            .ok_or_else(|| {
-                DynPartError::InvalidImage(format!("no dynamic partition named `{name}`"))
-            })?;
-
-        // Resolve and validate the full extent layout before writing a byte.
-        let mut layout = Vec::with_capacity(entry.num_extents as usize);
-        let mut capacity = 0u64;
-        for i in 0..entry.num_extents {
-            let index = entry
-                .first_extent_index
-                .checked_add(i)
-                .ok_or_else(|| DynPartError::InvalidImage("extent index overflow".to_string()))?;
-            let extent = meta.extents.get(index as usize).ok_or_else(|| {
-                DynPartError::InvalidImage(format!(
-                    "extent index {index} of `{name}` is out of range"
-                ))
-            })?;
-            let offset = extent.phys_offset;
-            let length = extent.size;
-            validate_extent_bounds(name, offset, length, super_image.len() as u64)?;
-            layout.push((offset as usize, length as usize));
-            capacity = capacity
-                .checked_add(length)
-                .ok_or_else(|| DynPartError::InvalidImage("capacity overflow".to_string()))?;
-        }
-
-        if payload.len() as u64 > capacity {
-            return Err(DynPartError::InvalidImage(format!(
-                "partition `{name}`: replacement is {} bytes but extent capacity is {capacity}",
-                payload.len()
-            )));
-        }
-
-        // Copy across extents, zero-filling everything past the payload.
-        let mut written = 0usize;
-        for (offset, length) in layout {
-            let remaining = payload.len().saturating_sub(written);
-            let take = remaining.min(length);
-            out[offset..offset + take].copy_from_slice(&payload[written..written + take]);
-            out[offset + take..offset + length].fill(0);
-            written += take;
-        }
-    }
-
-    Ok(out)
+    // Validate the metadata even when `parts` is empty so malformed images never
+    // round-trip as a plain clone.
+    SuperMetadata::parse(super_image).map_err(DynPartError::InvalidImage)?;
+    fs_toolkit::image::superimg::pack_partitions(super_image, parts)
+        .map_err(|e| DynPartError::InvalidImage(e.to_string()))
 }
 
 #[cfg(test)]

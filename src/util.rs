@@ -211,38 +211,11 @@ pub fn now_iso8601() -> String {
     format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", y, mo, d, h, m, s)
 }
 
-/// CRC32 (IEEE 802.3, polynomial 0xEDB8320) lookup table, generated at compile time.
-pub(crate) const fn make_crc_table() -> [u32; 256] {
-    let mut table = [0u32; 256];
-    let mut i = 0usize;
-    while i < 256 {
-        let mut crc = i as u32;
-        let mut j = 0;
-        while j < 8 {
-            crc = if crc & 1 != 0 {
-                (crc >> 1) ^ 0xEDB8_8320
-            } else {
-                crc >> 1
-            };
-            j += 1;
-        }
-        table[i] = crc;
-        i += 1;
-    }
-    table
-}
-
-/// Shared CRC32 lookup table for both one-shot and incremental hashing.
-pub(crate) static CRC_TABLE: [u32; 256] = make_crc_table();
-
-/// One-shot CRC32 (IEEE 802.3) calculation.
+/// One-shot CRC32 (IEEE 802.3) calculation — delegates to `fs_toolkit::crc32::Crc32`.
 pub fn crc32(data: &[u8]) -> u32 {
-    let mut crc = 0xFFFF_FFFFu32;
-    for &b in data {
-        let idx = ((crc ^ b as u32) & 0xFF) as usize;
-        crc = (crc >> 8) ^ CRC_TABLE[idx];
-    }
-    !crc
+    let mut crc = fs_toolkit::crc32::Crc32::new();
+    crc.feed(data);
+    crc.finalize()
 }
 
 #[cfg(test)]

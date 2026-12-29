@@ -21,7 +21,7 @@ winusb-driver = []
 # Upstream: https://github.com/WUNELEZI1/fs_toolkit-rs (zero-dependency, MIT).
 # Pinned to a commit so builds are reproducible; Cargo caches the checkout after
 # the first fetch, so only a cold build needs network access.
-fs-toolkit = { git = "https://github.com/WUNELEZI1/fs_toolkit-rs", rev = "ebd96c0da794" }
+fs-toolkit = { git = "https://github.com/WUNELEZI1/fs_toolkit-rs", rev = "a51fb12a9364894dd46b3af7c60d1111dd88725d" }
 # Logging facade is in-house (src/logging.rs) — zero dependency.
 # CLI parsing is in-house (src/cmd/argparse.rs) — zero dependency.
 # Serial transport. Default features are off to avoid the Linux-only libudev dependency.
@@ -39,9 +39,6 @@ nusb = { version = "0.2.5", default-features = false }
 # safe to cross-compile. serde derive is required by toml's deserializer.
 serde = { version = "1", features = ["derive"] }
 toml = "0.9"
-# Secret-key hygiene for offline userdata decryption. Zeroizing<T> wipes key
-# material on drop; pure Rust with no C dependency, safe to cross-compile.
-zeroize = "1"
 # Data-parallel accelerations for pure CPU work only (M9 Step 1). Device I/O,
 # write/erase and the authorization layer stay strictly synchronous; rayon is
 # used solely for order-preserving maps over independent slices/files.

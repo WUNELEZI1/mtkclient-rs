@@ -1,6 +1,6 @@
 use super::*;
 use crate::crypto::xts::encrypt_sector;
-use zeroize::Zeroizing;
+use fs_toolkit::fs_toolkit_base::Zeroizing;
 
 /// Build an encrypted userdata fixture: a valid minimal ext4 image whose
 /// every 512-byte sector is AES-256-XTS encrypted (the dm-default-key layer).
@@ -430,10 +430,10 @@ fn zeroizing_guard_wipes_bytes_on_drop() {
     // Zeroizing<T> overwrites its buffer with zeros when it leaves scope (and
     // `zeroize()` invokes the same primitive explicitly). M7 relies on this so
     // key bytes are never left in freed heap pages.
-    use zeroize::Zeroize;
+    use fs_toolkit::fs_toolkit_base::Zeroize;
     let mut secret = Zeroizing::new(vec![0xABu8; 64]);
     assert!(secret.iter().all(|&b| b == 0xAB));
-    secret.zeroize(); // identical to what Drop calls
+    secret.zeroize_self(); // identical to what Drop calls
     assert!(secret.iter().all(|&b| b == 0), "secret bytes must be wiped");
 }
 

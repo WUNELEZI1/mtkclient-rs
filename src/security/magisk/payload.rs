@@ -6,8 +6,8 @@
 //! only three arm64 binaries are actually placed into the boot ramdisk.
 
 use fs_toolkit::archive::zip::ZipArchive;
+use fs_toolkit::fs_toolkit_base::Zeroize;
 use fs_toolkit::io::MemImage;
-use zeroize::Zeroize;
 
 use super::builtin;
 use super::release::{
@@ -41,9 +41,9 @@ impl Drop for MagiskPayload {
     fn drop(&mut self) {
         // "Clean binaries after patching": payload bytes live only in memory and
         // are wiped as soon as patching no longer needs them.
-        self.magiskinit.zeroize();
-        self.magisk.zeroize();
-        self.init_ld.zeroize();
+        self.magiskinit.zeroize_self();
+        self.magisk.zeroize_self();
+        self.init_ld.zeroize_self();
     }
 }
 
@@ -137,7 +137,7 @@ where
         Ok(mut bytes) => {
             if release.size > 0 && bytes.len() as u64 != release.size {
                 let len = bytes.len();
-                bytes.zeroize();
+                bytes.zeroize_self();
                 return builtin_fallback(&format!(
                     "newer {} APK size mismatch (expected {}, got {len})",
                     release.tag, release.size
@@ -146,12 +146,12 @@ where
             if let Some(expected) = &release.sha256 {
                 let actual = hex(&Sha256::digest(&bytes));
                 if !actual.eq_ignore_ascii_case(expected) {
-                    bytes.zeroize();
+                    bytes.zeroize_self();
                     return builtin_fallback(&format!("newer {} APK digest mismatch", release.tag));
                 }
             }
             let extracted = from_apk_bytes(&bytes, &release.tag);
-            bytes.zeroize();
+            bytes.zeroize_self();
             match extracted {
                 Ok(payload) => Ok(payload),
                 Err(_) => builtin_fallback("newer release APK extraction failed"),

@@ -14,7 +14,7 @@
 use super::guard::check_size;
 use super::key_provider::{KEY_LEN, KeyProvider, WeaverPresence};
 use crate::error::FsError;
-use zeroize::Zeroize;
+use fs_toolkit::fs_toolkit_base::Zeroize;
 
 /// Maximum accepted size of a key blob (Keystore blobs are typically 100-200 B).
 const MAX_BLOB_BYTES: u64 = 64 * 1024;
@@ -42,8 +42,8 @@ impl std::fmt::Debug for StaticKeyProvider {
 /// scope exit (including on error unwinding), not left in freed heap pages.
 impl Drop for StaticKeyProvider {
     fn drop(&mut self) {
-        self.metadata_key.zeroize();
-        self.ce_key.zeroize();
+        self.metadata_key.zeroize_self();
+        self.ce_key.zeroize_self();
     }
 }
 

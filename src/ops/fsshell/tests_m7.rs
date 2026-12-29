@@ -3,7 +3,7 @@
 #[test]
 fn m7_key_resolution_wipes_hex_plaintext_source() {
     use super::repl::resolve_key_hex;
-    use zeroize::Zeroizing;
+    use fs_toolkit::fs_toolkit_base::Zeroizing;
 
     // Resolving from an explicit hex argument returns a Zeroizing buffer;
     // the temporary hex string inside resolve_key_hex is wiped on drop.

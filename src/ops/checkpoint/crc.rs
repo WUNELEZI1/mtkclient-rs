@@ -1,8 +1,34 @@
-// Preserve the historical path; the shared table builder now lives in `crate::util`.
-use crate::util::CRC_TABLE;
+//! Checkpoint CRC helpers.
+//!
+//! The one-shot [`crc32`] delegates to `fs_toolkit::crc32::Crc32`. The incremental
+//! [`Crc32`] additionally supports resuming from a completed CRC value, which the
+//! toolkit type does not expose yet, so it keeps its own lookup table (identical
+//! IEEE 802.3 polynomial).
+
 pub use crate::util::crc32;
-#[allow(unused_imports)]
-pub(crate) use crate::util::make_crc_table;
+
+/// CRC32 (IEEE 802.3) lookup table, generated at compile time.
+const fn make_crc_table() -> [u32; 256] {
+    let mut table = [0u32; 256];
+    let mut i = 0usize;
+    while i < 256 {
+        let mut crc = i as u32;
+        let mut j = 0;
+        while j < 8 {
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+            j += 1;
+        }
+        table[i] = crc;
+        i += 1;
+    }
+    table
+}
+
+static CRC_TABLE: [u32; 256] = make_crc_table();
 
 /// Incremental CRC32 (IEEE 802.3, matching the GPT checksum).
 ///

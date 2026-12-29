@@ -66,23 +66,20 @@ pub fn cmd_write_gpt(da: &mut DAXFlash, file: &str) -> Result<(), Box<dyn std::e
         std::fs::read(file).map_err(|e| format!("Failed to read GPT file '{}': {}", file, e))?;
     let gpt_info =
         crate::partition::GptInfo::parse(&data).map_err(|e| format!("GPT file invalid: {}", e))?;
-    // Copy fields out to release the immutable borrow of data and avoid conflict with the later &mut data (E0502)
+    // Copy the base offset out to release the immutable borrow of `data` before mutating it.
     let base_offset = gpt_info.base_offset;
-    let part_entry_start_lba = gpt_info.part_entry_start_lba;
-    let num_part_entries = gpt_info.num_part_entries;
-    let part_entry_size = gpt_info.part_entry_size;
-    let header_size = gpt_info.header_size;
+    if base_offset != 512 && base_offset != 4096 {
+        return Err(format!(
+            "GPT header offset {} is not LBA1 (512/4096); cannot recompute CRC",
+            base_offset
+        )
+        .into());
+    }
 
-    // Recompute CRC before writing so the device/SPFT read a valid GPT
-    // Note: the immutable borrow of gpt_info ends once its fields are copied out (NLL); no explicit drop needed
-    recompute_gpt_crc(
-        &mut data,
-        base_offset,
-        part_entry_start_lba,
-        num_part_entries,
-        part_entry_size,
-        header_size,
-    );
+    // Recompute CRC before writing so the device/SPFT read a valid GPT.
+    // `recompute_crc` validates header/entry bounds and returns length/bad-magic errors.
+    fs_toolkit::image::gpt::recompute_crc(&mut data)
+        .map_err(|e| format!("GPT CRC recompute failed: {}", e))?;
 
     info!(
         "Writing GPT to device ({} bytes, primary GPT area)...",
@@ -94,37 +91,6 @@ pub fn cmd_write_gpt(da: &mut DAXFlash, file: &str) -> Result<(), Box<dyn std::e
 
     info!("{}", format!("GPT written: {}", file).green());
     Ok(())
-}
-
-/// Recompute GPT header CRC32 and partition entry CRC32 (modifies the buffer in place)
-///
-/// - Entry CRC: covers `part_entry_start_lba*512 .. + num*entry_size`
-/// - Header CRC: zero the header CRC field (offset 16..20) first, then compute over `header_size` bytes
-fn recompute_gpt_crc(
-    buf: &mut [u8],
-    base_offset: usize,
-    part_entry_start_lba: u64,
-    num_part_entries: u32,
-    part_entry_size: u32,
-    header_size: u32,
-) {
-    let base = base_offset;
-
-    // Entry CRC (stored in the header at base+88..92)
-    let ent_off = (part_entry_start_lba * 512) as usize;
-    let ent_len = (num_part_entries * part_entry_size) as usize;
-    if ent_off + ent_len <= buf.len() && ent_len > 0 {
-        let crc = crate::util::crc32(&buf[ent_off..ent_off + ent_len]);
-        buf[base + 88..base + 92].copy_from_slice(&crc.to_le_bytes());
-    }
-
-    // Header CRC (zero the CRC field before computing)
-    let hdr_len = header_size as usize;
-    if base + hdr_len <= buf.len() && hdr_len >= 20 {
-        buf[base + 16..base + 20].copy_from_slice(&0u32.to_le_bytes());
-        let crc = crate::util::crc32(&buf[base..base + hdr_len]);
-        buf[base + 16..base + 20].copy_from_slice(&crc.to_le_bytes());
-    }
 }
 
 /// Read all partitions into a directory (supports --skip to omit specified partitions)

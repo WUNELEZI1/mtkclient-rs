@@ -2,7 +2,7 @@
 //! entry point for decrypted browsing.
 
 use crate::ops::OpOutcome;
-use zeroize::Zeroizing;
+use fs_toolkit::fs_toolkit_base::Zeroizing;
 
 use super::{
     DEFAULT_DM_SECTOR_SIZE, FsAction, browse_decrypted_userdata_ex, verify_key_layers,
@@ -27,13 +27,15 @@ pub(crate) fn resolve_key_hex(
     label: &str,
 ) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
     // The hex plaintext also lives in `raw`; wipe it on every exit path.
-    let raw = Zeroizing::new(match value {
+    let raw_text = match value {
         None => return Ok(None),
         Some(v) if v.eq_ignore_ascii_case("env") => std::env::var(env_var)
             .map_err(|_| format!("{label}: {env_var} is not set (required when value is 'env')"))?,
         Some(v) => v.to_string(),
-    });
-    let bytes = crate::util::parse_hex(&raw).map_err(|e| format!("{label}: {e}"))?;
+    };
+    let raw = Zeroizing::new(raw_text.into_bytes());
+    let raw_str = std::str::from_utf8(&raw).map_err(|_| format!("{label}: invalid UTF-8"))?;
+    let bytes = crate::util::parse_hex(raw_str).map_err(|e| format!("{label}: {e}"))?;
     Ok(Some(Zeroizing::new(bytes)))
 }
 

@@ -10,7 +10,9 @@ pub struct PartitionEntry {
 pub struct GptInfo<'a> {
     pub num_part_entries: u32,
     pub part_entry_size: u32,
+    #[allow(dead_code)]
     pub part_entry_start_lba: u64,
+    #[allow(dead_code)]
     pub header_size: u32,
     #[allow(dead_code)]
     pub header_crc32: u32,
@@ -40,29 +42,14 @@ impl GptCrcReport {
 }
 
 impl<'a> GptInfo<'a> {
-    /// Parse a GPT image through fs_toolkit (header CRC, entry table bounds, entries).
+    /// Parse a GPT image through fs_toolkit (`parse_at` + public `GptTable` fields).
     pub fn parse(data: &'a [u8]) -> Result<Self, String> {
         let base_offset = data
             .windows(8)
             .position(|w| w == b"EFI PART")
             .ok_or_else(|| "GPT data invalid".to_string())?;
-        if base_offset + 92 > data.len() {
-            return Err("GPT data invalid".to_string());
-        }
-        let header_size =
-            u32::from_le_bytes(data[base_offset + 12..base_offset + 16].try_into().unwrap());
-        let header_crc32 =
-            u32::from_le_bytes(data[base_offset + 16..base_offset + 20].try_into().unwrap());
-        let num_part_entries =
-            u32::from_le_bytes(data[base_offset + 80..base_offset + 84].try_into().unwrap());
-        let part_entry_size =
-            u32::from_le_bytes(data[base_offset + 84..base_offset + 88].try_into().unwrap());
-        let partition_entries_crc32 =
-            u32::from_le_bytes(data[base_offset + 88..base_offset + 92].try_into().unwrap());
-        let part_entry_start_lba =
-            u64::from_le_bytes(data[base_offset + 72..base_offset + 80].try_into().unwrap());
-
-        let table = fs_toolkit::image::gpt::parse(data).map_err(|e| e.to_string())?;
+        let table =
+            fs_toolkit::image::gpt::parse_at(data, base_offset).map_err(|e| e.to_string())?;
         let sector = table.sector_size;
         let entries = table
             .entries
@@ -80,25 +67,26 @@ impl<'a> GptInfo<'a> {
             .collect();
 
         Ok(GptInfo {
-            num_part_entries,
-            part_entry_size,
-            part_entry_start_lba,
-            header_size,
-            header_crc32,
-            partition_entries_crc32,
+            num_part_entries: table.num_part_entries,
+            part_entry_size: table.part_entry_size,
+            part_entry_start_lba: table.part_entry_start_lba,
+            header_size: table.header_size,
+            header_crc32: table.header_crc32,
+            partition_entries_crc32: table.entries_crc32,
             data,
-            base_offset,
+            base_offset: table.base_offset,
             entries,
         })
     }
 
     pub fn crc_report(&self) -> Result<GptCrcReport, String> {
         let validation = fs_toolkit::image::gpt::verify(self.data).map_err(|e| e.to_string())?;
+        let report = validation.crc_report();
         Ok(GptCrcReport {
-            stored_header_crc32: validation.primary_header_crc_stored,
-            calculated_header_crc32: validation.primary_header_crc_calculated,
-            stored_partition_entries_crc32: validation.primary_entries_crc_stored,
-            calculated_partition_entries_crc32: validation.primary_entries_crc_calculated,
+            stored_header_crc32: report.stored_header_crc32,
+            calculated_header_crc32: report.calculated_header_crc32,
+            stored_partition_entries_crc32: report.stored_partition_entries_crc32,
+            calculated_partition_entries_crc32: report.calculated_partition_entries_crc32,
         })
     }
 

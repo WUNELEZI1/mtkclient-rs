@@ -1,5 +1,4 @@
 use crate::da::DAXFlash;
-use fs_toolkit::crypto::aes::{cbc_decrypt, cbc_encrypt};
 use log::{debug, info, trace};
 use std::cell::RefCell;
 use std::thread::sleep;
@@ -284,7 +283,9 @@ fn extract_hacc_output(
     }
 
     info!("HACC init");
-    let iv: [u32; 4] = G_HACC_CFG_1[0..4].try_into().unwrap();
+    let iv: [u32; 4] = fs_toolkit::crypto::sej::G_HACC_CFG_1[0..4]
+        .try_into()
+        .unwrap();
 
     // 1. SEJ V3 init (binds the HUID/HUK keys)
     sej_v3_init(ctx, true, &iv, legacy)?;
@@ -300,113 +301,34 @@ fn extract_hacc_output(
     Ok(result)
 }
 
-const SEJ_SW_KEY: &[u8; 32] = b"25A1763A21BC854CD569DC23B4782B63";
-const SEJ_IV: &[u8; 16] = &[
-    0x57, 0x32, 0x5A, 0x5A, 0x12, 0x54, 0x97, 0x66, 0x12, 0x54, 0x97, 0x66, 0x57, 0x32, 0x5A, 0x5A,
-];
-
-const SEJ_HW_KEY: [u8; 16] = [0u8; 16];
-const G_HACC_CFG_1: [u32; 8] = [
-    0x9ED40400, 0x00E884A1, 0xE3F083BD, 0x2F4E6D8A, 0xFF838E5C, 0xE940A0E3, 0x8D4DECC6, 0x45FC0989,
-];
-
-fn xor_g_hacc_cfg_1(data: &mut [u8]) {
-    for i in 0..data.len().min(16) {
-        let cfg_word = G_HACC_CFG_1[i / 4];
-        data[i] ^= (cfg_word >> ((i % 4) * 8)) as u8;
-    }
-}
-
-/// SEJ emulation IV: the first four `G_HACC_CFG_1` words in little-endian order.
-fn hacc_cfg_iv() -> [u8; 16] {
-    let mut iv = [0u8; 16];
-    for i in 0..4 {
-        iv[i * 4..(i + 1) * 4].copy_from_slice(&G_HACC_CFG_1[i].to_le_bytes());
-    }
-    iv
-}
-
-fn sw_key_default() -> [u8; 32] {
-    let mut key = [0u8; 32];
-    key.copy_from_slice(SEJ_SW_KEY);
-    key
-}
-
-fn sej_sec_cfg_sw_encrypt_with_key(data: &[u8], key: &[u8; 32]) -> Result<Vec<u8>, String> {
-    let mut buf = data.to_vec();
-    while !buf.len().is_multiple_of(16) {
-        buf.push(0);
-    }
-    cbc_encrypt(key, SEJ_IV, &buf).map_err(|e| format!("AES-256-CBC encryption failed: {e}"))
-}
-
-fn sej_sec_cfg_sw_decrypt_with_key(data: &[u8], key: &[u8; 32]) -> Result<Vec<u8>, String> {
-    if !data.len().is_multiple_of(16) {
-        return Err(format!(
-            "sej_sec_cfg_sw data length is not a multiple of 16: {}",
-            data.len()
-        ));
-    }
-    cbc_decrypt(key, SEJ_IV, data).map_err(|e| format!("AES-256-CBC decryption failed: {e}"))
-}
-
-/// Software-mode AES-256-CBC decryption (sej_sec_cfg_sw decrypt)
-/// Matches Python: sej_sec_cfg_sw(data, encrypt=False)
+/// Software-mode SEJ AES-256-CBC decryption (delegated to `fs_toolkit::crypto::sej`).
 pub(crate) fn sej_sec_cfg_sw_decrypt(data: &[u8]) -> Result<Vec<u8>, String> {
-    sej_sec_cfg_sw_decrypt_with_key(data, &sw_key_default())
+    fs_toolkit::crypto::sej::sej_sec_cfg_sw_decrypt(data).map_err(|e| e.to_string())
 }
 
-/// Software-mode AES-256-CBC encryption (sej_sec_cfg_sw encrypt)
-/// Matches Python: sej_sec_cfg_sw(data, encrypt=True)
+/// Software-mode SEJ AES-256-CBC encryption (delegated to `fs_toolkit::crypto::sej`).
 pub(crate) fn sej_sec_cfg_sw_encrypt(data: &[u8]) -> Result<Vec<u8>, String> {
-    sej_sec_cfg_sw_encrypt_with_key(data, &sw_key_default())
+    fs_toolkit::crypto::sej::sej_sec_cfg_sw_encrypt(data).map_err(|e| e.to_string())
 }
 
-/// Hardware-mode AES-128-CBC encryption (for SEJ V3/V4 hwtype signing)
-/// Matches Python: sej_sec_cfg_hw_V3 → hw_aes128_cbc_encrypt
-/// Since hardware SEJ registers are unreachable, this is a software emulation
-/// Uses g_HACC_CFG_1 as the IV, AES-128-CBC
+/// V3/V4 hardware-mode AES-128-CBC simulation (HACC IV, zero padding).
 pub(crate) fn sej_sec_cfg_hw_v3_encrypt(data: &[u8], legacy: bool) -> Result<Vec<u8>, String> {
-    let iv = hacc_cfg_iv();
-    let _ = legacy;
-    let padded_len = data.len().div_ceil(16) * 16;
-    let mut buf = data.to_vec();
-    buf.resize(padded_len, 0);
-    cbc_encrypt(&SEJ_HW_KEY, &iv, &buf).map_err(|e| format!("AES-128-CBC encryption failed: {e}"))
+    fs_toolkit::crypto::sej::sej_sec_cfg_hw_v3_encrypt(data, legacy).map_err(|e| e.to_string())
 }
 
-/// Hardware-mode V2 encryption (sej_sec_cfg_hw)
-/// Matches Python: sej_sec_cfg_hw
+/// V2 hardware-mode encryption simulation (G_HACC_CFG_1 XOR + AES-128-CBC).
 pub(crate) fn sej_sec_cfg_hw_encrypt(data: &[u8]) -> Result<Vec<u8>, String> {
-    let iv = hacc_cfg_iv();
-    let padded_len = data.len().div_ceil(16) * 16;
-    let mut buf = data.to_vec();
-    xor_g_hacc_cfg_1(&mut buf);
-    buf.resize(padded_len, 0);
-    cbc_encrypt(&SEJ_HW_KEY, &iv, &buf)
-        .map_err(|e| format!("AES-128-CBC encryption (V2) failed: {e}"))
+    fs_toolkit::crypto::sej::sej_sec_cfg_hw_encrypt(data).map_err(|e| e.to_string())
 }
 
-/// Hardware-mode AES-128-CBC decryption (for V3/V4)
+/// V3/V4 hardware-mode AES-128-CBC decryption simulation.
 pub(crate) fn sej_sec_cfg_hw_v3_decrypt(data: &[u8], legacy: bool) -> Result<Vec<u8>, String> {
-    let iv = hacc_cfg_iv();
-    let _ = legacy;
-    if !data.len().is_multiple_of(16) {
-        return Err("V3 decrypted data length is not a multiple of 16".to_string());
-    }
-    cbc_decrypt(&SEJ_HW_KEY, &iv, data).map_err(|e| format!("AES-128-CBC decryption failed: {e}"))
+    fs_toolkit::crypto::sej::sej_sec_cfg_hw_v3_decrypt(data, legacy).map_err(|e| e.to_string())
 }
 
-/// Hardware-mode V2 decryption
+/// V2 hardware-mode decryption simulation (AES-128-CBC + G_HACC_CFG_1 XOR).
 pub(crate) fn sej_sec_cfg_hw_decrypt(data: &[u8]) -> Result<Vec<u8>, String> {
-    let iv = hacc_cfg_iv();
-    if !data.len().is_multiple_of(16) {
-        return Err("V2 decrypted data length is not a multiple of 16".to_string());
-    }
-    let mut buf = cbc_decrypt(&SEJ_HW_KEY, &iv, data)
-        .map_err(|e| format!("AES-128-CBC decryption (V2) failed: {e}"))?;
-    xor_g_hacc_cfg_1(&mut buf);
-    Ok(buf)
+    fs_toolkit::crypto::sej::sej_sec_cfg_hw_decrypt(data).map_err(|e| e.to_string())
 }
 
 /// Sign/encrypt the input via the HACC engine and return the result.

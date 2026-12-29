@@ -23,7 +23,7 @@ pub(crate) mod write;
 
 pub use gpt::GptInfo;
 #[allow(unused_imports)]
-pub use partition_table::{generate_scatter_from_gpt, generate_scatter_header};
+pub use partition_table::generate_scatter_from_gpt;
 // Note: read_gpt / read_partition / write_partition / write_partition_with_verify /
 // erase_partition are DAXFlash methods (defined in impl blocks in the io submodule);
 // call them as: crate::partition::io::DAXFlash::read_gpt(&mut da)
