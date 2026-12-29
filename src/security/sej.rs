@@ -1,5 +1,5 @@
 use crate::da::DAXFlash;
-use aes::cipher::{BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
+use fs_toolkit::crypto::aes::{cbc_decrypt, cbc_encrypt};
 use log::{debug, info, trace};
 use std::cell::RefCell;
 use std::thread::sleep;
@@ -317,8 +317,14 @@ fn xor_g_hacc_cfg_1(data: &mut [u8]) {
     }
 }
 
-type Aes256CbcEnc = cbc::Encryptor<aes::Aes256>;
-type Aes256CbcDec = cbc::Decryptor<aes::Aes256>;
+/// SEJ emulation IV: the first four `G_HACC_CFG_1` words in little-endian order.
+fn hacc_cfg_iv() -> [u8; 16] {
+    let mut iv = [0u8; 16];
+    for i in 0..4 {
+        iv[i * 4..(i + 1) * 4].copy_from_slice(&G_HACC_CFG_1[i].to_le_bytes());
+    }
+    iv
+}
 
 fn sw_key_default() -> [u8; 32] {
     let mut key = [0u8; 32];
@@ -327,33 +333,21 @@ fn sw_key_default() -> [u8; 32] {
 }
 
 fn sej_sec_cfg_sw_encrypt_with_key(data: &[u8], key: &[u8; 32]) -> Result<Vec<u8>, String> {
-    let cipher = Aes256CbcEnc::new_from_slices(key, SEJ_IV)
-        .map_err(|e| format!("AES-256-CBC encryption init failed: {:?}", e))?;
     let mut buf = data.to_vec();
     while !buf.len().is_multiple_of(16) {
         buf.push(0);
     }
-    let len = buf.len();
-    cipher
-        .encrypt_padded::<aes::cipher::block_padding::NoPadding>(&mut buf, len)
-        .map_err(|e| format!("AES-256-CBC encryption failed: {:?}", e))?;
-    Ok(buf)
+    cbc_encrypt(key, SEJ_IV, &buf).map_err(|e| format!("AES-256-CBC encryption failed: {e}"))
 }
 
 fn sej_sec_cfg_sw_decrypt_with_key(data: &[u8], key: &[u8; 32]) -> Result<Vec<u8>, String> {
-    let cipher = Aes256CbcDec::new_from_slices(key, SEJ_IV)
-        .map_err(|e| format!("AES-256-CBC decryption init failed: {:?}", e))?;
-    let mut buf = data.to_vec();
-    if !buf.len().is_multiple_of(16) {
+    if !data.len().is_multiple_of(16) {
         return Err(format!(
             "sej_sec_cfg_sw data length is not a multiple of 16: {}",
-            buf.len()
+            data.len()
         ));
     }
-    cipher
-        .decrypt_padded::<aes::cipher::block_padding::NoPadding>(&mut buf)
-        .map_err(|e| format!("AES-256-CBC decryption failed: {:?}", e))?;
-    Ok(buf)
+    cbc_decrypt(key, SEJ_IV, data).map_err(|e| format!("AES-256-CBC decryption failed: {e}"))
 }
 
 /// Software-mode AES-256-CBC decryption (sej_sec_cfg_sw decrypt)
@@ -373,89 +367,44 @@ pub(crate) fn sej_sec_cfg_sw_encrypt(data: &[u8]) -> Result<Vec<u8>, String> {
 /// Since hardware SEJ registers are unreachable, this is a software emulation
 /// Uses g_HACC_CFG_1 as the IV, AES-128-CBC
 pub(crate) fn sej_sec_cfg_hw_v3_encrypt(data: &[u8], legacy: bool) -> Result<Vec<u8>, String> {
-    use aes::Aes128;
-    type Aes128CbcEnc = cbc::Encryptor<Aes128>;
-
-    let mut iv = [0u8; 16];
-    for i in 0..4 {
-        iv[i * 4..(i + 1) * 4].copy_from_slice(&G_HACC_CFG_1[i].to_le_bytes());
-    }
-
+    let iv = hacc_cfg_iv();
     let _ = legacy;
-    let cipher = Aes128CbcEnc::new(&SEJ_HW_KEY.into(), &iv.into());
-    let padded_len = (data.len() + 15) & !15;
-    let mut buf = Vec::with_capacity(padded_len);
-    buf.extend_from_slice(data);
+    let padded_len = data.len().div_ceil(16) * 16;
+    let mut buf = data.to_vec();
     buf.resize(padded_len, 0);
-    let buf_len = buf.len();
-    cipher
-        .encrypt_padded::<aes::cipher::block_padding::NoPadding>(&mut buf, buf_len)
-        .map_err(|e| format!("AES-128-CBC encryption failed: {:?}", e))?;
-    Ok(buf)
+    cbc_encrypt(&SEJ_HW_KEY, &iv, &buf).map_err(|e| format!("AES-128-CBC encryption failed: {e}"))
 }
 
 /// Hardware-mode V2 encryption (sej_sec_cfg_hw)
 /// Matches Python: sej_sec_cfg_hw
 pub(crate) fn sej_sec_cfg_hw_encrypt(data: &[u8]) -> Result<Vec<u8>, String> {
-    use aes::Aes128;
-    type Aes128CbcEnc = cbc::Encryptor<Aes128>;
-
-    let mut iv = [0u8; 16];
-    for i in 0..4 {
-        iv[i * 4..(i + 1) * 4].copy_from_slice(&G_HACC_CFG_1[i].to_le_bytes());
-    }
-    let cipher = Aes128CbcEnc::new(&SEJ_HW_KEY.into(), &iv.into());
-    let padded_len = (data.len() + 15) & !15;
-    let mut buf = Vec::with_capacity(padded_len);
-    buf.extend_from_slice(data);
+    let iv = hacc_cfg_iv();
+    let padded_len = data.len().div_ceil(16) * 16;
+    let mut buf = data.to_vec();
     xor_g_hacc_cfg_1(&mut buf);
     buf.resize(padded_len, 0);
-    let buf_len = buf.len();
-    cipher
-        .encrypt_padded::<aes::cipher::block_padding::NoPadding>(&mut buf, buf_len)
-        .map_err(|e| format!("AES-128-CBC encryption (V2) failed: {:?}", e))?;
-    Ok(buf)
+    cbc_encrypt(&SEJ_HW_KEY, &iv, &buf)
+        .map_err(|e| format!("AES-128-CBC encryption (V2) failed: {e}"))
 }
 
 /// Hardware-mode AES-128-CBC decryption (for V3/V4)
 pub(crate) fn sej_sec_cfg_hw_v3_decrypt(data: &[u8], legacy: bool) -> Result<Vec<u8>, String> {
-    use aes::Aes128;
-    type Aes128CbcDec = cbc::Decryptor<Aes128>;
-
-    let mut iv = [0u8; 16];
-    for i in 0..4 {
-        iv[i * 4..(i + 1) * 4].copy_from_slice(&G_HACC_CFG_1[i].to_le_bytes());
-    }
-
+    let iv = hacc_cfg_iv();
     let _ = legacy;
-    let cipher = Aes128CbcDec::new(&SEJ_HW_KEY.into(), &iv.into());
-    let mut buf = data.to_vec();
-    if !buf.len().is_multiple_of(16) {
+    if !data.len().is_multiple_of(16) {
         return Err("V3 decrypted data length is not a multiple of 16".to_string());
     }
-    cipher
-        .decrypt_padded::<aes::cipher::block_padding::NoPadding>(&mut buf)
-        .map_err(|e| format!("AES-128-CBC decryption failed: {:?}", e))?;
-    Ok(buf)
+    cbc_decrypt(&SEJ_HW_KEY, &iv, data).map_err(|e| format!("AES-128-CBC decryption failed: {e}"))
 }
 
 /// Hardware-mode V2 decryption
 pub(crate) fn sej_sec_cfg_hw_decrypt(data: &[u8]) -> Result<Vec<u8>, String> {
-    use aes::Aes128;
-    type Aes128CbcDec = cbc::Decryptor<Aes128>;
-
-    let mut iv = [0u8; 16];
-    for i in 0..4 {
-        iv[i * 4..(i + 1) * 4].copy_from_slice(&G_HACC_CFG_1[i].to_le_bytes());
-    }
-    let cipher = Aes128CbcDec::new(&SEJ_HW_KEY.into(), &iv.into());
-    let mut buf = data.to_vec();
-    if !buf.len().is_multiple_of(16) {
+    let iv = hacc_cfg_iv();
+    if !data.len().is_multiple_of(16) {
         return Err("V2 decrypted data length is not a multiple of 16".to_string());
     }
-    cipher
-        .decrypt_padded::<aes::cipher::block_padding::NoPadding>(&mut buf)
-        .map_err(|e| format!("AES-128-CBC decryption (V2) failed: {:?}", e))?;
+    let mut buf = cbc_decrypt(&SEJ_HW_KEY, &iv, data)
+        .map_err(|e| format!("AES-128-CBC decryption (V2) failed: {e}"))?;
     xor_g_hacc_cfg_1(&mut buf);
     Ok(buf)
 }

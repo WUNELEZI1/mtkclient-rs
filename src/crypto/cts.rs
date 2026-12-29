@@ -7,11 +7,12 @@
 //! `crypto: cts - document NIST standard status` ("cts(cbc(aes)) as used in
 //! the kernel ... CBC-CS3") and by Eric Biggers' CTS patch series.
 //!
-//! `fs_toolkit::crypto::cts` implements this exact CBC-CS3 scheme (verified against OpenSSL 3.0 `EVP_aes_256_cbc_cts()` with `ctsMode="CS3"`). A
-//! CS1 mapping would be WRONG: CS1 leaves block-aligned messages as plain CBC
+//! `fs_toolkit::crypto::cts` implements this exact CBC-CS3 scheme (verified
+//! against OpenSSL 3.0 `EVP_aes_256_cbc_cts()` with `ctsMode="CS3"`). A CS1
+//! mapping would be WRONG: CS1 leaves block-aligned messages as plain CBC
 //! (no swap), so every filename of >= 2 blocks decrypted to garbage.
 //!
-//! - ciphertext longer than one block -> [`cts::CbcCs3`].
+//! - ciphertext longer than one block -> CBC-CS3 (`fs_toolkit::crypto::cts`).
 //! - ciphertext of exactly one block -> plain CBC, because the kernel's
 //!   `crypto_cts_decrypt()` special-cases `nbytes == bsize` and calls the CBC
 //!   child directly (`if (nbytes == bsize) return crypto_skcipher_decrypt(...)`).

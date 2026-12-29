@@ -6,7 +6,7 @@ use log::info;
 ///
 /// Usage:
 ///   mtkclient r `<part>` `<file>`                     → read a physical/logical partition
-///   mtkclient r super --dp <logical_part> `<file>`   → read a dynamic partition inside super
+///   mtkclient r super --dp `<logical_part>` `<file>` → read a dynamic partition inside super
 ///
 /// --dp examples:
 ///   mtkclient r super --dp system system.img       → read system inside super

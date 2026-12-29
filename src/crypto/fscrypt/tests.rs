@@ -70,9 +70,8 @@ fn short_blob_is_rejected_before_unwrap() {
 fn hkdf_sha512_matches_oracle() {
     // Raw standard HKDF-SHA512 (salt=64*0, info=0x02, len=64) oracle.
     let master = hex(METADATA_KEY_HEX);
-    let hk = Hkdf::<Sha512>::new(Some(&[0u8; 64]), &master);
     let mut out = [0u8; 64];
-    hk.expand(&[2u8], &mut out).unwrap();
+    fs_toolkit::crypto::kdf::hkdf_sha512(&master, &[0u8; 64], &[2u8], &mut out).unwrap();
     assert_eq!(
         hex_encode(&out),
         "0697b16c2480da3a422ce6381275808f821aa1a6679e7ca139fa7d69e60c7eb7eb4a20a2700243689ec2f54c3629dd973be8fed29c46f35134dec1a275e8b836"
@@ -142,12 +141,9 @@ fn contents_and_filename_keys_share_hkdf_prefix() {
 #[test]
 fn siphash24_matches_standard_vector() {
     // SipHash-2-4 reference vectors (key = 000102..0f, keyed hash of i).
-    // Source: siphasher crate's own documented vectors / Aumasson-Bernstein.
+    // Source: Aumasson-Bernstein; SipHash-2-4(k, empty) = 0x726fdb47dd0e0e31.
     let key: [u8; 16] = (0..16u8).collect::<Vec<_>>().try_into().unwrap();
-    // SipHash-2-4(k, empty) = 0x726fdb47dd0e0e31 (low u32 = 0xdd0e0e31)
-    use siphasher::sip::SipHasher24;
-    use std::hash::Hasher as _;
-    let mut h = SipHasher24::new_with_key(&key);
+    let mut h = fs_toolkit::crypto::siphash::SipHasher24::new_with_key(&key);
     h.write(&[]);
     assert_eq!(h.finish(), 0x726f_db47_dd0e_0e31);
 }
@@ -155,9 +151,7 @@ fn siphash24_matches_standard_vector() {
 #[test]
 fn hash_inode_number_is_u32_of_siphash24() {
     let key: [u8; 16] = (0..16u8).collect::<Vec<_>>().try_into().unwrap();
-    use siphasher::sip::SipHasher24;
-    use std::hash::Hasher as _;
-    let mut h = SipHasher24::new_with_key(&key);
+    let mut h = fs_toolkit::crypto::siphash::SipHasher24::new_with_key(&key);
     h.write(&42u64.to_le_bytes());
     let expected = h.finish() as u32;
     assert_eq!(hash_inode_number(&key, 42), expected);

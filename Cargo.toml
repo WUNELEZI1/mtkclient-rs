@@ -26,23 +26,15 @@ fs-toolkit = { git = "https://github.com/WUNELEZI1/fs_toolkit-rs", rev = "ebd96c
 # CLI parsing is in-house (src/cmd/argparse.rs) — zero dependency.
 # Serial transport. Default features are off to avoid the Linux-only libudev dependency.
 serialport = { version = "4.7", default-features = false }
-# Crypto primitives — all on a single cipher 0.5 stack (no parallel 0.4 tree).
-# All hashing (SHA-256 + SHA-512) comes from sha2; no in-house crypto remains.
-aes = "0.9"
-cbc = "0.2"
-# fscrypt / soft-keymaster key derivation & unwrap (offline userdata decryption).
-sha2 = "0.11"
-hkdf = "0.13"
-aes-gcm = "0.11"
+# All symmetric crypto (AES-CBC/GCM, HKDF, SHA-256/512, SipHash) comes from
+# fs_toolkit::crypto; no third-party cipher crates remain.
 # X25519 for ECIES sealed telemetry envelopes (M4). Pure Rust (curve25519-dalek),
-# no C/FFI, cross-compile friendly. Shares the cipher 0.5 / getrandom 0.4 stack.
+# no C/FFI, cross-compile friendly; fs_toolkit has no X25519 primitive.
 # `static_secrets` lets the aggregator side persist a long-lived private key.
 x25519-dalek = { version = "3", features = ["static_secrets"] }
-getrandom = "0.4"
-# Ramdisk decompression (gzip/xz/lz4) is in-house (src/compress/) — zero dependency.
+getrandom = { version = "0.4", features = ["sys_rng"] }
 # USB transport: pure-Rust nusb with the WinUSB backend; synchronous I/O only.
 nusb = { version = "0.2.5", default-features = false }
-siphasher = "1"
 # TOML configuration for partition-role overrides (`partitions.toml`). Pure Rust,
 # safe to cross-compile. serde derive is required by toml's deserializer.
 serde = { version = "1", features = ["derive"] }

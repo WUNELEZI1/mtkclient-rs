@@ -9,7 +9,7 @@
 //!   byte 2. Output is 64 bytes for contents (AES-256-XTS) and 32 bytes for
 //!   filenames (AES-256-CTS), per the inode's encryption mode.
 //! - [`sha512`]: raw SHA-512 (used by identifier derivation).
-//! - CTS (CBC-CS3) filename decryption helpers are provided in [`cts`].
+//! - CTS (CBC-CS3) filename decryption helpers live in `crate::crypto::cts`.
 //!
 //! # Absolute Defense
 //! - Blob sizes are checked before any slicing; a short blob is rejected, never
@@ -60,13 +60,6 @@ use crate::error::FsError;
 #[cfg(test)]
 #[allow(unused_imports)]
 use consts::MIN_ENCRYPTED_KEY_LEN;
-#[cfg(test)]
-#[allow(unused_imports)]
-use hkdf::Hkdf;
-#[cfg(test)]
-#[allow(unused_imports)]
-use sha2::Sha512;
-
 #[cfg(test)]
 #[path = "fscrypt/tests.rs"]
 mod tests;

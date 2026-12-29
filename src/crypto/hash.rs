@@ -1,9 +1,8 @@
-//! Thin SHA-256 wrapper over the `sha2` crate (FIPS 180-4).
+//! Thin SHA-256 wrapper over `fs_toolkit::sha256` (FIPS 180-4).
 //!
-//! The project previously carried a 219-line in-house SHA-256. It is now gone:
-//! this module only adapts `sha2::Sha256` to the project's fixed `[u8; 32]`
-//! return convention so call sites need no `GenericArray` handling. There is no
-//! cryptographic logic here — all hashing is done by the `sha2` crate.
+//! This module only adapts `fs_toolkit::sha256::Sha256` to the project's fixed
+//! `[u8; 32]` return convention. There is no cryptographic logic here — all
+//! hashing is done by fs_toolkit.
 
 use fs_toolkit::sha256::Sha256 as TkSha256;
 
@@ -87,12 +86,13 @@ mod tests {
     }
 
     #[test]
-    fn long_input_matches_sha2_crate_directly() {
-        // Cross-check the wrapper against a direct sha2 call over a multi-block input.
-        use sha2::Digest;
+    fn long_multi_block_input_matches_known_digest() {
+        // Multi-block (10,000-byte) input with a fixed SHA-256 digest.
         let data: Vec<u8> = (0..10_000).map(|i| (i % 251) as u8).collect();
         let via_wrapper = Sha256::digest(&data);
-        let via_crate: [u8; 32] = sha2::Sha256::digest(&data).into();
-        assert_eq!(via_wrapper, via_crate);
+        assert_eq!(
+            hex(&via_wrapper),
+            "0cd0bf930677960951dda8588edcb6b293c0c3b26ef3ba72cddff4ddfc6822c7"
+        );
     }
 }

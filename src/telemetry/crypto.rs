@@ -10,12 +10,10 @@
 //!   so a ciphertext cannot be replayed under another key id.
 //! - v1 envelopes (no `kid`, AAD `[1]`) remain decryptable for compatibility.
 
-use aes_gcm::aead::{Aead, KeyInit, Payload};
-use aes_gcm::{Aes256Gcm, Nonce};
+use fs_toolkit::crypto::gcm;
+use fs_toolkit::crypto::kdf;
 use getrandom::SysRng;
 use getrandom::rand_core::UnwrapErr;
-use hkdf::Hkdf;
-use sha2::{Digest, Sha256};
 use x25519_dalek::{EphemeralSecret, PublicKey, SharedSecret, StaticSecret};
 
 /// Fresh CSPRNG source: getrandom 0.4 SysRng wrapped to satisfy CryptoRng.
@@ -125,7 +123,7 @@ fn aad_for(version: u8, kid: &str) -> Vec<u8> {
 /// Short public-key fingerprint (SHA-256, first 8 bytes hex) for out-of-band
 /// pinning. Publish this in README/docs so a tampered binary is detectable.
 pub fn fingerprint(pk: &[u8; 32]) -> String {
-    let digest = Sha256::digest(pk);
+    let digest = fs_toolkit::sha256::Sha256::digest(pk);
     hex_encode(&digest[..8])
 }
 
@@ -148,9 +146,8 @@ fn json_field(line: &str, key: &str) -> Option<String> {
 
 /// Derive a 32-byte AES key from an X25519 shared secret via HKDF-SHA256.
 fn derive_key(shared: &SharedSecret) -> Result<[u8; 32], String> {
-    let hk = Hkdf::<Sha256>::new(None, shared.as_bytes());
     let mut key = [0u8; 32];
-    hk.expand(HKDF_INFO, &mut key)
+    kdf::hkdf_sha256(shared.as_bytes(), &[], HKDF_INFO, &mut key)
         .map_err(|_| "HKDF expand failed".to_string())?;
     Ok(key)
 }
@@ -173,23 +170,14 @@ pub fn seal_with_kid(
     let epk = PublicKey::from(&esk);
     let shared = esk.diffie_hellman(&recipient);
     let key = derive_key(&shared)?;
-    let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| "AES key init failed".to_string())?;
 
     // Fresh random 96-bit nonce per message.
     let mut nonce_bytes = [0u8; NONCE_LEN];
     getrandom::fill(&mut nonce_bytes).map_err(|_| "RNG failure".to_string())?;
-    let nonce = Nonce::from(nonce_bytes);
 
     // AAD binds version and kid so an envelope cannot be replayed under another key.
     let aad = aad_for(ENVELOPE_VERSION, kid);
-    let ciphertext = cipher
-        .encrypt(
-            &nonce,
-            Payload {
-                msg: plaintext,
-                aad: &aad,
-            },
-        )
+    let ciphertext = gcm::encrypt(&key, &nonce_bytes, &aad, plaintext)
         .map_err(|_| "AES-GCM encrypt failed".to_string())?;
 
     Ok(SealedEnvelope {
@@ -222,17 +210,8 @@ pub fn open(envelope: &SealedEnvelope, recipient_sk: &[u8; 32]) -> Result<Vec<u8
     let epk = PublicKey::from(epk_bytes);
     let shared = sk.diffie_hellman(&epk);
     let key = derive_key(&shared)?;
-    let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| "AES key init failed".to_string())?;
-    let nonce = Nonce::from(nonce_bytes);
     let aad = aad_for(envelope.version, &envelope.kid);
-    cipher
-        .decrypt(
-            &nonce,
-            Payload {
-                msg: &ciphertext,
-                aad: &aad,
-            },
-        )
+    gcm::decrypt(&key, &nonce_bytes, &aad, &ciphertext)
         .map_err(|_| "AES-GCM tag verification failed".to_string())
 }
 
@@ -363,18 +342,9 @@ mod tests {
         let esk = EphemeralSecret::random_from_rng(&mut rng());
         let epk = PublicKey::from(&esk);
         let key = derive_key(&esk.diffie_hellman(&PublicKey::from(pk))).unwrap();
-        let cipher = Aes256Gcm::new_from_slice(&key).unwrap();
         let mut nonce_bytes = [0u8; NONCE_LEN];
         getrandom::fill(&mut nonce_bytes).unwrap();
-        let ct = cipher
-            .encrypt(
-                &Nonce::from(nonce_bytes),
-                Payload {
-                    msg: b"legacy",
-                    aad: &[V1_VERSION],
-                },
-            )
-            .unwrap();
+        let ct = gcm::encrypt(&key, &nonce_bytes, &[V1_VERSION], b"legacy").unwrap();
         let legacy = SealedEnvelope {
             version: V1_VERSION,
             kid: DEFAULT_KID.to_string(),
