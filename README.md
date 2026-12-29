@@ -55,8 +55,8 @@ Dependency direction: `core ← transport ← da ← exec/ops ← cmd`. Every op
 
 
 The filesystem and container layer — ext4 / f2fs / erofs readers and writers, Android sparse, GPT, vendor_boot, OTA payload, super/LP metadata, boot ramdisk/CPIO,
-compression codecs, ext4 empty-image formatting, the offline fscrypt stack, and MTK
-partition/binary parsers (proinfo, seccfg, LK, preloader, DA) — is provided by the companion project
+compression codecs, ext4 empty-image formatting, the offline fscrypt stack, AES/HKDF/SHA/X25519,
+the OS CSPRNG, and MTK partition/binary parsers (proinfo, seccfg, LK, preloader, DA) — is provided by the companion project
 **[fs_toolkit-rs](https://github.com/WUNELEZI1/fs_toolkit-rs)** (zero third-party dependencies, MIT). It is pinned to a commit in `Cargo.toml`;
 the first build fetches it, later builds reuse Cargo's cache.
 

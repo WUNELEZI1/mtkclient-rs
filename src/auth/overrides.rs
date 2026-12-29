@@ -13,7 +13,6 @@
 //! applied override is returned so callers can audit it.
 
 use super::role::{AuthLevel, Confidence, Role};
-use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::OnceLock;
@@ -21,12 +20,128 @@ use std::sync::OnceLock;
 const CONFIG_ENV: &str = "MTK_PARTITIONS_CONFIG";
 const DEFAULT_FILE: &str = "partitions.toml";
 
-#[derive(Debug, Default, Deserialize)]
+/// Raw `[roles]` / `[min_levels]` string tables parsed from the TOML subset.
+#[derive(Debug, Default)]
 struct RawOverrides {
-    #[serde(default)]
     roles: HashMap<String, String>,
-    #[serde(default)]
     min_levels: HashMap<String, String>,
+}
+
+/// Parse the small TOML subset used by `partitions.toml`:
+///
+/// - blank lines and `#` comments (full-line or trailing)
+/// - `[roles]` and `[min_levels]` tables (other tables are ignored)
+/// - `key = "string"` assignments with basic escapes (bare or quoted keys)
+///
+/// Anything else is rejected with a line-numbered error rather than guessed;
+/// `load_default` then falls back to no overrides, which never weakens safety.
+fn parse_toml_subset(text: &str) -> Result<RawOverrides, String> {
+    let mut raw = RawOverrides::default();
+    let mut section: Option<&'static str> = None;
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+
+    for (idx, original) in text.lines().enumerate() {
+        let line_no = idx + 1;
+        let line = strip_toml_comment(original).trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix('[') {
+            let inner = rest
+                .strip_suffix(']')
+                .ok_or_else(|| format!("line {line_no}: unterminated table header"))?
+                .trim();
+            section = match inner {
+                "roles" => Some("roles"),
+                "min_levels" => Some("min_levels"),
+                _ => None,
+            };
+            continue;
+        }
+        let (key_part, value_part) = line
+            .split_once('=')
+            .ok_or_else(|| format!("line {line_no}: expected key = value"))?;
+        let key = parse_toml_key(key_part.trim(), line_no)?;
+        let value = parse_toml_string(value_part.trim(), line_no)?;
+        match section {
+            Some("roles") => {
+                raw.roles.insert(key, value);
+            }
+            Some("min_levels") => {
+                raw.min_levels.insert(key, value);
+            }
+            _ => {}
+        }
+    }
+    Ok(raw)
+}
+
+/// Strip a `#` comment that is outside a double-quoted string.
+fn strip_toml_comment(line: &str) -> &str {
+    let mut in_quotes = false;
+    let mut escaped = false;
+    for (i, ch) in line.char_indices() {
+        if in_quotes {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_quotes = false;
+            }
+        } else if ch == '"' {
+            in_quotes = true;
+        } else if ch == '#' {
+            return &line[..i];
+        }
+    }
+    line
+}
+
+fn parse_toml_key(text: &str, line_no: usize) -> Result<String, String> {
+    if text.is_empty() {
+        return Err(format!("line {line_no}: empty key"));
+    }
+    if text.starts_with('"') {
+        return parse_toml_string(text, line_no);
+    }
+    if text
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        Ok(text.to_string())
+    } else {
+        Err(format!("line {line_no}: unsupported bare key `{text}`"))
+    }
+}
+
+fn parse_toml_string(text: &str, line_no: usize) -> Result<String, String> {
+    let inner = text
+        .strip_prefix('"')
+        .and_then(|t| t.strip_suffix('"'))
+        .ok_or_else(|| format!("line {line_no}: expected a double-quoted string"))?;
+    let mut out = String::with_capacity(inner.len());
+    let mut chars = inner.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            out.push(ch);
+            continue;
+        }
+        match chars.next() {
+            Some('"') => out.push('"'),
+            Some('\\') => out.push('\\'),
+            Some('n') => out.push('\n'),
+            Some('r') => out.push('\r'),
+            Some('t') => out.push('\t'),
+            other => {
+                return Err(format!(
+                    "line {line_no}: unsupported escape `\\{}`",
+                    other.map(String::from).unwrap_or_default()
+                ));
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Parsed, validated overrides.
@@ -54,8 +169,8 @@ impl Overrides {
     }
 
     /// Load overrides from a TOML string (used by tests and GUI callers).
-    pub fn parse(text: &str) -> Result<Self, toml::de::Error> {
-        let raw: RawOverrides = toml::from_str(text)?;
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let raw = parse_toml_subset(text)?;
         Ok(Self::from_raw(raw))
     }
 
@@ -206,6 +321,22 @@ mod tests {
         let o = Overrides::parse("[min_levels]\nboot = \"elevated\"\n").unwrap();
         assert_eq!(o.min_level("boot_a"), Some(AuthLevel::Elevated));
         assert_eq!(o.min_level("boot"), Some(AuthLevel::Elevated));
+    }
+
+    #[test]
+    fn comments_unknown_tables_and_crlf_are_tolerated() {
+        let text = "\u{feff}# config\r\n[meta]\r\nname = \"x\"\r\n[roles] # roles table\r\nloader = \"boot-image\" # inline comment\r\n[min_levels]\r\nboot = \"elevated\"\r\n";
+        let o = Overrides::parse(text).unwrap();
+        assert_eq!(o.role("loader"), Some(Role::BootImage));
+        assert_eq!(o.min_level("boot"), Some(AuthLevel::Elevated));
+    }
+
+    #[test]
+    fn malformed_lines_fail_closed() {
+        assert!(Overrides::parse("[roles]\nthis is not toml\n").is_err());
+        assert!(Overrides::parse("[roles]\nkey = 123\n").is_err());
+        assert!(Overrides::parse("[roles\nkey = \"x\"\n").is_err());
+        assert!(Overrides::parse("[roles]\nkey = \"bad\\q\"\n").is_err());
     }
 
     #[test]

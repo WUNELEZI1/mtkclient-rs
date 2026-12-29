@@ -12,14 +12,8 @@
 
 use fs_toolkit::crypto::gcm;
 use fs_toolkit::crypto::kdf;
-use getrandom::SysRng;
-use getrandom::rand_core::UnwrapErr;
-use x25519_dalek::{EphemeralSecret, PublicKey, SharedSecret, StaticSecret};
-
-/// Fresh CSPRNG source: getrandom 0.4 SysRng wrapped to satisfy CryptoRng.
-fn rng() -> UnwrapErr<SysRng> {
-    UnwrapErr(SysRng)
-}
+use fs_toolkit::crypto::rng;
+use fs_toolkit::crypto::x25519::{self, SecretKey};
 
 /// Current envelope format version (v2 binds `kid` into AAD).
 const ENVELOPE_VERSION: u8 = 2;
@@ -145,9 +139,9 @@ fn json_field(line: &str, key: &str) -> Option<String> {
 }
 
 /// Derive a 32-byte AES key from an X25519 shared secret via HKDF-SHA256.
-fn derive_key(shared: &SharedSecret) -> Result<[u8; 32], String> {
+fn derive_key(shared: &[u8; 32]) -> Result<[u8; 32], String> {
     let mut key = [0u8; 32];
-    kdf::hkdf_sha256(shared.as_bytes(), &[], HKDF_INFO, &mut key)
+    kdf::hkdf_sha256(shared, &[], HKDF_INFO, &mut key)
         .map_err(|_| "HKDF expand failed".to_string())?;
     Ok(key)
 }
@@ -165,15 +159,16 @@ pub fn seal_with_kid(
     kid: &str,
 ) -> Result<SealedEnvelope, String> {
     validate_kid(kid)?;
-    let recipient = PublicKey::from(*recipient_pk);
-    let esk = EphemeralSecret::random_from_rng(&mut rng());
-    let epk = PublicKey::from(&esk);
-    let shared = esk.diffie_hellman(&recipient);
+    let esk = SecretKey::generate().map_err(|_| "X25519 keygen failed".to_string())?;
+    let epk = esk.public_key();
+    let shared = esk
+        .diffie_hellman(recipient_pk)
+        .map_err(|_| "X25519 shared secret rejected".to_string())?;
     let key = derive_key(&shared)?;
 
     // Fresh random 96-bit nonce per message.
     let mut nonce_bytes = [0u8; NONCE_LEN];
-    getrandom::fill(&mut nonce_bytes).map_err(|_| "RNG failure".to_string())?;
+    rng::fill(&mut nonce_bytes).map_err(|_| "RNG failure".to_string())?;
 
     // AAD binds version and kid so an envelope cannot be replayed under another key.
     let aad = aad_for(ENVELOPE_VERSION, kid);
@@ -183,7 +178,7 @@ pub fn seal_with_kid(
     Ok(SealedEnvelope {
         version: ENVELOPE_VERSION,
         kid: kid.to_string(),
-        epk_hex: hex_encode(epk.as_bytes()),
+        epk_hex: hex_encode(&epk),
         nonce_hex: hex_encode(&nonce_bytes),
         ciphertext_hex: hex_encode(&ciphertext),
     })
@@ -206,9 +201,8 @@ pub fn open(envelope: &SealedEnvelope, recipient_sk: &[u8; 32]) -> Result<Vec<u8
         .ok_or("bad nonce")?;
     let ciphertext = hex_decode(&envelope.ciphertext_hex).ok_or("bad ciphertext")?;
 
-    let sk = StaticSecret::from(*recipient_sk);
-    let epk = PublicKey::from(epk_bytes);
-    let shared = sk.diffie_hellman(&epk);
+    let shared = x25519::diffie_hellman(recipient_sk, &epk_bytes)
+        .map_err(|_| "X25519 shared secret rejected".to_string())?;
     let key = derive_key(&shared)?;
     let aad = aad_for(envelope.version, &envelope.kid);
     gcm::decrypt(&key, &nonce_bytes, &aad, &ciphertext)
@@ -219,9 +213,9 @@ pub fn open(envelope: &SealedEnvelope, recipient_sk: &[u8; 32]) -> Result<Vec<u8
 /// Returns (private_hex, public_hex). The private key must be stored only in
 /// the developer's secrets store, never in the binary or repository.
 pub fn generate_keypair() -> (String, String) {
-    let sk = StaticSecret::random_from_rng(&mut rng());
-    let pk = PublicKey::from(&sk);
-    (hex_encode(&sk.to_bytes()), hex_encode(pk.as_bytes()))
+    let sk = SecretKey::generate().expect("OS CSPRNG failure generating X25519 key");
+    let pk = sk.public_key();
+    (hex_encode(sk.as_bytes()), hex_encode(&pk))
 }
 
 /// Parse a 32-byte key from hex.
@@ -339,16 +333,16 @@ mod tests {
         let (sk_hex, pk_hex) = generate_keypair();
         let sk = parse_key_hex(&sk_hex).unwrap();
         let pk = parse_key_hex(&pk_hex).unwrap();
-        let esk = EphemeralSecret::random_from_rng(&mut rng());
-        let epk = PublicKey::from(&esk);
-        let key = derive_key(&esk.diffie_hellman(&PublicKey::from(pk))).unwrap();
+        let esk = SecretKey::generate().unwrap();
+        let epk = esk.public_key();
+        let key = derive_key(&esk.diffie_hellman(&pk).unwrap()).unwrap();
         let mut nonce_bytes = [0u8; NONCE_LEN];
-        getrandom::fill(&mut nonce_bytes).unwrap();
+        rng::fill(&mut nonce_bytes).unwrap();
         let ct = gcm::encrypt(&key, &nonce_bytes, &[V1_VERSION], b"legacy").unwrap();
         let legacy = SealedEnvelope {
             version: V1_VERSION,
             kid: DEFAULT_KID.to_string(),
-            epk_hex: hex_encode(epk.as_bytes()),
+            epk_hex: hex_encode(&epk),
             nonce_hex: hex_encode(&nonce_bytes),
             ciphertext_hex: hex_encode(&ct),
         };

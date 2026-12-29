@@ -21,24 +21,17 @@ winusb-driver = []
 # Upstream: https://github.com/WUNELEZI1/fs_toolkit-rs (zero-dependency, MIT).
 # Pinned to a commit so builds are reproducible; Cargo caches the checkout after
 # the first fetch, so only a cold build needs network access.
-fs-toolkit = { git = "https://github.com/WUNELEZI1/fs_toolkit-rs", rev = "a51fb12a9364894dd46b3af7c60d1111dd88725d" }
+fs-toolkit = { git = "https://github.com/WUNELEZI1/fs_toolkit-rs", rev = "676d092b75a894a6d21e87d6c39092e7d8191122" }
 # Logging facade is in-house (src/logging.rs) — zero dependency.
 # CLI parsing is in-house (src/cmd/argparse.rs) — zero dependency.
 # Serial transport. Default features are off to avoid the Linux-only libudev dependency.
 serialport = { version = "4.7", default-features = false }
-# All symmetric crypto (AES-CBC/GCM, HKDF, SHA-256/512, SipHash) comes from
-# fs_toolkit::crypto; no third-party cipher crates remain.
-# X25519 for ECIES sealed telemetry envelopes (M4). Pure Rust (curve25519-dalek),
-# no C/FFI, cross-compile friendly; fs_toolkit has no X25519 primitive.
-# `static_secrets` lets the aggregator side persist a long-lived private key.
-x25519-dalek = { version = "3", features = ["static_secrets"] }
-getrandom = { version = "0.4", features = ["sys_rng"] }
+# All symmetric/asymmetric crypto and randomness (AES-CBC/GCM, HKDF, SHA-256/512,
+# SipHash, X25519, OS CSPRNG) comes from fs_toolkit::crypto.
 # USB transport: pure-Rust nusb with the WinUSB backend; synchronous I/O only.
 nusb = { version = "0.2.5", default-features = false }
-# TOML configuration for partition-role overrides (`partitions.toml`). Pure Rust,
-# safe to cross-compile. serde derive is required by toml's deserializer.
-serde = { version = "1", features = ["derive"] }
-toml = "0.9"
+# `partitions.toml` overrides use an in-house minimal TOML-subset parser
+# (src/auth/overrides.rs), so serde/toml are intentionally not dependencies.
 # Data-parallel accelerations for pure CPU work only (M9 Step 1). Device I/O,
 # write/erase and the authorization layer stay strictly synchronous; rayon is
 # used solely for order-preserving maps over independent slices/files.

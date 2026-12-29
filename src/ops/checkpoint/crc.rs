@@ -1,41 +1,32 @@
 //! Checkpoint CRC helpers.
-//!
-//! The one-shot [`crc32`] delegates to `fs_toolkit::crc32::Crc32`. The incremental
-//! [`Crc32`] additionally supports resuming from a completed CRC value, which the
-//! toolkit type does not expose yet, so it keeps its own lookup table (identical
-//! IEEE 802.3 polynomial).
 
 pub use crate::util::crc32;
 
-/// CRC32 (IEEE 802.3) lookup table, generated at compile time.
-const fn make_crc_table() -> [u32; 256] {
-    let mut table = [0u32; 256];
-    let mut i = 0usize;
-    while i < 256 {
-        let mut crc = i as u32;
-        let mut j = 0;
-        while j < 8 {
-            crc = if crc & 1 != 0 {
-                (crc >> 1) ^ 0xEDB8_8320
-            } else {
-                crc >> 1
-            };
-            j += 1;
-        }
-        table[i] = crc;
-        i += 1;
-    }
-    table
+/// Incremental CRC32 with resume support — thin wrapper over
+/// `fs_toolkit::crc32::Crc32` (`feed` + `from_crc` + `current`).
+///
+/// The wrapper keeps the historical `new/from_crc/update/finalize` shape and
+/// adds `Clone`/`Debug` (which the toolkit type does not derive; the full state
+/// is exactly recoverable from the current CRC value).
+pub struct Crc32 {
+    inner: fs_toolkit::crc32::Crc32,
 }
 
-static CRC_TABLE: [u32; 256] = make_crc_table();
+impl Clone for Crc32 {
+    fn clone(&self) -> Self {
+        // `current()` is the finalized CRC; `from_crc` restores the exact running state.
+        Self {
+            inner: fs_toolkit::crc32::Crc32::from_crc(self.inner.current()),
+        }
+    }
+}
 
-/// Incremental CRC32 (IEEE 802.3, matching the GPT checksum).
-///
-/// Uses a lookup table: a bitwise implementation would need about 500 million iterations for 64 MiB, too slow.
-#[derive(Debug, Clone)]
-pub struct Crc32 {
-    state: u32,
+impl std::fmt::Debug for Crc32 {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Crc32")
+            .field("crc", &self.inner.current())
+            .finish()
+    }
 }
 
 impl Default for Crc32 {
@@ -46,25 +37,24 @@ impl Default for Crc32 {
 
 impl Crc32 {
     pub fn new() -> Self {
-        Self { state: 0xFFFF_FFFF }
+        Self {
+            inner: fs_toolkit::crc32::Crc32::new(),
+        }
     }
 
     /// Continue accumulating from a completed CRC value (to keep hashing the same chunk on resume).
     pub fn from_crc(crc: u32) -> Self {
-        Self { state: !crc }
+        Self {
+            inner: fs_toolkit::crc32::Crc32::from_crc(crc),
+        }
     }
 
     pub fn update(&mut self, data: &[u8]) {
-        let mut crc = self.state;
-        for &b in data {
-            let idx = ((crc ^ b as u32) & 0xFF) as usize;
-            crc = (crc >> 8) ^ CRC_TABLE[idx];
-        }
-        self.state = crc;
+        self.inner.feed(data);
     }
 
     pub fn finalize(&self) -> u32 {
-        !self.state
+        self.inner.current()
     }
 }
 

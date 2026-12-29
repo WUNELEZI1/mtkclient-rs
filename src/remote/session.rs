@@ -35,7 +35,7 @@ impl Session {
     #[allow(dead_code)] // Production session constructor for the future control plane.
     pub fn new(max_reconnect_attempts: u32, max_heartbeat_misses: u32) -> Self {
         let mut token = [0u8; 16];
-        getrandom::fill(&mut token).expect("CSPRNG failure generating session token");
+        fs_toolkit::crypto::rng::fill(&mut token).expect("CSPRNG failure generating session token");
         Self {
             token,
             state: SessionState::Handshaking,
