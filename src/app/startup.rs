@@ -21,10 +21,42 @@ use log::{debug, error, info, warn};
 use std::sync::Mutex;
 
 pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
+    // Config defaults are expanded into root flags before anything else, so
+    // `--language` / `--json` coming from the profile participate in language
+    // selection and machine-output detection exactly like CLI flags.
+    let mut raw_argv: Vec<String> = std::env::args().collect();
+    if let Err(e) = crate::system::profile::inject_defaults(&mut raw_argv) {
+        crate::output::emit::fatal("cli", &e, &raw_argv);
+    }
+    let print_config = raw_argv.iter().skip(1).any(|a| a == "--print-config");
+    if print_config {
+        raw_argv.retain(|a| a != "--print-config");
+    }
+    let json_mode = crate::output::OutputFormat::requested_json(&raw_argv)
+        || raw_argv.iter().skip(1).any(|a| a == "--capabilities");
+    if json_mode
+        || raw_argv.iter().skip(1).any(|a| a == "--no-color")
+        || std::env::var("MTK_NO_COLOR")
+            .map(|v| !v.is_empty())
+            .unwrap_or(false)
+    {
+        crate::style::disable_colors();
+    }
+    match run_inner(raw_argv.clone(), json_mode, print_config) {
+        Ok(()) => Ok(()),
+        Err(e) => crate::output::emit::fatal("cli", &e.to_string(), &raw_argv),
+    }
+}
+
+fn run_inner(
+    argv: Vec<String>,
+    json_mode: bool,
+    print_config: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
     // Language selection takes priority over all output: `--language <LANG>` may appear anywhere
     // (e.g. `mtkclient-rs help --language zh-CN`); falls back to the environment variable when unspecified.
     crate::i18n::detect_env();
-    let argv: Vec<String> = crate::i18n::extract_from_args(std::env::args().collect());
+    let argv: Vec<String> = crate::i18n::extract_from_args(argv);
 
     // Compile-time restriction: only the x86_64 architecture is supported
     #[cfg(not(target_arch = "x86_64"))]
@@ -61,33 +93,25 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     // crash point survives and print a one-line resume hint. Never resumes automatically.
     crate::ops::self_heal::install_panic_hook();
 
-    // Machine-readable mode: send the human banner to stderr so stdout carries
-    // exactly one strict-JSON object. Detect before AppConfig exists (mirrors
-    // the `--format` resolution in config::AppConfig::from_cli). Invalid values
-    // are ignored here; the command's own parser reports them precisely.
-    let json_mode = {
-        let mut from_argv = None::<String>;
-        let mut k = 0;
-        while k < argv.len() {
-            if argv[k] == "--format" {
-                if let Some(v) = argv.get(k + 1) {
-                    from_argv = Some(v.clone());
-                }
-                k += 1;
-            } else if let Some(v) = argv[k].strip_prefix("--format=") {
-                from_argv = Some(v.to_string());
-            }
-            k += 1;
-        }
-        from_argv
-            .or_else(|| std::env::var("MTK_FORMAT").ok())
-            .and_then(|v| crate::output::OutputFormat::parse(&v).ok())
-            .map(|f| f.is_json())
-            .unwrap_or(false)
-    };
-
+    // Machine-readable mode: the banner and all diagnostics go to stderr so
+    // stdout carries exactly one strict-JSON object.
     // Print the version banner (stderr in JSON mode — never pollute stdout)
     banner::print_banner(json_mode);
+
+    // Root `--capabilities`: print the machine-readable manifest and exit.
+    if argv.iter().skip(1).any(|a| a == "--capabilities") {
+        let args: Vec<String> = argv
+            .iter()
+            .skip(1)
+            .filter(|a| *a != "--capabilities")
+            .cloned()
+            .collect();
+        return crate::cmd::capabilities::cmd_capabilities(
+            &args,
+            crate::output::OutputFormat::Json,
+        )
+        .map_err(|e| e.to_string().into());
+    }
 
     // Progressive disclosure: resolve the expert switch once, before AppConfig
     // exists, so help/help <group>/commands can filter by audience. The same two
@@ -142,7 +166,10 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    let cli = crate::cmd::cli::Cli::parse_from(argv);
+    let cli = match crate::cmd::cli::Cli::try_parse_from(argv.clone()) {
+        Ok(cli) => cli,
+        Err(e) => crate::output::emit::fatal("cli", &format!("argument error: {e}"), &argv),
+    };
 
     // === --data-dir override (extracted data directory passed in by the GUI) ===
     if let Some(ref data_dir) = cli.data_dir {
@@ -175,6 +202,15 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let app_config = cli.to_config();
+
+    if print_config {
+        return crate::cmd::capabilities::print_effective(
+            &cli,
+            &app_config,
+            app_config.output_format,
+        )
+        .map_err(|e| e.to_string().into());
+    }
 
     // === Data-parallel worker pool (M9 Step 1) ===
     // Pure CPU maps (offline imgcheck / diff CRC) use rayon. Device I/O, writes,
@@ -262,6 +298,17 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     if cmd.is_empty() {
         print!("{}", crate::i18n::help());
         return Ok(());
+    }
+
+    // Reject unknown commands before any device probing: a typo must fail fast
+    // with a suggestion instead of waiting for a BROM/Preloader device.
+    if crate::cmd::spec::canonicalize(cmd).is_none() {
+        let mut msg = format!("Unknown command: {cmd}");
+        let suggestions = crate::cmd::spec::suggest(cmd);
+        if !suggestions.is_empty() {
+            msg.push_str(&format!(" (did you mean: {})", suggestions.join(", ")));
+        }
+        return Err(msg.into());
     }
 
     // Startup self-heal discovery. Advisory only — list unfinished breakpoints

@@ -16,10 +16,15 @@
 //! {"schema_version":1,"command":"recipe","status":"ok",
 //!  "data":{ ... }, "warnings":[{"step":"erase-data","text":"..."}]}
 //! ```
+//!
+//! Error envelopes additionally carry `error_info`:
+//! `{"code":"timeout","exit_code":5,"retryable":true,"hint":"..."}` so a
+//! toolbox never has to parse the human-readable `error` string.
 
 use std::fmt::Write as _;
 
 pub mod emit;
+pub mod exit;
 
 /// Requested output format. Defaults to `Text` when unspecified.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -47,7 +52,9 @@ impl OutputFormat {
         let mut i = 0;
         while i < args.len() {
             let a = &args[i];
-            if let Some(v) = a.strip_prefix("--format=") {
+            if a == "--json" {
+                fmt = Self::Json;
+            } else if let Some(v) = a.strip_prefix("--format=") {
                 fmt = Self::parse(v)?;
             } else if a == "--format" {
                 let v = args
@@ -63,6 +70,34 @@ impl OutputFormat {
 
     pub fn is_json(self) -> bool {
         matches!(self, Self::Json)
+    }
+
+    /// Whether the raw argument list (anywhere, before or after the command)
+    /// asks for JSON output. Invalid `--format` values are ignored here; the
+    /// command parser reports them precisely. `MTK_JSON=1` / `MTK_FORMAT` are
+    /// accepted as environment fallbacks.
+    pub fn requested_json(args: &[String]) -> bool {
+        if args.iter().any(|a| a == "--json") {
+            return true;
+        }
+        if let Ok(fmt) = Self::from_args(args) {
+            if fmt.is_json() {
+                return true;
+            }
+        } else {
+            // An explicit but invalid --format must not be masked by env.
+            return false;
+        }
+        if let Ok(v) = std::env::var("MTK_JSON")
+            && matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes")
+        {
+            return true;
+        }
+        std::env::var("MTK_FORMAT")
+            .ok()
+            .and_then(|v| Self::parse(&v).ok())
+            .map(OutputFormat::is_json)
+            .unwrap_or(false)
     }
 }
 
@@ -246,6 +281,7 @@ impl Envelope {
 
         if let Some(err) = &self.error {
             let _ = write!(out, ",\"error\":{}", jstr(err));
+            let _ = write!(out, ",\"error_info\":{}", exit::error_info_json(err));
         }
         out.push_str("}\n");
         out
@@ -289,6 +325,17 @@ mod tests {
         assert_eq!(OutputFormat::parse("json").unwrap(), OutputFormat::Json);
         assert_eq!(OutputFormat::parse(" TeXt ").unwrap(), OutputFormat::Text);
         assert!(OutputFormat::parse("xml").is_err());
+    }
+
+    #[test]
+    fn json_alias_is_accepted_anywhere() {
+        let a = vec!["--json".to_string()];
+        assert_eq!(OutputFormat::from_args(&a).unwrap(), OutputFormat::Json);
+        let b = vec!["w".to_string(), "--json".to_string()];
+        assert_eq!(OutputFormat::from_args(&b).unwrap(), OutputFormat::Json);
+        let c = vec!["--json".into(), "--format=text".into()];
+        assert_eq!(OutputFormat::from_args(&c).unwrap(), OutputFormat::Text);
+        assert!(OutputFormat::requested_json(&a));
     }
 
     #[test]

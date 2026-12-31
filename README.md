@@ -129,6 +129,26 @@ More chips are covered by the dynamic table in `sdata.json` (currently 6 MediaTe
 
 Common options: `--mode brom|preloader|auto` selects the connection mode; `--da_x_speed <n>` sets the DA speed level; `--data-dir <path>` overrides the data directory.
 
+## Toolbox / scripting integration
+
+External tools (GUI wrappers, batch runners, MCP servers) can drive the CLI without screen-scraping:
+
+- **Discovery**: `mtkclient-rs --capabilities` (or `capabilities --json`) prints a single JSON manifest with the binary version, every command (group/risk/aliases/offline/json/json_shape), global flags, env vars, config keys, error codes and exit codes.
+- **Machine output**: `--json` (a global shorthand for `--format json`, accepted before or after the command, or `MTK_JSON=1`) makes stdout carry exactly one strict-JSON result; progress, warnings and diagnostics go to stderr.
+- **Errors**: failed envelopes include `error_info: {code, exit_code, retryable, hint}`. Process exit codes: `0` ok, `1` generic/io, `2` usage, `3` not found, `4` permission, `5` timeout, `6` conflict, `7` unsupported, `8` cancelled, `9` device, `10` security.
+- **Non-interactive runs**: pass `--non-interactive` together with `--yes` for writes; `--non-interactive` alone never reads stdin.
+- **Defaults / profiles**: `--config <file>` (or `MTK_CONFIG`) loads a TOML-subset profile (`format`, `quiet`, `threads`, `language`, `yes`, `non_interactive`, `no_color`, ...); explicit CLI flags win over the profile. `--print-config` dumps the effective configuration.
+- **Clean logs**: `--no-color` / `MTK_NO_COLOR=1` / `NO_COLOR=1` disable ANSI even on a TTY.
+
+Example profile:
+
+```toml
+[defaults]
+format = "json"
+quiet = true
+threads = 4
+```
+
 ## Data directory layout
 
 Runtime resources under `data/` (payload, DA, chip map) must sit next to the executable:

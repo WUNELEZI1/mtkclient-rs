@@ -9,6 +9,20 @@ use crate::app::cmd_avb_offline;
 use crate::system::config::AppConfig;
 use log::info;
 
+/// Append the JSON flag understood by a legacy command when the global
+/// `--json` / `--format json` switch was given before the command.
+fn args_with_json(cfg: &AppConfig, flag: &str) -> Vec<String> {
+    let mut args = cfg.cmd_args.clone();
+    if cfg.output_format == crate::output::OutputFormat::Json
+        && !args
+            .iter()
+            .any(|a| a == "--json" || a == "--format" || a.starts_with("--format="))
+    {
+        args.push(flag.to_string());
+    }
+    args
+}
+
 /// Try to handle `cmd` without touching USB/DA.
 /// Returns `None` when the command belongs to the device-connected path.
 fn dispatch_offline(cmd: &str, cfg: &AppConfig) -> Option<Result<(), Box<dyn std::error::Error>>> {
@@ -36,9 +50,8 @@ fn dispatch_offline(cmd: &str, cfg: &AppConfig) -> Option<Result<(), Box<dyn std
 
     // imgcheck — offline pre-flash image sanity check (no device connection).
     if cmd == "imgcheck" {
-        return Some(
-            crate::cmd::imgcheck::cmd_imgcheck(&cfg.cmd_args).map_err(|e| e.to_string().into()),
-        );
+        let args = args_with_json(cfg, "--json");
+        return Some(crate::cmd::imgcheck::cmd_imgcheck(&args).map_err(|e| e.to_string().into()));
     }
     // inspect — offline content-based partition role identification (no device).
     // Reads image bytes and infers function regardless of the file name.
@@ -61,14 +74,12 @@ fn dispatch_offline(cmd: &str, cfg: &AppConfig) -> Option<Result<(), Box<dyn std
     // M2.5 intent layer: read-only doctor + advisory fix. Both are intercepted
     // before USB/DA handshake and never write to a device or bypass auth.
     if cmd == "doctor" {
-        return Some(
-            crate::cmd::cmd_doctor(&cfg.cmd_args, cfg.expert).map_err(|e| e.to_string().into()),
-        );
+        let args = args_with_json(cfg, "--format=json");
+        return Some(crate::cmd::cmd_doctor(&args, cfg.expert).map_err(|e| e.to_string().into()));
     }
     if cmd == "fix" {
-        return Some(
-            crate::cmd::cmd_fix(&cfg.cmd_args, cfg.expert).map_err(|e| e.to_string().into()),
-        );
+        let args = args_with_json(cfg, "--format=json");
+        return Some(crate::cmd::cmd_fix(&args, cfg.expert).map_err(|e| e.to_string().into()));
     }
     // M1 declarative recipes: plan/dry-run/apply/status/rollback transaction engine.
     // Intercepted before handshake; apply enforces the M0 sandbox with no device I/O.
@@ -135,6 +146,14 @@ fn dispatch_offline(cmd: &str, cfg: &AppConfig) -> Option<Result<(), Box<dyn std
         })());
     }
 
+    // `capabilities` — machine-readable manifest for external toolboxes.
+    if cmd == "capabilities" {
+        return Some(
+            crate::cmd::capabilities::cmd_capabilities(&cfg.cmd_args, cfg.output_format)
+                .map_err(|e| e.to_string().into()),
+        );
+    }
+
     // `serial` — enumerate local COM ports (offline, no device handshake).
     if cmd == "serial" {
         return Some(crate::cmd::serial::cmd_serial().map_err(|e| e.to_string().into()));
@@ -148,7 +167,8 @@ fn dispatch_offline(cmd: &str, cfg: &AppConfig) -> Option<Result<(), Box<dyn std
             .position(|x| x == "--group")
             .and_then(|p| a.get(p + 1))
             .map(|s| s.as_str());
-        let json = a.iter().any(|x| x == "--json");
+        let json = a.iter().any(|x| x == "--json")
+            || cfg.output_format == crate::output::OutputFormat::Json;
         return Some(
             crate::cmd::print_commands_expert(group, json, cfg.expert)
                 .map_err(|e| e.to_string().into()),

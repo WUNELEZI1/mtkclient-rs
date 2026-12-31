@@ -147,7 +147,6 @@ pub fn parse_from(argv: Vec<String>) -> Result<Cli, ParseError> {
             }
             "--exploit" => {
                 let v = take_value(args, &mut i, inline, "--exploit")?;
-                // Accept every registry technique + CVE alias; see `exploit list`.
                 if ExploitKind::from_cli(v).is_none() {
                     return Err(ParseError(format!(
                         "Invalid --exploit argument '{v}'; use `exploit list` to list all techniques; common values: kamakiri2/carbonara/heapb8/cve-20069"
@@ -170,8 +169,6 @@ pub fn parse_from(argv: Vec<String>) -> Result<Cli, ParseError> {
             "--threads" => {
                 let v = take_value(args, &mut i, inline, "--threads")?;
                 let n = parse_typed::<usize>(v, "--threads")?;
-                // A generous upper bound prevents accidental oversubscription
-                // (e.g. `--threads 100000`) while leaving real many-core hosts usable.
                 if n > 1024 {
                     return Err(ParseError("--threads must be in 0..=1024".into()));
                 }
@@ -182,6 +179,9 @@ pub fn parse_from(argv: Vec<String>) -> Result<Cli, ParseError> {
             "--sim-chaos" => bool_flag!(sim_chaos, "--sim-chaos"),
             "--sim-chaos-seed" => typed_opt!(sim_chaos_seed, "--sim-chaos-seed", u64),
             "--max-retries" => typed_plain!(max_retries, "--max-retries", u32),
+            "--json" => bool_flag!(json, "--json"),
+            "--no-color" => bool_flag!(no_color, "--no-color"),
+            "--non-interactive" => bool_flag!(non_interactive, "--non-interactive"),
             "--format" => {
                 let v = take_value(args, &mut i, inline, "--format")?;
                 if !matches!(v.to_ascii_lowercase().as_str(), "text" | "json") {
@@ -191,7 +191,6 @@ pub fn parse_from(argv: Vec<String>) -> Result<Cli, ParseError> {
                 }
                 cli.format = Some(v.to_ascii_lowercase());
             }
-            // Unknown root flag: mirror clap's strict behavior (error, don't silently ignore).
             other => {
                 return Err(ParseError(format!("Unknown option: {other}")));
             }

@@ -33,6 +33,7 @@ pub(crate) const OFFLINE_TOKENS: &[&str] = &[
     "avb",
     "replay",
     "helpall",
+    "capabilities",
 ];
 
 /// Validate a command before DA is loaded.

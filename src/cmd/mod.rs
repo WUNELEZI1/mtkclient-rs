@@ -17,6 +17,7 @@
 pub mod argparse;
 pub mod bootimg;
 pub mod buildprop;
+pub mod capabilities;
 pub mod cli;
 pub mod cryptinfo;
 pub mod detect;

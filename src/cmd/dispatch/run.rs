@@ -21,6 +21,7 @@ pub(crate) fn run_op<O: crate::ops::Op>(
     let mut session = crate::session::RealSession::new(da, state, true);
     crate::exec::Executor::new(mode)
         .with_assume_yes(app_config.assume_yes)
+        .with_interactive(app_config.interactive)
         .execute(op, &mut session, true, log_level)?;
     Ok(())
 }

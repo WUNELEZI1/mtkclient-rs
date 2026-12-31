@@ -16,4 +16,4 @@
 
 mod label;
 
-pub use label::{Label, colors_enabled};
+pub use label::{Label, colors_enabled, disable_colors};

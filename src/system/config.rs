@@ -131,6 +131,10 @@ pub struct AppConfig {
     /// parser. Default `Text`. GUI callers set `json` to get one strict-JSON
     /// object on stdout with all progress/diagnostics on stderr.
     pub output_format: crate::output::OutputFormat,
+    /// Whether interactive confirmation prompts are allowed (stdin is a TTY and
+    /// `--non-interactive` was not passed). Dangerous operations still need
+    /// `--yes` when this is false.
+    pub interactive: bool,
 }
 
 /// Full chip configuration (mirrors Python ChipConfig + Mt6768Config)

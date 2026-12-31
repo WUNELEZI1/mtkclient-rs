@@ -98,7 +98,7 @@ pub fn run_sim(
     // `app_config.work_mode` above already reflects the CLI default (`auto`);
     // no need to inspect process argv (that broke library/test callers).
 
-    let interactive = !app_config.assume_yes && std::io::IsTerminal::is_terminal(&std::io::stdin());
+    let interactive = !app_config.assume_yes && app_config.interactive;
     let mut exec = Executor::new(mode)
         .with_assume_yes(app_config.assume_yes)
         .with_interactive(interactive);

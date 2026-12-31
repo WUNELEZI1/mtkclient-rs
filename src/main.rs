@@ -62,7 +62,8 @@ fn main() {
     // Print the top-level error with the same unified label as every other
     // diagnostic (M3) instead of Rust's default `Error: "..."` debug form.
     if let Err(e) = startup::run() {
-        eprintln!("{}", style::Label::Error.plain(&e.to_string()));
-        std::process::exit(1);
+        let msg = e.to_string();
+        eprintln!("{}", style::Label::Error.plain(&msg));
+        std::process::exit(crate::output::exit::classify(&msg).exit);
     }
 }

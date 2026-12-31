@@ -37,6 +37,17 @@ pub fn error(command: &str, message: &str, format: OutputFormat) {
     }
 }
 
+/// Emit a fatal startup/argument error in the active output format and exit
+/// with the mapped process exit code (JSON envelope on stdout in JSON mode).
+pub fn fatal(command: &str, message: &str, argv: &[String]) -> ! {
+    let json = crate::output::OutputFormat::requested_json(argv);
+    if json {
+        print!("{}", Envelope::err(command, message).render_json());
+    }
+    eprintln!("{}", Label::Error.plain(message));
+    std::process::exit(crate::output::exit::classify(message).exit);
+}
+
 /// Progress / informational line. Never corrupts the JSON stdout stream.
 pub fn progress(message: &str, format: OutputFormat) {
     match format {

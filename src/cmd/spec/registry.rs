@@ -350,6 +350,30 @@ pub static COMMANDS: &[CommandSpec] = &[
         audience: Audience::Both,
         summary: "Inspect / patch a vbmeta image offline",
     },
+    CommandSpec {
+        name: "diff",
+        aliases: &["diff-plan"],
+        group: CommandGroup::Offline,
+        risk: RiskTier::Safe,
+        audience: Audience::Developer,
+        summary: "Differential-flash index build/check/plan between image sets (offline)",
+    },
+    CommandSpec {
+        name: "preflight",
+        aliases: &["precheck"],
+        group: CommandGroup::Offline,
+        risk: RiskTier::Safe,
+        audience: Audience::Both,
+        summary: "Offline pre-flash health check report for a set of images",
+    },
+    CommandSpec {
+        name: "capabilities",
+        aliases: &["caps", "capability"],
+        group: CommandGroup::Offline,
+        risk: RiskTier::Safe,
+        audience: Audience::Both,
+        summary: "Print the machine-readable capability manifest (commands, flags, exit/error codes)",
+    },
     // --- Script ----------------------------------------------------------------
     CommandSpec {
         name: "multi",

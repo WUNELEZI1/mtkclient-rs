@@ -68,7 +68,9 @@ fn output_format(args: &[String]) -> Result<&'static str, String> {
     let mut i = 0;
     while i < args.len() {
         let a = &args[i];
-        if let Some(v) = a.strip_prefix("--format=") {
+        if a == "--json" {
+            fmt = "json";
+        } else if let Some(v) = a.strip_prefix("--format=") {
             fmt = parse_format(v)?;
         } else if a == "--format" {
             let v = args

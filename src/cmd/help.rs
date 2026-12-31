@@ -37,6 +37,11 @@ pub fn print_help() {
     println!("  --quiet_dump          quiet dump (no progress bar)");
     println!("  --usb_log             enable USB traffic trace log (writes usb_debug.log)");
     println!("  --no_elevate          skip administrator rights check");
+    println!("  --json / --format json  one strict-JSON envelope on stdout (toolbox-safe)");
+    println!("  --no-color            disable ANSI colors (also NO_COLOR / MTK_NO_COLOR)");
+    println!("  --non-interactive     never prompt on stdin (writes still require --yes)");
+    println!("  --config <file>       load defaults from a config file (keys: --capabilities)");
+    println!("  --capabilities        print the machine-readable manifest and exit");
     println!("  --expert              reveal full command details and developer commands");
     println!(
         "                              (also set MTK_EXPERT=1; help is filtered by audience otherwise)"
@@ -253,6 +258,30 @@ pub(crate) const EXTENDED_OPTIONS: &[(&str, &str)] = &[
         "list local COM / serial devices (VID:PID + MTK signature)",
     ),
     ("helpall", "print this extended-options cheat sheet"),
+    (
+        "capabilities",
+        "JSON manifest: commands, flags, env, config keys, exit/error codes",
+    ),
+    (
+        "--json",
+        "shorthand for --format json (accepted before or after the command)",
+    ),
+    (
+        "--print-config",
+        "dump the effective resolved configuration and exit",
+    ),
+    (
+        "--config <FILE>",
+        "load defaults from a TOML-subset config file (or MTK_CONFIG)",
+    ),
+    (
+        "--no-color",
+        "disable ANSI colors (also NO_COLOR / MTK_NO_COLOR)",
+    ),
+    (
+        "--non-interactive",
+        "never prompt on stdin; dangerous writes need explicit --yes",
+    ),
     ("--log_file <FILE>", "tee all logs to a file (append mode)"),
     ("--usb_log", "USB traffic trace log (usb_debug.log)"),
     (

@@ -23,12 +23,15 @@ pub(super) fn dispatch_printgpt(
     let mode = crate::core::plan::Mode::parse(mode_label(app_config))
         .unwrap_or(crate::core::plan::Mode::Auto);
     let mut session = crate::session::RealSession::new(da, state, true);
-    crate::exec::Executor::new(mode).execute(
-        &crate::ops::printgpt::PrintGptOp,
-        &mut session,
-        true,
-        log_level,
-    )?;
+    crate::exec::Executor::new(mode)
+        .with_assume_yes(app_config.assume_yes)
+        .with_interactive(app_config.interactive)
+        .execute(
+            &crate::ops::printgpt::PrintGptOp,
+            &mut session,
+            true,
+            log_level,
+        )?;
     Ok(())
 }
 

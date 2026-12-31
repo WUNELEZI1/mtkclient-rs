@@ -59,12 +59,22 @@ impl Label {
 /// Force a global color mode (test-only hook; `None` restores env+TTY behavior).
 #[cfg(test)]
 pub fn set_force_color(on: Option<bool>) {
+    set_color_mode(on);
+}
+
+/// Set the global color mode: `Some(true/false)` forces on/off, `None` = auto.
+pub fn set_color_mode(on: Option<bool>) {
     let v = match on {
         None => 0,
         Some(true) => 1,
         Some(false) => 2,
     };
     COLOR_MODE.store(v, Ordering::Relaxed);
+}
+
+/// Force colors off for the rest of the process (`--no-color` / `MTK_NO_COLOR`).
+pub fn disable_colors() {
+    set_color_mode(Some(false));
 }
 
 /// Whether ANSI colors should be emitted right now.

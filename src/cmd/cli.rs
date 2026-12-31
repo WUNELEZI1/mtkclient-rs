@@ -90,6 +90,12 @@ pub struct Cli {
     /// Machine-readable output format (`text` default, `json` for GUI/scripts).
     /// Also accepted after the command inside `args`; resolved in `AppConfig`.
     pub format: Option<String>,
+    /// Shorthand for `--format json` (global, may appear before or after the command).
+    pub json: bool,
+    /// Disable ANSI colors even on a TTY (`--no-color` / `MTK_NO_COLOR=1`).
+    pub no_color: bool,
+    /// Never prompt on stdin; dangerous operations require an explicit `--yes`.
+    pub non_interactive: bool,
     /// Command arguments.
     pub args: Vec<String>,
 }
@@ -134,13 +140,22 @@ impl Cli {
             sim_chaos_seed: None,
             max_retries: 3,
             format: None,
+            json: false,
+            no_color: false,
+            non_interactive: false,
             args: Vec::new(),
         }
     }
 
+    /// Parse an argv slice without exiting; the caller decides how to report errors.
+    pub fn try_parse_from(argv: Vec<String>) -> Result<Self, String> {
+        super::argparse::parse_from(argv).map_err(|e| e.to_string())
+    }
+
     /// Parse an argv slice (`argv[0]` included), replacing `clap::Parser::parse_from`.
+    #[allow(dead_code)]
     pub fn parse_from(argv: Vec<String>) -> Self {
-        match super::argparse::parse_from(argv) {
+        match Self::try_parse_from(argv) {
             Ok(cli) => cli,
             Err(e) => {
                 eprintln!(
@@ -181,7 +196,15 @@ impl Cli {
                 .command
                 .as_deref()
                 .map(|c| super::spec::canonicalize_ref(c).to_string()),
-            cmd_args: cli.args.clone(),
+            cmd_args: {
+                let mut args = cli.args.clone();
+                if resolved_output_format(cli).is_json() {
+                    // `--json` is global: once folded into output_format it must not
+                    // reach command parsers that would treat it as an unknown option.
+                    args.retain(|a| a != "--json");
+                }
+                args
+            },
             // Global switches may be swallowed by the args positional; accept both.
             assume_yes: cli.yes || has_flag(&cli.args, "--yes"),
             sim_state: cli
@@ -217,16 +240,47 @@ impl Cli {
                         .and_then(|v| v.parse().ok())
                 })
                 .map(|n| n.max(1)),
-            // Root `--format` (resolved by argparse), swallowed args, then env.
-            output_format: cli
-                .format
-                .clone()
-                .or_else(|| arg_value(&cli.args, "--format"))
-                .or_else(|| std::env::var("MTK_FORMAT").ok())
-                .and_then(|v| crate::output::OutputFormat::parse(&v).ok())
-                .unwrap_or_default(),
+            output_format: resolved_output_format(cli),
+            interactive: !(cli.non_interactive || has_flag(&cli.args, "--non-interactive"))
+                && std::io::IsTerminal::is_terminal(&std::io::stdin()),
         }
     }
+}
+
+/// Resolve the effective output format once: root `--format`/`--json`, then
+/// flags after the command, then `MTK_JSON` / `MTK_FORMAT`, then text.
+fn resolved_output_format(cli: &Cli) -> crate::output::OutputFormat {
+    use crate::output::OutputFormat;
+    if let Some(f) = cli
+        .format
+        .as_deref()
+        .and_then(|v| OutputFormat::parse(v).ok())
+    {
+        return f;
+    }
+    if cli.json {
+        return OutputFormat::Json;
+    }
+    if let Some(v) = arg_value(&cli.args, "--format")
+        && let Ok(f) = OutputFormat::parse(&v)
+    {
+        return f;
+    }
+    if let Ok(f) = OutputFormat::from_args(&cli.args)
+        && f.is_json()
+    {
+        return f;
+    }
+    if std::env::var("MTK_JSON")
+        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+        .unwrap_or(false)
+    {
+        return OutputFormat::Json;
+    }
+    std::env::var("MTK_FORMAT")
+        .ok()
+        .and_then(|v| OutputFormat::parse(&v).ok())
+        .unwrap_or_default()
 }
 
 /// Look up a boolean switch (`--flag`) among the positional arguments.
