@@ -220,13 +220,16 @@ fn run_inner(
     let app_config = cli.to_config();
 
     let progress_raw = app_config.progress.clone();
-    let progress_mode = match progress_raw.as_deref() {
+    let mut progress_mode = match progress_raw.as_deref() {
         Some(v) => match crate::progress_event::parse_progress_mode(v) {
             Ok(m) => m,
             Err(e) => crate::output::emit::fatal("cli", &format!("argument error: {e}"), &argv),
         },
         None => crate::progress_event::ProgressMode::Text,
     };
+    if cli.quiet_dump {
+        progress_mode = crate::progress_event::ProgressMode::None;
+    }
     crate::progress_event::set_progress_mode(progress_mode);
 
     if print_config {
@@ -258,6 +261,7 @@ fn run_inner(
     let anti_analysis = debugger_attached && !cfg!(debug_assertions);
     if anti_analysis {
         eprintln!("[MAIN] debugger session detected: verbose diagnostic output disabled.");
+        crate::progress_event::set_progress_mode(crate::progress_event::ProgressMode::None);
     }
     let effective_usb_log = cli.usb_log && !anti_analysis;
 

@@ -176,6 +176,14 @@ pub fn cmd_diagpack(args: &[String], cfg: &AppConfig) -> Result<(), String> {
             .map_err(|e| format!("diagpack: read trace {trace_path}: {e}"))?;
         files.push(("trace.jsonl".into(), data));
         trace_included = true;
+    } else {
+        // No external trace supplied: include the in-process ring log so the
+        // bundle still carries diagnostics from this run.
+        let ring = crate::app::log_ring::to_jsonl();
+        if !ring.is_empty() {
+            files.push(("trace.jsonl".into(), ring.into_bytes()));
+            trace_included = true;
+        }
     }
     files.sort_by(|a, b| a.0.cmp(&b.0));
 

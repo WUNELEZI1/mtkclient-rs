@@ -181,6 +181,28 @@ fn no_color_emits_no_ansi_and_progress_json_streams_events() {
         "no progress event: {e}"
     );
     assert!(e.contains("\"event\":\"done\""), "no done event: {e}");
+
+    let quiet = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--progress",
+            "json",
+            "--quiet_dump",
+            "--sim",
+            "v5-clean",
+            "--yes",
+            "r",
+            "boot_a",
+            dir.join("boot2.img").to_str().unwrap(),
+        ],
+    );
+    assert!(quiet.status.success(), "{}", text(&quiet));
+    assert!(
+        !stderr(&quiet).contains("\"event\""),
+        "quiet_dump must suppress progress events: {}",
+        stderr(&quiet)
+    );
 }
 
 #[test]
