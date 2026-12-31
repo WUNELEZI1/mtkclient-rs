@@ -18,7 +18,7 @@
 
 use super::transport::BromTransport;
 use crate::da::loader::header::DaRegion;
-use crate::system::config::ChipConfig;
+use crate::system::config::{ChipConfig, TargetConfig};
 use std::sync::{Arc, Mutex};
 
 /// DA file pre-parse state shared with the background parser thread:
@@ -35,6 +35,17 @@ pub struct Preloader {
     pub da_parsed: Option<ParsedDaState>,
     /// User-specified DA file path (--da); defaults to the built-in path when empty
     pub da_path: String,
+    /// Cached target-config from BROM `0xD8` (avoids a duplicate query later).
+    pub target_config: Option<TargetConfig>,
+    /// BROM `GET_BL_VER` (0xFE) response byte.
+    pub bl_ver: Option<u8>,
+    /// BROM `GET_VERSION` (0xFF) response byte.
+    pub brom_ver: Option<u8>,
+    /// BROM `GET_HW_SW_VER` (0xFC) response: 4 big-endian u16 words
+    /// (hw_sub_code, hw_ver, sw_ver, extra), matching mtkclient `>HHHH`.
+    pub hw_sw_ver: Option<[u16; 4]>,
+    /// BROM `GET_HW_SUB_CODE` (0xDB) response, when available.
+    pub hw_sub_code: Option<u16>,
 }
 
 impl Preloader {
@@ -46,6 +57,11 @@ impl Preloader {
             brom_initialized: false,
             da_parsed: None,
             da_path: String::new(),
+            target_config: None,
+            bl_ver: None,
+            brom_ver: None,
+            hw_sw_ver: None,
+            hw_sub_code: None,
         }
     }
 }

@@ -25,6 +25,8 @@ impl Preloader {
         }
 
         // chip is already set in init() step 2, so do not call it again
-        Ok(TargetConfig::from_raw(target_config))
+        let cfg = TargetConfig::from_raw(target_config);
+        self.target_config = Some(cfg);
+        Ok(cfg)
     }
 }

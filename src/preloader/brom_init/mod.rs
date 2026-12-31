@@ -32,46 +32,9 @@ const POST_FLUSH_TIMEOUT_MS: u64 = 5000;
 const WDT_MAGIC: u32 = 0x22000000;
 
 pub(crate) mod init;
+mod sync;
 
 impl Preloader {
-    /// BROM sync sequence (FE, FF, FC)
-    /// Brings the device to a ready state after a handshake or exploit
-    pub fn sync_brom(&mut self) -> Result<(), String> {
-        trace!("Starting the BROM sync sequence...");
-
-        // 1. BROM sync: FE is not echoed verbatim (reference log: write FE → read 0x03)
-        self.device
-            .write(&[0xFE])
-            .map_err(|e| format!("BROM sync FE write: {}", e))?;
-        let mut fe_resp = [0u8; 1];
-        self.device
-            .read_exact(&mut fe_resp)
-            .map_err(|e| format!("BROM sync FE read: {}", e))?;
-        trace!("BROM sync FE response: 0x{:02X}", fe_resp[0]);
-
-        // 2. BROM FF: echo(0xFF) -> read the response
-        self.device
-            .write(&[0xFF])
-            .map_err(|e| format!("BROM FF write: {}", e))?;
-        let mut ff_resp = [0u8; 1];
-        self.device
-            .read_exact(&mut ff_resp)
-            .map_err(|e| format!("BROM FF read: {}", e))?;
-        trace!("BROM FF response: 0x{:02X}", ff_resp[0]);
-
-        // 3. BROM FC: echo(0xFC) -> read 8 bytes of HW info
-        if !self.echo_1byte(0xFC)? {
-            return Err("BROM FC echo mismatch".into());
-        }
-        let mut hw_info = [0u8; 8];
-        self.device
-            .read_exact(&mut hw_info)
-            .map_err(|e| format!("BROM read hw_info: {}", e))?;
-        trace!("BROM HW info (FC) OK: {:02X?}", hw_info);
-
-        Ok(())
-    }
-
     /// Full init: handshake + disable watchdog + read device info (BROM mode)
     pub fn init(&mut self) -> Result<bool, String> {
         // 1. Handshake
@@ -90,7 +53,10 @@ impl Preloader {
         // 2.4 Read the HW Subcode: some chips combine it with hw_code to tell same-family variants apart.
         // Failure does not block init (some old chips lack 0xDB); the input buffer is then flushed to avoid stale data.
         match self.get_hw_subcode() {
-            Ok(subcode) => trace!("HW subcode: {:04X}", subcode),
+            Ok(subcode) => {
+                self.hw_sub_code = Some(subcode);
+                trace!("HW subcode: {:04X}", subcode);
+            }
             Err(e) => trace!("HW subcode read failed (ignored): {}", e),
         }
         self.flush_input();

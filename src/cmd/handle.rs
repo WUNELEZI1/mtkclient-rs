@@ -83,8 +83,14 @@ pub fn handle_command(
             return Ok(());
         }
 
-        // 1. Get the target config to decide whether a bypass is needed
-        let has_security = match da.preloader.get_target_config() {
+        // 1. Get the target config to decide whether a bypass is needed. Use the
+        // cached value from Preloader::init when present (mtkclient stores
+        // target_config once) so a real device is not queried twice.
+        let cached = da.preloader.target_config;
+        let has_security = match cached
+            .ok_or(())
+            .or_else(|_| da.preloader.get_target_config())
+        {
             Ok(cfg) => {
                 info!("{}", cfg.format_info());
                 if cfg.requires_auth() {
