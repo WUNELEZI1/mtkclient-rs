@@ -183,10 +183,12 @@ fn tools_json() -> String {
         if i > 0 {
             out.push(',');
         }
+        let offline = crate::cmd::capabilities::OFFLINE.contains(&spec.name);
         let desc = format!(
-            "[{} / {}] {}",
+            "[{} / {} / {}] {}",
             spec.group.token(),
             spec.risk.token(),
+            if offline { "offline" } else { "device" },
             spec.summary
         );
         out.push_str(&format!(

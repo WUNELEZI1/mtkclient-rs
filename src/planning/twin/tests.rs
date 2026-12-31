@@ -141,3 +141,44 @@ fn block_size_is_bounded() {
     assert!(validate_block_size(511).is_err());
     assert!(validate_block_size(MAX_BLOCK_SIZE + 1).is_err());
 }
+
+#[test]
+fn streaming_diff_matches_in_memory_across_off_by_one_sizes() {
+    let dir = tmp("prop");
+    let mut seed = 0x1234_5678_9ABC_DEF0u64;
+    let mut next = || {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (seed >> 33) as usize
+    };
+    for size in [0usize, 1, 511, 512, 513, 1023, 1024, 4097, 10000] {
+        let old: Vec<u8> = (0..size).map(|i| (i % 251) as u8).collect();
+        let mut new = old.clone();
+        // Flip random bytes and occasionally grow/shrink by a few bytes.
+        for _ in 0..4 {
+            if !new.is_empty() {
+                let pos = next() % new.len();
+                new[pos] ^= 0x5A;
+            }
+        }
+        if size % 3 == 0 {
+            new.extend_from_slice(&[1, 2, 3]);
+        }
+        let base_p = dir.join(format!("b_{size}.bin"));
+        let new_p = dir.join(format!("n_{size}.bin"));
+        let out_p = dir.join(format!("o_{size}.bin"));
+        std::fs::write(&base_p, &old).unwrap();
+        std::fs::write(&new_p, &new).unwrap();
+        let (mem_spans, mem_changed) = diff_spans(&old, &new, 512);
+        let diff = diff_files(Some(&base_p), &new_p, 512).unwrap();
+        assert_eq!(diff.spans, mem_spans, "spans size={size}");
+        assert_eq!(diff.changed_bytes, mem_changed, "bytes size={size}");
+        assert_eq!(diff.old_size, old.len() as u64);
+        assert_eq!(diff.new_size, new.len() as u64);
+        let (_, _, sha) = apply_files(Some(&base_p), &new_p, &out_p, 512).unwrap();
+        assert_eq!(std::fs::read(&out_p).unwrap(), new);
+        assert_eq!(sha.len(), 64);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

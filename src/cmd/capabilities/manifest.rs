@@ -98,6 +98,11 @@ pub const GLOBAL_FLAGS: &[(&str, &str, &str)] = &[
         "flag",
         "disable ANSI colors (also honours NO_COLOR)",
     ),
+    (
+        "--progress",
+        "text|json|none",
+        "progress output: ANSI bar, NDJSON events on stderr, or silent",
+    ),
     ("--log", "1..3", "log level: 1=INFO 2=DEBUG 3=TRACE"),
     ("--log_file", "FILE", "tee all logs to a file (append)"),
     (

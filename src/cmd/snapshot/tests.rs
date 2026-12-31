@@ -126,3 +126,35 @@ fn full_snapshot_and_growing_delta_bundle_round_trip() {
     assert_eq!(std::fs::read(&out2).unwrap(), new);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn identical_base_yields_empty_delta_and_wrong_base_is_rejected() {
+    let dir = std::env::temp_dir().join(format!("mtk_snap_same_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let img = dir.join("img.bin");
+    let data = vec![0x5Au8; 4096];
+    std::fs::write(&img, &data).unwrap();
+    let bundle = dir.join("b");
+    let args: Vec<String> = vec![
+        "create".into(),
+        img.to_string_lossy().to_string(),
+        "--out".into(),
+        bundle.to_string_lossy().to_string(),
+        "--base".into(),
+        img.to_string_lossy().to_string(),
+    ];
+    create(&args, &positionals(&args), OutputFormat::Text).unwrap();
+    let (m, raw) = load_bundle(&bundle).unwrap();
+    assert_eq!(m.chunks.len(), 0);
+    assert!(raw.is_empty());
+    let out = dir.join("out.bin");
+    reconstruct_to_file(&m, &bundle, Some(&img), &out).unwrap();
+    assert_eq!(std::fs::read(&out).unwrap(), data);
+
+    // A different base must be rejected by hash verification.
+    let other = dir.join("other.bin");
+    std::fs::write(&other, vec![0u8; 4096]).unwrap();
+    assert!(reconstruct_to_file(&m, &bundle, Some(&other), &dir.join("bad.bin")).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}

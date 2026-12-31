@@ -33,6 +33,7 @@ pub fn manifest_json() -> String {
         std::env::consts::ARCH
     );
     out.push_str("\"envelope\":{\"schema_version\":1,\"stdout\":\"single strict-JSON object\",\"stderr\":\"progress, warnings and diagnostics\"},");
+    out.push_str("\"serve\":{\"protocols\":[\"jsonl\",\"jsonrpc-2.0\",\"mcp\"],\"methods\":[\"ping\",\"capabilities\",\"command\",\"initialize\",\"tools/list\",\"tools/call\",\"shutdown\"],\"batch\":true},");
 
     out.push_str("\"commands\":[");
     for (i, spec) in COMMANDS.iter().enumerate() {

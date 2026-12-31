@@ -517,3 +517,47 @@ fn serve_reports_command_failures_as_structured_errors() {
         lines[2]
     );
 }
+#[test]
+fn sim_cli_write_then_read_round_trip_with_persistent_state() {
+    let dir = fresh_dir();
+    let state = dir.join("state.bin");
+    let img = dir.join("payload.img");
+    let out = dir.join("readback.img");
+    let payload: Vec<u8> = (0..16384).map(|i| (i % 253) as u8).collect();
+    std::fs::write(&img, &payload).unwrap();
+
+    let write = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--sim",
+            "v5-clean",
+            "--sim-state",
+            state.to_str().unwrap(),
+            "--yes",
+            "w",
+            "boot_a",
+            img.to_str().unwrap(),
+        ],
+    );
+    assert!(write.status.success(), "{}", text(&write));
+
+    let read = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--sim",
+            "v5-clean",
+            "--sim-state",
+            state.to_str().unwrap(),
+            "--yes",
+            "r",
+            "boot_a",
+            out.to_str().unwrap(),
+        ],
+    );
+    assert!(read.status.success(), "{}", text(&read));
+    let back = std::fs::read(&out).unwrap();
+    assert!(back.len() >= payload.len());
+    assert_eq!(&back[..payload.len()], payload.as_slice());
+}

@@ -172,6 +172,10 @@ fn run_inner(
              fix <symptom> = advisory recipe (never executes writes); \
              help <group> --expert = full developer list."
         );
+        println!(
+            "Toolbox: --capabilities (JSON manifest); serve (JSON-RPC/MCP); \
+             twin / snapshot / devdb / diagpack; --progress json (NDJSON events)."
+        );
         return Ok(());
     }
 
