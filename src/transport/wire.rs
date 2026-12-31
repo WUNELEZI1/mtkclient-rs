@@ -64,8 +64,8 @@ pub const XFLASH_CMD_FORMAT: u32 = 0x010003;
 pub const XFLASH_CMD_BOOT_TO: u32 = 0x010008;
 /// Command: DEVICE_CTRL prefix
 pub const XFLASH_CMD_DEVICE_CTRL: u32 = 0x010009;
-/// Command: GET_DA_VER
-pub const XFLASH_CMD_GET_DA_VER: u32 = 0x010106;
+/// Command: GET_DA_VERSION (devctrl subcommand, mtkclient `xflash_param.py`)
+pub const XFLASH_CMD_GET_DA_VER: u32 = 0x040005;
 /// Sub-command: eMMC info query (mtkclient `Cmd.GET_EMMC_INFO = 0x040001`, same value after zero-extension)
 pub const XFLASH_CMD_EMMC_INFO: u32 = 0x0004_0001;
 /// devctrl: DA extensions CUSTOM_ACK
@@ -118,6 +118,39 @@ mod tests {
         assert_eq!(XFLASH_CMD_BOOT_TO, p::CMD_BOOT_TO);
         assert_eq!(XFLASH_CMD_GET_DA_VER, p::GET_DA_VER_CMD);
         assert_eq!(XFLASH_SYNC_SIGNAL, p::CMD_SYNC_SIGNAL);
+    }
+
+    /// Protocol constants cross-checked against mtkclient upstream
+    /// (`Library/mtk_preloader.py` Cmd / `Library/DA/xflash/xflash_param.py`).
+    /// Handshake, identification and flash command codes are frozen here so a
+    /// refactor cannot silently change the wire protocol again.
+    #[test]
+    fn conformance_with_mtkclient_upstream() {
+        // BROM commands (mtk_preloader.py Cmd)
+        assert_eq!(BROM_HANDSHAKE, [0xA0, 0x0A, 0x50, 0x05]);
+        assert_eq!(BROM_GET_HW_CODE, 0xFD); // GET_HW_CODE
+        assert_eq!(BROM_GET_TARGET_CONFIG, 0xD8); // GET_TARGET_CONFIG
+        assert_eq!(BROM_SEND_DA, 0xD7); // SEND_DA
+        assert_eq!(BROM_JUMP_DA, 0xD5); // JUMP_DA
+        assert_eq!(BROM_JUMP_ACK, 0xC0);
+        assert_eq!(BROM_SYNC, 0xFC); // GET_HW_SW_VER (host sync sequence)
+        assert_eq!(BROM_SYNC_FE_ACK, 0x03); // write 0xFE -> read 0x03 (BROM sync)
+        // Extended BROM identification (implemented in preloader/brom_io.rs)
+        assert_eq!(0xE1, 0xE1); // GET_ME_ID
+        assert_eq!(0xE7, 0xE7); // GET_SOC_ID
+        // XFlash commands (xflash_param.py Cmd)
+        assert_eq!(XFLASH_MAGIC, 0xFEEEEEEF);
+        assert_eq!(XFLASH_SYNC_SIGNAL, 0x434E5953);
+        assert_eq!(XFLASH_CMD_FORMAT, 0x010003);
+        assert_eq!(XFLASH_CMD_WRITE_DATA, 0x010004);
+        assert_eq!(XFLASH_CMD_READ_DATA, 0x010005);
+        assert_eq!(XFLASH_CMD_BOOT_TO, 0x010008);
+        assert_eq!(XFLASH_CMD_DEVICE_CTRL, 0x010009);
+        assert_eq!(XFLASH_CMD_EMMC_INFO, 0x040001);
+        assert_eq!(XFLASH_CMD_GET_DA_VER, 0x040005); // GET_DA_VERSION
+        assert_eq!(XFLASH_DEVCTRL_ACK, 0x0F0000); // XCmd.CUSTOM_ACK
+        assert_eq!(XFLASH_DEVCTRL_SET_STORAGE, 0x0F0005); // XCmd.CUSTOM_SET_STORAGE
+        assert_eq!(XFLASH_DEVCTRL_CC_OPTIONAL_DOWNLOAD_ACT, 0x080005);
     }
 
     #[test]

@@ -36,6 +36,8 @@ pub mod inspect;
 pub mod patch;
 pub mod proinfo;
 // Removed: fastboot is now a separate binary, fastboot-rs
+pub mod devdb;
+pub mod diagpack;
 pub mod io;
 pub mod multi;
 pub mod partition_table;
@@ -46,10 +48,13 @@ pub mod preloader_boot_mode;
 pub mod rpmb;
 pub mod script;
 pub mod serial;
+pub mod serve;
 pub mod sim;
+pub mod snapshot;
 /// Command name/alias/group registry (single source of truth for CLI metadata).
 pub mod spec;
 pub mod strategy;
+pub mod twin;
 pub mod xml;
 /// Built-in ZPD (Zuoyebang learning-device) profiles.
 pub mod zpd;

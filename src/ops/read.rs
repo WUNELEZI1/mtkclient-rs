@@ -47,6 +47,8 @@ impl Op for ReadOp {
             self.part, span.addr, span.size, self.out
         );
 
+        let progress = crate::progress::ProgressBar::new(span.size);
+        progress.set_message(format!("reading {} @ 0x{:X}", self.part, span.addr));
         let tmp = format!("{}.part", self.out);
         let mut file = std::fs::File::create(&tmp)
             .map_err(|e| format!("Failed to create temp file {}: {}", tmp, e))?;
@@ -68,6 +70,7 @@ impl Op for ReadOp {
             file.write_all(&chunk)
                 .map_err(|e| format!("Failed to write {}: {}", tmp, e))?;
             done += take;
+            progress.set_position(done);
             if done >= next_report && done < span.size {
                 info!(
                     "  Read {:.1} MiB / {:.1} MiB",
@@ -81,6 +84,7 @@ impl Op for ReadOp {
         drop(file);
         std::fs::rename(&tmp, &self.out)
             .map_err(|e| format!("Failed to commit target file {}: {}", self.out, e))?;
+        progress.finish_with_message(format!("read {} ({} bytes)", self.out, done));
         info!("Done: {} ({} bytes)", self.out, done);
 
         Ok(OpOutcome {

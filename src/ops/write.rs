@@ -118,12 +118,16 @@ impl Op for WriteOp {
             short: 0,
         };
 
+        let progress = crate::progress::ProgressBar::new(total);
+        progress.set_message(format!("writing {} @ 0x{:X}", self.part, span.addr));
+        progress.set_position(start);
         let file = self.file.clone();
         let part = self.part.clone();
         let mut last_persisted = start;
         let mut res =
             ctx.session
                 .write_stream(span.addr, &mut padded, total, start, &mut |written| {
+                    progress.set_position(written);
                     if written - last_persisted >= PERSIST_INTERVAL {
                         // Count only device-confirmed bytes, so prefetched but unwritten data is not included.
                         if let Err(e) = tracker.borrow_mut().sync_from_file(&file, written) {
@@ -181,6 +185,7 @@ impl Op for WriteOp {
         }
         res = Ok(());
         res?;
+        progress.finish_with_message(format!("wrote {} ({} bytes)", self.part, total));
 
         // Read-back verify covering the whole image range, including the part written before resuming.
         // Always verify on resume: `.resume` only says where the last write stopped, not that the data is still there

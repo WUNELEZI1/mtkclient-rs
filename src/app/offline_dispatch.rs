@@ -146,6 +146,43 @@ fn dispatch_offline(cmd: &str, cfg: &AppConfig) -> Option<Result<(), Box<dyn std
         })());
     }
 
+    // `serve --sim <spec>` — offline simulation JSON-RPC/MCP server.
+    if cmd == "serve" && cfg.sim.is_some() {
+        return Some(crate::cmd::serve::cmd_serve(cfg).map_err(|e| e.to_string().into()));
+    }
+
+    // `twin` — offline digital-twin preview and incremental-flash planning.
+    if cmd == "twin" {
+        return Some(
+            crate::cmd::twin::cmd_twin(&cfg.cmd_args, cfg.output_format)
+                .map_err(|e| e.to_string().into()),
+        );
+    }
+
+    // `snapshot` — delta backup bundle create/verify/restore.
+    if cmd == "snapshot" {
+        return Some(
+            crate::cmd::snapshot::cmd_snapshot(&cfg.cmd_args, cfg.output_format)
+                .map_err(|e| e.to_string().into()),
+        );
+    }
+
+    // `devdb` — local device fingerprint catalog.
+    if cmd == "devdb" {
+        return Some(
+            crate::cmd::devdb::cmd_devdb(&cfg.cmd_args, cfg.output_format)
+                .map_err(|e| e.to_string().into()),
+        );
+    }
+
+    // `diagpack` — reproducible diagnostic bundle.
+    if cmd == "diagpack" {
+        return Some(
+            crate::cmd::diagpack::cmd_diagpack(&cfg.cmd_args, cfg)
+                .map_err(|e| e.to_string().into()),
+        );
+    }
+
     // `capabilities` — machine-readable manifest for external toolboxes.
     if cmd == "capabilities" {
         return Some(

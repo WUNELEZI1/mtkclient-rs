@@ -92,7 +92,7 @@ impl VirtualDevice {
             }
             wire::XFLASH_CMD_GET_DA_VER => {
                 self.push_status(0);
-                self.push_packet(wire::XFLASH_TYPE_FLOW, &0x0000_0107u32.to_le_bytes());
+                self.push_packet(wire::XFLASH_TYPE_FLOW, b"MTK_SIM_DA_V5\x00");
                 self.push_status(0);
             }
             wire::XFLASH_DEVCTRL_ACK => {

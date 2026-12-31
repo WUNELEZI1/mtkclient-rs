@@ -248,6 +248,12 @@ pub fn handle_command(
         return Ok(());
     }
 
+    if cmd == "serve" {
+        super::serve::run_device_serve(da, app_config, log_level)
+            .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
+        return Ok(());
+    }
+
     if cmd == "multi" {
         super::multi::cmd_multi(da, args, app_config, log_level)?;
         return Ok(());

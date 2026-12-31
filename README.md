@@ -149,6 +149,30 @@ quiet = true
 threads = 4
 ```
 
+## Toolbox server, diagnostics & incremental tooling
+
+Beyond one-shot commands, the binary ships offline tooling for automation and recovery:
+
+- **`serve` (JSON-RPC / MCP)** — long-lived stdin/stdout server. One JSON request per line (`{"id":1,"command":"doctor","args":["--format","json"]}`); supports JSON-RPC 2.0 (`method:"command"`, `capabilities`, `ping`, `shutdown`) and MCP (`initialize`, `tools/list`, `tools/call`). On a real device the server runs on the already-connected DA session (handshake/DA upload once per process). With `--sim <spec>` every request runs the simulator against a persistent state file.
+- **`twin plan|apply`** — digital-twin preview: diff a base device dump against a firmware directory at block granularity, emit changed byte spans, estimated write time, disk-space/risk classification (`safe`/`high`/`irreversible`) and verify incremental apply offline.
+- **`snapshot create|verify|restore|info`** — delta backup bundles (`manifest.mtk` + `manifest.json` + `data.bin`): create from an image (optionally against a base image), verify every chunk with SHA-256, restore/rollback offline.
+- **`devdb record|list|import|path`** — local JSONL device fingerprint catalog (hw_code/hw_sub/chip + preloader/DA SHA-256) with offline merge of community catalogs.
+- **`diagpack --out <dir|bundle.tar>`** — reproducible support bundle: capability manifest, effective config, optional trace JSONL, hashes and reproduction commands. Write to a directory or a single `.tar`.
+- **`--progress json`** — machine-readable NDJSON progress events on stderr (`start`/`progress`/`done` with position/total/percent/speed) alongside the classic ANSI bar (`text`) or silence (`none`).
+
+### Protocol conformance
+
+The wire constants and connection flow are pinned by a conformance test against
+[mtkclient](https://github.com/bkerler/mtkclient) upstream (`Library/mtk_preloader.py`,
+`Library/DA/xflash/xflash_param.py`): BROM handshake `A0 0A 50 05`, `GET_HW_CODE=0xFD`,
+`GET_TARGET_CONFIG=0xD8`, `SEND_DA=0xD7`, `JUMP_DA=0xD5`, `GET_ME_ID=0xE1`, `GET_SOC_ID=0xE7`,
+XFlash magic `0xFEEEEEEF`, `FORMAT/WRITE_DATA/READ_DATA/BOOT_TO/DEVICE_CTRL`, `GET_EMMC_INFO=0x040001`,
+`GET_DA_VERSION=0x040005` (corrected from the non-standard `0x010106`), `CUSTOM_ACK=0x0F0000`,
+`CUSTOM_SET_STORAGE=0x0F0005`, `CC_OPTIONAL_DOWNLOAD_ACT=0x080005`. Field
+endianness (big-endian BROM HW-code/target-config, little-endian XFlash headers)
+was cross-checked against mtkclient upstream and the GeekFlashCore/GeekFlashTool
+protocol notes. The test lives in `src/transport/wire.rs` and runs on every `cargo test`.
+
 ## Data directory layout
 
 Runtime resources under `data/` (payload, DA, chip map) must sit next to the executable:

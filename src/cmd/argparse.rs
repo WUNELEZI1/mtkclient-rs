@@ -1,22 +1,11 @@
 //! Zero-dependency CLI argument parser (replaces `clap` derive).
 //!
-//! It deliberately reproduces the exact semantics the project relied on:
-//!
 //! - Root flags are parsed **only before** the first positional token (the
 //!   command). Everything after the command goes into `Cli::args` verbatim,
-//!   including tokens that look like `--flag` (clap's
-//!   `allow_hyphen_values = true` on the trailing `Vec<String>`). This is the
-//!   single most important behavior: `system::config::AppConfig::from_cli`
-//!   relies on it and explicitly re-reads `--yes`/`--sim-state`/`--exploit`
-//!   from `args`. Changing it would silently break those switches.
-//! - `--flag value` and `--flag=value` are both accepted.
-//! - Boolean switches take no value; a bare `--flag` sets them true.
-//! - Typed values (`u8`/`u32`/`u64`/`usize`) are parsed with a clear error.
-//! - Defaults mirror the old `#[arg(default_value_t = ...)]` attributes.
-//!
-//! `--help` / `-h` / `--version` are handled by `main` before this parser runs,
-//! so there is no help/usage rendering here (matching the previous effective
-//! behavior).
+//!   including tokens that look like `--flag`. `AppConfig::from_cli` relies on
+//!   this and re-reads `--yes`/`--sim-state`/`--exploit` from `args`.
+//! - `--flag value` and `--flag=value` are both accepted; boolean switches
+//!   take no value; typed values are parsed with a clear error.
 
 use super::cli::{Cli, ExploitKind};
 
@@ -180,6 +169,16 @@ pub fn parse_from(argv: Vec<String>) -> Result<Cli, ParseError> {
             "--sim-chaos-seed" => typed_opt!(sim_chaos_seed, "--sim-chaos-seed", u64),
             "--max-retries" => typed_plain!(max_retries, "--max-retries", u32),
             "--json" => bool_flag!(json, "--json"),
+            "--progress" => {
+                let v = take_value(args, &mut i, inline, "--progress")?;
+                if !matches!(
+                    v.to_ascii_lowercase().as_str(),
+                    "text" | "json" | "jsonl" | "none"
+                ) {
+                    return Err(ParseError("--progress must be text|json|none".into()));
+                }
+                cli.progress = Some(v.to_ascii_lowercase());
+            }
             "--no-color" => bool_flag!(no_color, "--no-color"),
             "--non-interactive" => bool_flag!(non_interactive, "--non-interactive"),
             "--format" => {

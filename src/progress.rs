@@ -8,6 +8,7 @@
 //! logs/piped output (mirrors indicatif's TTY detection).
 
 use crate::color::Colorize;
+use crate::progress_event::{ProgressMode, current_mode, emit_event};
 use crate::util::display_width;
 use std::io::Write;
 use std::sync::{Arc, Mutex};
@@ -29,6 +30,7 @@ struct BarState {
     hidden: bool,
     finished: bool,
     spinner: u64,
+    last_emit: Option<Instant>,
 }
 
 impl BarState {
@@ -59,41 +61,7 @@ impl BarState {
     }
 }
 
-/// Progress bar style (replaces `indicatif::ProgressStyle`).
-///
-/// `with_template` returns `Result` to keep the call-site chain working
-/// (`ProgressStyle::with_template(t).unwrap().progress_chars("█▓░")`).
-pub struct ProgressStyle {
-    template: String,
-    pchars: [char; 3],
-}
-
-impl ProgressStyle {
-    pub fn with_template(template: &str) -> Result<Self, &'static str> {
-        Ok(Self {
-            template: template.to_string(),
-            pchars: ['█', '▓', '░'],
-        })
-    }
-
-    /// Safe fallback for callers using a static template. `with_template`
-    /// currently never fails, so this is only a defensive default that keeps
-    /// call sites panic-free if validation is introduced later.
-    pub fn default_bar() -> Self {
-        Self {
-            template: String::new(),
-            pchars: ['█', '▓', '░'],
-        }
-    }
-
-    pub fn progress_chars(mut self, chars: &str) -> Self {
-        let mut it = chars.chars();
-        if let (Some(a), Some(b), Some(c)) = (it.next(), it.next(), it.next()) {
-            self.pchars = [a, b, c];
-        }
-        self
-    }
-}
+pub use crate::progress_event::ProgressStyle;
 
 /// Lightweight progress bar (replaces `indicatif::ProgressBar`).
 #[derive(Clone)]
@@ -115,6 +83,7 @@ impl ProgressBar {
                 hidden: true,
                 finished: false,
                 spinner: 0,
+                last_emit: None,
             })),
         }
     }
@@ -132,6 +101,7 @@ impl ProgressBar {
                 hidden: false,
                 finished: false,
                 spinner: 0,
+                last_emit: None,
             })),
         }
     }
@@ -146,7 +116,7 @@ impl ProgressBar {
     pub fn set_message(&self, msg: impl Into<String>) {
         if let Ok(mut s) = self.inner.lock() {
             s.message = msg.into();
-            self.draw(&s);
+            self.draw(&mut s);
         }
     }
 
@@ -154,7 +124,7 @@ impl ProgressBar {
         if let Ok(mut s) = self.inner.lock() {
             s.position = pos;
             s.spinner = s.spinner.wrapping_add(1);
-            self.draw(&s);
+            self.draw(&mut s);
         }
     }
 
@@ -162,13 +132,24 @@ impl ProgressBar {
         if let Ok(mut s) = self.inner.lock() {
             s.message = msg.into();
             s.finished = true;
-            self.finalize(&s);
+            self.finalize(&mut s);
         }
     }
 
     pub fn finish_and_clear(&self) {
         if let Ok(mut s) = self.inner.lock() {
             s.finished = true;
+            if current_mode() == ProgressMode::Json {
+                emit_event(
+                    "done",
+                    &s.message,
+                    s.position,
+                    s.total,
+                    s.start.elapsed().as_millis() as u64,
+                    s.hidden,
+                );
+                return;
+            }
             let hidden = s.hidden;
             if hidden || !stderr_is_console() {
                 return;
@@ -183,13 +164,41 @@ impl ProgressBar {
         if let Ok(mut s) = self.inner.lock() {
             s.message = msg.into();
             s.finished = true;
-            self.finalize(&s);
+            self.finalize(&mut s);
         }
     }
 
     /// Renders the current state on the same stderr line (carriage return overwrite,
     /// history not cleared).
-    fn draw(&self, s: &BarState) {
+    fn draw(&self, s: &mut BarState) {
+        match current_mode() {
+            ProgressMode::None => return,
+            ProgressMode::Json => {
+                if s.hidden || s.finished {
+                    return;
+                }
+                // Throttle to ~8 events/sec unless the bar completed.
+                let now = Instant::now();
+                let due = s
+                    .last_emit
+                    .map(|t| now.duration_since(t) >= Duration::from_millis(120))
+                    .unwrap_or(true)
+                    || (s.total > 0 && s.position >= s.total);
+                if due {
+                    s.last_emit = Some(now);
+                    emit_event(
+                        "progress",
+                        &s.message,
+                        s.position,
+                        s.total,
+                        s.start.elapsed().as_millis() as u64,
+                        s.hidden,
+                    );
+                }
+                return;
+            }
+            ProgressMode::Text => {}
+        }
         if s.hidden || s.finished || !stderr_is_console() {
             return;
         }
@@ -205,7 +214,18 @@ impl ProgressBar {
     }
 
     /// Finish rendering: clear the progress line and print the final message on its own line.
-    fn finalize(&self, s: &BarState) {
+    fn finalize(&self, s: &mut BarState) {
+        if current_mode() == ProgressMode::Json {
+            emit_event(
+                "done",
+                &s.message,
+                s.position,
+                s.total,
+                s.start.elapsed().as_millis() as u64,
+                s.hidden,
+            );
+            return;
+        }
         if s.hidden || !stderr_is_console() {
             return;
         }
@@ -457,4 +477,5 @@ unsafe extern "system" {
         lpConsoleScreenBufferInfo: *mut CONSOLE_SCREEN_BUFFER_INFO,
     ) -> i32;
     fn GetConsoleMode(hConsoleHandle: *mut std::ffi::c_void, lpMode: *mut u32) -> i32;
+
 }

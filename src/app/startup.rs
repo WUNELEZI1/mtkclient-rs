@@ -33,7 +33,10 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         raw_argv.retain(|a| a != "--print-config");
     }
     let json_mode = crate::output::OutputFormat::requested_json(&raw_argv)
-        || raw_argv.iter().skip(1).any(|a| a == "--capabilities");
+        || raw_argv
+            .iter()
+            .skip(1)
+            .any(|a| a == "--capabilities" || a == "serve");
     if json_mode
         || raw_argv.iter().skip(1).any(|a| a == "--no-color")
         || std::env::var("MTK_NO_COLOR")
@@ -95,8 +98,14 @@ fn run_inner(
 
     // Machine-readable mode: the banner and all diagnostics go to stderr so
     // stdout carries exactly one strict-JSON object.
-    // Print the version banner (stderr in JSON mode — never pollute stdout)
-    banner::print_banner(json_mode);
+    // Print the version banner (stderr in JSON mode — never pollute stdout).
+    // `MTK_NO_BANNER=1` silences it (used by child processes of `serve`).
+    let no_banner = std::env::var("MTK_NO_BANNER")
+        .map(|v| matches!(v.as_str(), "1" | "true" | "yes"))
+        .unwrap_or(false);
+    if !no_banner {
+        banner::print_banner(json_mode);
+    }
 
     // Root `--capabilities`: print the machine-readable manifest and exit.
     if argv.iter().skip(1).any(|a| a == "--capabilities") {
@@ -202,6 +211,19 @@ fn run_inner(
     }
 
     let app_config = cli.to_config();
+
+    let progress_raw = cli
+        .progress
+        .clone()
+        .or_else(|| std::env::var("MTK_PROGRESS").ok());
+    let progress_mode = match progress_raw.as_deref() {
+        Some(v) => match crate::progress_event::parse_progress_mode(v) {
+            Ok(m) => m,
+            Err(e) => crate::output::emit::fatal("cli", &format!("argument error: {e}"), &argv),
+        },
+        None => crate::progress_event::ProgressMode::Text,
+    };
+    crate::progress_event::set_progress_mode(progress_mode);
 
     if print_config {
         return crate::cmd::capabilities::print_effective(

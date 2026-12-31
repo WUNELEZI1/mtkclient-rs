@@ -26,15 +26,15 @@ impl<'a> DAXFlash<'a> {
     /// Note: USB high-speed reconnect (`try_usb_high_speed_reconnect`, two-stage HS→FS fallback) is an independent
     /// optional optimization triggered explicitly by the caller after DA loading; it is not done here.
     pub(crate) fn reinit(&mut self) -> Result<(), String> {
-        // Heartbeat: GET_CHIP_ID (confirm DA is alive)
+        // Heartbeat: GET_DA_VERSION (confirm DA is alive, mirroring mtkclient `get_da_version`)
         match self.send_devctrl(GET_DA_VER_CMD, None) {
-            Ok(data) if data.len() >= 10 => {
-                let hw_code = u16::from_le_bytes([data[0], data[1]]);
-                info!("  chip HW code: 0x{:04X}", hw_code);
+            Ok(data) if !data.is_empty() => {
+                let ver = String::from_utf8_lossy(&data);
+                info!("  DA version: {}", ver.trim_end_matches('\0').trim());
             }
-            Ok(_) => trace!("[reinit] GET_DA_VER_CMD returned no data"),
+            Ok(_) => trace!("[reinit] GET_DA_VERSION returned no data"),
             Err(e) => trace!(
-                "[reinit] GET_DA_VER_CMD failed (possibly unsupported): {}",
+                "[reinit] GET_DA_VERSION failed (possibly unsupported): {}",
                 e
             ),
         }

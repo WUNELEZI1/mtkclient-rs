@@ -72,6 +72,19 @@ impl OutputFormat {
         matches!(self, Self::Json)
     }
 
+    /// Resolve the format for a command that parses its own args: an explicit
+    /// `--format` / `--json` after the command wins, otherwise the root value.
+    pub fn resolve_local(args: &[String], root: OutputFormat) -> Result<Self, String> {
+        if args
+            .iter()
+            .any(|a| a == "--format" || a.starts_with("--format=") || a == "--json")
+        {
+            Self::from_args(args)
+        } else {
+            Ok(root)
+        }
+    }
+
     /// Whether the raw argument list (anywhere, before or after the command)
     /// asks for JSON output. Invalid `--format` values are ignored here; the
     /// command parser reports them precisely. `MTK_JSON=1` / `MTK_FORMAT` are

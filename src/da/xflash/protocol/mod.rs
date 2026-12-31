@@ -63,7 +63,9 @@ pub const GET_PKT_LEN: u32 = 0x040007; // get packet length
 pub const SET_PKT_LEN: u32 = 0x040008;
 
 // --- Other commands ---
-pub const GET_DA_VER_CMD: u32 = 0x010106; // get DA version/chip info
+/// GET_DA_VERSION devctrl subcommand (mtkclient `xflash_param.py`: 0x040005).
+/// Earlier revisions used 0x010106, which is not present in any DA command table.
+pub const GET_DA_VER_CMD: u32 = 0x040005;
 
 // --- DA extended boot address ---
 pub const DA_EXT_BOOT_ADDR: u32 = 0x4FFF0000;

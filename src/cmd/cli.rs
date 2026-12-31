@@ -96,6 +96,8 @@ pub struct Cli {
     pub no_color: bool,
     /// Never prompt on stdin; dangerous operations require an explicit `--yes`.
     pub non_interactive: bool,
+    /// Progress output mode (`text` default, `json`/`jsonl` NDJSON events on stderr, `none`).
+    pub progress: Option<String>,
     /// Command arguments.
     pub args: Vec<String>,
 }
@@ -143,6 +145,7 @@ impl Cli {
             json: false,
             no_color: false,
             non_interactive: false,
+            progress: None,
             args: Vec::new(),
         }
     }
@@ -207,6 +210,11 @@ impl Cli {
             },
             // Global switches may be swallowed by the args positional; accept both.
             assume_yes: cli.yes || has_flag(&cli.args, "--yes"),
+            sim: cli
+                .sim
+                .clone()
+                .or_else(|| arg_value(&cli.args, "--sim"))
+                .or_else(|| arg_value(&cli.args, "--port")),
             sim_state: cli
                 .sim_state
                 .clone()

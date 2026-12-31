@@ -100,6 +100,8 @@ pub struct AppConfig {
     pub cmd_args: Vec<String>,
     /// Skip confirmation for dangerous operations (`--yes`)
     pub assume_yes: bool,
+    /// Offline simulation preset/profile (`--sim` / `--port mock://...`).
+    pub sim: Option<String>,
     /// Simulated flash state file (`--sim-state`)
     pub sim_state: Option<String>,
     /// Chaos simulation (`--sim-chaos`): random packet loss / silence / transient timeouts / bit flips

@@ -282,6 +282,30 @@ pub(crate) const EXTENDED_OPTIONS: &[(&str, &str)] = &[
         "--non-interactive",
         "never prompt on stdin; dangerous writes need explicit --yes",
     ),
+    (
+        "--progress <MODE>",
+        "progress output: text (bar) | json (NDJSON events) | none",
+    ),
+    (
+        "twin plan|apply",
+        "offline preview: changed spans, time estimate, per-partition risk",
+    ),
+    (
+        "snapshot create|verify|restore",
+        "delta backup bundle with SHA-256 verification and rollback",
+    ),
+    (
+        "devdb record|list|import",
+        "local device fingerprint catalog (hw_code + preloader/DA hashes)",
+    ),
+    (
+        "diagpack --out <dir|bundle.tar>",
+        "reproducible diagnostic bundle for bug reports",
+    ),
+    (
+        "serve [--sim <SPEC>]",
+        "line-delimited JSON / JSON-RPC / MCP server reusing one DA session",
+    ),
     ("--log_file <FILE>", "tee all logs to a file (append mode)"),
     ("--usb_log", "USB traffic trace log (usb_debug.log)"),
     (

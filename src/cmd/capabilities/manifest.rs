@@ -32,6 +32,11 @@ pub const OFFLINE: &[&str] = &[
     "helpall",
     "doctor",
     "fix",
+    "twin",
+    "snapshot",
+    "devdb",
+    "diagpack",
+    "serve",
 ];
 
 /// Commands that can emit a strict-JSON envelope when asked with `--json` /
@@ -50,6 +55,10 @@ pub const JSON_NATIVE: &[&str] = &[
     "telemetry",
     "zpd",
     "strategy",
+    "twin",
+    "snapshot",
+    "devdb",
+    "diagpack",
 ];
 
 /// Global flags accepted before the command (some also work after it).
@@ -204,7 +213,7 @@ fn json_shape(name: &str) -> &'static str {
         "doctor" | "fix" => "report",
         "imgcheck" | "commands" => "array",
         "capabilities" | "inspect" | "patch" | "recipe" | "remote" | "cases" | "telemetry"
-        | "zpd" | "strategy" => "envelope",
+        | "zpd" | "strategy" | "twin" | "snapshot" | "devdb" | "diagpack" => "envelope",
         _ => "none",
     }
 }

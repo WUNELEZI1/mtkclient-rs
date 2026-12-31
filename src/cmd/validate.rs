@@ -34,6 +34,11 @@ pub(crate) const OFFLINE_TOKENS: &[&str] = &[
     "replay",
     "helpall",
     "capabilities",
+    "twin",
+    "snapshot",
+    "devdb",
+    "diagpack",
+    "serve",
 ];
 
 /// Validate a command before DA is loaded.
@@ -43,7 +48,8 @@ pub(crate) fn validate_command(
     args: &[String],
 ) -> Result<(), Box<dyn std::error::Error>> {
     match cmd {
-        "printgpt" | "dumppreloader" | "adb" | "fs_shell" | "frp" | "boot" | "proinfo" => {}
+        "printgpt" | "dumppreloader" | "adb" | "fs_shell" | "frp" | "boot" | "proinfo"
+        | "serve" => {}
         "rpmb" => {
             if args.is_empty() {
                 return Err("Usage: mtkclient rpmb info|init|set-key|read|write".into());
