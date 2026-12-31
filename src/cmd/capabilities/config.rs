@@ -35,6 +35,10 @@ pub fn print_effective(
         ("yes".to_string(), Json::b(cfg.assume_yes)),
         ("interactive".to_string(), Json::b(cfg.interactive)),
         ("no_color".to_string(), Json::b(cli.no_color)),
+        (
+            "progress".to_string(),
+            Json::s(cfg.progress.clone().unwrap_or_else(|| "text".into())),
+        ),
         ("mode".to_string(), Json::s(mode)),
         (
             "da".to_string(),

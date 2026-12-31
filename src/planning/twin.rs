@@ -1,8 +1,7 @@
 //! Offline digital-twin planning and incremental-flash diffing.
 //!
-//! Compares an existing device image directory (`--base`) with a target
-//! firmware directory (`--new`) block by block, producing per-partition
-//! changed byte spans, an estimated write time, disk-space accounting and a
+//! Compares a base image directory with a target firmware directory block by
+//! block, producing per-partition changed spans, time/space estimates and a
 //! risk classification. Pure file I/O + hashing; no device access.
 
 use crate::crypto::hash::Sha256;
@@ -77,7 +76,7 @@ pub struct TwinPlan {
     pub warnings: Vec<String>,
 }
 
-/// Level of a partition name.
+/// Risk level + notes for a partition name.
 pub fn classify_risk(name: &str) -> (TwinRisk, Vec<String>) {
     let base = name.to_ascii_lowercase();
     let stem = base.split('_').next().unwrap_or(&base);
@@ -174,11 +173,8 @@ pub struct FileDiff {
     pub new_size: u64,
 }
 
-/// Streaming comparison of two files at `block_size` granularity.
-///
-/// Only one block per side is held in memory, so multi-GB partitions are
-/// supported without loading the whole image. Returns
-/// `(spans, changed_bytes, total_blocks, new_sha256, old_size, new_size)`.
+/// Streaming comparison of two files at `block_size` granularity (one block
+/// per side in memory, so multi-GB partitions are supported).
 pub fn diff_files(
     old_path: Option<&Path>,
     new_path: &Path,
@@ -256,9 +252,9 @@ pub fn diff_files(
     })
 }
 
-/// Streaming incremental apply: copies `base` (if any) to `out`, then writes
-/// only the changed spans from `new`, and finally verifies `out == new` byte
-/// for byte using a bounded buffer. Returns `(spans, bytes_written, sha256)`.
+/// Streaming incremental apply: copies `base` (if any) to `out`, writes only
+/// changed spans, then verifies `out == new` bounded-memory. Returns
+/// `(spans, bytes_written, sha256)`.
 pub fn apply_files(
     base_path: Option<&Path>,
     new_path: &Path,
@@ -270,6 +266,8 @@ pub fn apply_files(
     let new_len = std::fs::metadata(new_path)
         .map_err(|e| format!("stat {}: {e}", new_path.display()))?
         .len();
+    let progress = crate::progress::ProgressBar::new(new_len);
+    progress.set_message(format!("twin apply {}", new_path.display()));
     let (spans, written) = match base_path.filter(|p| p.exists()) {
         Some(base) => {
             let base_len = std::fs::metadata(base)
@@ -299,6 +297,7 @@ pub fn apply_files(
                 .open(out_path)
                 .map_err(|e| e.to_string())?;
             let mut buf = vec![0u8; bs];
+            let mut applied = 0u64;
             for sp in &spans {
                 new_file
                     .seek(SeekFrom::Start(sp.offset))
@@ -316,11 +315,14 @@ pub fn apply_files(
                         .write_all(&buf[..take])
                         .map_err(|e| e.to_string())?;
                     remaining -= take as u64;
+                    applied += take as u64;
+                    progress.set_position(applied);
                 }
             }
             (spans, bytes)
         }
         None => {
+            progress.set_position(0);
             std::fs::copy(new_path, out_path).map_err(|e| {
                 format!("copy {} -> {}: {e}", new_path.display(), out_path.display())
             })?;
@@ -333,6 +335,7 @@ pub fn apply_files(
             )
         }
     };
+    progress.finish_with_message(format!("applied {written} byte(s)"));
     // Bounded-memory verification: chunked byte comparison.
     let mut a = std::fs::File::open(out_path).map_err(|e| format!("open out: {e}"))?;
     let mut b = std::fs::File::open(new_path).map_err(|e| format!("open new: {e}"))?;
@@ -399,8 +402,7 @@ pub fn plan_dirs(
     }
 
     use rayon::prelude::*;
-    // Partitions are independent; diff them in parallel on the CPU pool while
-    // keeping the sorted directory order (rayon's indexed collect preserves it).
+    // Partitions are independent; diff in parallel, keeping sorted order.
     let partitions: Vec<PartitionPlan> = names
         .into_par_iter()
         .map(|(name, new_path)| -> Result<PartitionPlan, String> {
@@ -466,8 +468,7 @@ pub fn plan_dirs(
     })
 }
 
-/// Apply only the changed blocks from `new` onto a copy of `base` (or an empty
-/// buffer when `base` is missing), returning the patched image.
+/// Apply changed blocks from `new` onto a copy of `base` in memory (tests).
 #[allow(dead_code)]
 pub fn apply_spans(base: &[u8], new: &[u8], block_size: usize) -> Result<(Vec<u8>, u64), String> {
     if new.len() < base.len() {

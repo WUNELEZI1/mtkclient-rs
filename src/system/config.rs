@@ -100,6 +100,8 @@ pub struct AppConfig {
     pub cmd_args: Vec<String>,
     /// Skip confirmation for dangerous operations (`--yes`)
     pub assume_yes: bool,
+    /// Data directory override (`--data-dir`, passed by the GUI).
+    pub data_dir: Option<String>,
     /// Offline simulation preset/profile (`--sim` / `--port mock://...`).
     pub sim: Option<String>,
     /// Simulated flash state file (`--sim-state`)

@@ -297,6 +297,7 @@ mod tests {
             command: Some("diagpack".into()),
             cmd_args: vec![],
             assume_yes: false,
+            data_dir: None,
             sim: None,
             sim_state: None,
             sim_chaos: false,

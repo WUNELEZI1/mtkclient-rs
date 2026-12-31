@@ -45,6 +45,37 @@ fn build_sim_runner(
     if cfg.expert {
         global.push("--expert".to_string());
     }
+    // Propagate resolved connection/performance options so child commands
+    // behave like a direct CLI invocation with the same global flags.
+    if let Some(dd) = cfg.data_dir.as_deref().filter(|s| !s.is_empty()) {
+        global.extend(["--data-dir".to_string(), dd.to_string()]);
+    }
+    if let Some(da) = cfg.da_path.as_deref().filter(|s| !s.is_empty()) {
+        global.extend(["--da".to_string(), da.to_string()]);
+    }
+    if let Some(pre) = cfg.preloader_path.as_deref().filter(|s| !s.is_empty()) {
+        global.extend(["--preloader".to_string(), pre.to_string()]);
+    }
+    let mode = match cfg.work_mode {
+        crate::system::config::WorkMode::Brom => Some("brom"),
+        crate::system::config::WorkMode::Preloader => Some("preloader"),
+        crate::system::config::WorkMode::Auto => None,
+    };
+    if let Some(m) = mode {
+        global.extend(["--mode".to_string(), m.to_string()]);
+    }
+    if let Some(skip) = cfg.skip_partitions.as_deref().filter(|s| !s.is_empty()) {
+        global.extend(["--skip".to_string(), skip.to_string()]);
+    }
+    if cfg.max_retries != 3 {
+        global.extend(["--max-retries".to_string(), cfg.max_retries.to_string()]);
+    }
+    if let Some(n) = cfg.threads {
+        global.extend(["--threads".to_string(), n.to_string()]);
+    }
+    if cfg.da_x_speed != 3 {
+        global.extend(["--da_x_speed".to_string(), cfg.da_x_speed.to_string()]);
+    }
     Ok((crate::serve::ChildRunner { exe, global }, auto_state))
 }
 

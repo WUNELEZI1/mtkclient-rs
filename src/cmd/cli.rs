@@ -212,6 +212,7 @@ impl Cli {
             },
             // Global switches may be swallowed by the args positional; accept both.
             assume_yes: cli.yes || has_flag(&cli.args, "--yes"),
+            data_dir: cli.data_dir.clone(),
             sim: cli
                 .sim
                 .clone()

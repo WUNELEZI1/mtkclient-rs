@@ -12,6 +12,7 @@
 /// All recognised keys and the CLI flag each one maps to (for help/manifest).
 pub const CONFIG_KEYS: &[(&str, &str)] = &[
     ("format", "--format text|json"),
+    ("progress", "--progress text|json|none"),
     ("log", "--log 1..3"),
     ("threads", "--threads 0..1024"),
     ("max_retries", "--max-retries N"),
@@ -241,6 +242,15 @@ pub fn to_argv(entries: &[(String, String)]) -> Result<Vec<String>, String> {
                 let n = parse_u32(key, value, 1, 3)?;
                 pair(&mut out, "--log", &n.to_string());
             }
+            "progress" => {
+                let v = value.to_ascii_lowercase();
+                if !matches!(v.as_str(), "text" | "json" | "jsonl" | "none") {
+                    return Err(format!(
+                        "key `progress` expects text|json|none, got `{value}`"
+                    ));
+                }
+                pair(&mut out, "--progress", &v);
+            }
             "threads" => {
                 let n = parse_u32(key, value, 0, 1024)?;
                 pair(&mut out, "--threads", &n.to_string());
@@ -357,6 +367,11 @@ mod tests {
         assert!(joined.contains("--language zh-CN"), "{joined}");
 
         assert!(to_argv(&[("format".into(), "xml".into())]).is_err());
+        assert_eq!(
+            to_argv(&[("progress".into(), "json".into())]).unwrap(),
+            vec!["--progress".to_string(), "json".to_string()]
+        );
+        assert!(to_argv(&[("progress".into(), "xml".into())]).is_err());
         assert!(to_argv(&[("log".into(), "9".into())]).is_err());
         assert!(to_argv(&[("threads".into(), "2000".into())]).is_err());
         assert!(to_argv(&[("quiet".into(), "maybe".into())]).is_err());
