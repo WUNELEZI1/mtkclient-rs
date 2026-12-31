@@ -1,0 +1,457 @@
+//! Black-box tests for toolbox-facing features: capability manifest, unified
+//! JSON contract, config profiles, serve/MCP server, twin, snapshot, devdb,
+//! diagpack and progress events. All offline.
+
+use crate::mock_device::{fresh_dir, run_clean_in, stderr, stdout, text};
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+fn run_serve(cwd: &std::path::PathBuf, args: &[&str], input: &str) -> std::process::Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mtkclient-rs"))
+        .args(args)
+        .current_dir(cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn mtkclient-rs");
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    drop(child.stdin.take());
+    child.wait_with_output().expect("wait serve")
+}
+
+#[test]
+fn capabilities_manifest_is_machine_readable_and_lists_new_commands() {
+    let out = run_clean_in(&fresh_dir(), &["--no_elevate", "--capabilities"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let s = stdout(&out);
+    assert!(s.starts_with('{'), "manifest must start with JSON: {s}");
+    for needle in [
+        "\"name\":\"twin\"",
+        "\"name\":\"snapshot\"",
+        "\"name\":\"devdb\"",
+        "\"name\":\"diagpack\"",
+        "\"name\":\"serve\"",
+        "\"code\":\"timeout\"",
+        "\"exit_codes\":",
+        "\"config_keys\":",
+        "\"json_shape\":\"envelope\"",
+    ] {
+        assert!(s.contains(needle), "manifest missing {needle}: {s}");
+    }
+    assert!(!s.contains("mtkclient-rs v0.1"), "banner leaked: {s}");
+    assert!(
+        stderr(&out).contains("mtkclient-rs v"),
+        "banner should be stderr"
+    );
+
+    let cmd = run_clean_in(&fresh_dir(), &["capabilities", "--json"]);
+    assert!(cmd.status.success());
+    assert!(stdout(&cmd).contains("\"command\":\"capabilities\""));
+}
+
+#[test]
+fn unknown_command_fails_fast_with_json_error_and_exit_code_two() {
+    let out = run_clean_in(&fresh_dir(), &["--json", "--no_elevate", "printgp"]);
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+    let s = stdout(&out);
+    assert!(s.contains("\"status\":\"error\""), "{s}");
+    assert!(s.contains("\"code\":\"usage\""), "{s}");
+    assert!(s.contains("\"exit_code\":2"), "{s}");
+    assert!(s.contains("did you mean: printgpt"), "{s}");
+}
+
+#[test]
+fn json_survives_invalid_format_errors() {
+    let out = run_clean_in(
+        &fresh_dir(),
+        &["--json", "--no_elevate", "--format", "nope", "printgpt"],
+    );
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out));
+    let s = stdout(&out);
+    assert!(s.starts_with('{'), "expected JSON envelope, got: {s}");
+    assert!(s.contains("\"error_info\""), "{s}");
+}
+
+#[test]
+fn config_profile_sets_defaults_and_cli_wins() {
+    let dir = fresh_dir();
+    let cfg = dir.join("mtk.toml");
+    std::fs::write(
+        &cfg,
+        "[defaults]\nformat = \"json\"\nthreads = 2\nquiet = true\n",
+    )
+    .unwrap();
+    let out = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--config",
+            cfg.to_str().unwrap(),
+            "--print-config",
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let s = stdout(&out);
+    assert!(s.contains("\"format\":\"json\""), "{s}");
+    assert!(s.contains("\"threads\":2"), "{s}");
+    assert!(s.contains("\"quiet\":true"), "{s}");
+
+    // Explicit CLI flag overrides the profile.
+    let out2 = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--config",
+            cfg.to_str().unwrap(),
+            "--threads",
+            "7",
+            "--format",
+            "text",
+            "--print-config",
+        ],
+    );
+    assert!(out2.status.success(), "{}", text(&out2));
+    let s2 = stdout(&out2);
+    // CLI `--format text` overrides the profile, so --print-config renders text.
+    assert!(s2.contains("threads = 7"), "{s2}");
+    assert!(s2.contains("format = \"text\""), "{s2}");
+    assert!(!s2.contains("format = \"json\""), "{s2}");
+
+    // Missing config is a hard error with usage exit code.
+    let bad = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--config",
+            "/nonexistent/mtk.toml",
+            "telemetry",
+            "status",
+        ],
+    );
+    assert_eq!(bad.status.code(), Some(2), "{}", text(&bad));
+}
+
+#[test]
+fn no_color_emits_no_ansi_and_progress_json_streams_events() {
+    let dir = fresh_dir();
+    let out = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--no-color",
+            "--capabilities",
+            "--format",
+            "text",
+        ],
+    );
+    assert!(out.status.success());
+    assert!(!stdout(&out).contains('\u{1b}'), "ANSI leaked");
+
+    let prog = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--progress",
+            "json",
+            "--sim",
+            "v5-clean",
+            "--yes",
+            "r",
+            "boot_a",
+            dir.join("boot.img").to_str().unwrap(),
+        ],
+    );
+    assert!(prog.status.success(), "{}", text(&prog));
+    let e = stderr(&prog);
+    assert!(
+        e.contains("\"event\":\"progress\""),
+        "no progress event: {e}"
+    );
+    assert!(e.contains("\"event\":\"done\""), "no done event: {e}");
+}
+
+#[test]
+fn non_interactive_write_without_yes_is_refused() {
+    let dir = fresh_dir();
+    let img = dir.join("boot.img");
+    std::fs::write(&img, vec![0xAAu8; 4096]).unwrap();
+    let out = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--non-interactive",
+            "--sim",
+            "v5-clean",
+            "w",
+            "boot_a",
+            img.to_str().unwrap(),
+        ],
+    );
+    assert!(!out.status.success(), "{}", text(&out));
+    let all = text(&out).to_lowercase();
+    assert!(all.contains("confirm") || all.contains("--yes"), "{all}");
+}
+
+#[test]
+fn twin_plan_and_apply_cli_round_trip() {
+    let dir = fresh_dir();
+    let base = dir.join("base");
+    let new = dir.join("new");
+    std::fs::create_dir_all(&base).unwrap();
+    std::fs::create_dir_all(&new).unwrap();
+    let old: Vec<u8> = (0..8192).map(|i| (i % 251) as u8).collect();
+    let mut newer = old.clone();
+    newer[2048..3072].fill(0xAA);
+    std::fs::write(base.join("boot_a.img"), &old).unwrap();
+    std::fs::write(new.join("boot_a.img"), &newer).unwrap();
+    std::fs::write(new.join("logo.img"), vec![7u8; 1024]).unwrap();
+
+    let plan = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--json",
+            "twin",
+            "plan",
+            "--base",
+            base.to_str().unwrap(),
+            "--new",
+            new.to_str().unwrap(),
+            "--block-size",
+            "512",
+        ],
+    );
+    assert!(plan.status.success(), "{}", text(&plan));
+    let s = stdout(&plan);
+    assert!(s.contains("\"action\":\"incremental\""), "{s}");
+    assert!(s.contains("\"offset\":2048"), "{s}");
+    assert!(s.contains("\"risk\":\"high\""), "{s}");
+
+    let out_img = dir.join("patched.img");
+    let apply = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--json",
+            "twin",
+            "apply",
+            "--base",
+            base.join("boot_a.img").to_str().unwrap(),
+            "--new",
+            new.join("boot_a.img").to_str().unwrap(),
+            "--out",
+            out_img.to_str().unwrap(),
+            "--block-size",
+            "512",
+        ],
+    );
+    assert!(apply.status.success(), "{}", text(&apply));
+    assert!(stdout(&apply).contains("\"verified\":true"));
+    assert_eq!(std::fs::read(&out_img).unwrap(), newer);
+}
+
+#[test]
+fn snapshot_cli_create_verify_restore_round_trip() {
+    let dir = fresh_dir();
+    let base = dir.join("base.img");
+    let new = dir.join("new.img");
+    let bundle = dir.join("bundle");
+    let restored = dir.join("restored.img");
+    let old: Vec<u8> = (0..4096).map(|i| (i % 97) as u8).collect();
+    let mut newer = old.clone();
+    newer[1024..1536].fill(0x5A);
+    std::fs::write(&base, &old).unwrap();
+    std::fs::write(&new, &newer).unwrap();
+
+    let create = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--json",
+            "snapshot",
+            "create",
+            new.to_str().unwrap(),
+            "--base",
+            base.to_str().unwrap(),
+            "--out",
+            bundle.to_str().unwrap(),
+            "--block-size",
+            "512",
+        ],
+    );
+    assert!(create.status.success(), "{}", text(&create));
+    assert!(stdout(&create).contains("\"delta\":true"));
+    assert_eq!(std::fs::read(bundle.join("data.bin")).unwrap().len(), 512);
+
+    let verify = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--json",
+            "snapshot",
+            "verify",
+            bundle.to_str().unwrap(),
+            "--base",
+            base.to_str().unwrap(),
+        ],
+    );
+    assert!(verify.status.success(), "{}", text(&verify));
+    assert!(stdout(&verify).contains("\"valid\":true"));
+
+    let restore = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--json",
+            "snapshot",
+            "restore",
+            bundle.to_str().unwrap(),
+            "--base",
+            base.to_str().unwrap(),
+            "--out",
+            restored.to_str().unwrap(),
+        ],
+    );
+    assert!(restore.status.success(), "{}", text(&restore));
+    assert_eq!(std::fs::read(&restored).unwrap(), newer);
+
+    // Missing base must fail verification without panicking.
+    let missing = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "snapshot",
+            "verify",
+            bundle.to_str().unwrap(),
+        ],
+    );
+    assert!(!missing.status.success());
+}
+
+#[test]
+fn devdb_record_list_and_diagpack_bundle() {
+    let dir = fresh_dir();
+    let db = dir.join("devdb.jsonl");
+    let pre = dir.join("preloader.bin");
+    std::fs::write(&pre, b"preloader-data").unwrap();
+    let rec = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--json",
+            "devdb",
+            "record",
+            "--chip",
+            "mt6768",
+            "--hw-code",
+            "0x707",
+            "--preloader",
+            pre.to_str().unwrap(),
+            "--db",
+            db.to_str().unwrap(),
+        ],
+    );
+    assert!(rec.status.success(), "{}", text(&rec));
+    assert!(stdout(&rec).contains("\"added\":1"));
+    let list = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--json",
+            "devdb",
+            "list",
+            "--hw-code",
+            "0x0707",
+            "--db",
+            db.to_str().unwrap(),
+        ],
+    );
+    assert!(list.status.success(), "{}", text(&list));
+    assert!(stdout(&list).contains("\"count\":1"), "{}", stdout(&list));
+
+    let tar = dir.join("bundle.tar");
+    let pack = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--json",
+            "diagpack",
+            "--out",
+            tar.to_str().unwrap(),
+        ],
+    );
+    assert!(pack.status.success(), "{}", text(&pack));
+    let bytes = std::fs::read(&tar).unwrap();
+    assert_eq!(bytes.len() % 512, 0);
+    assert!(
+        bytes.windows(13).any(|w| w == b"manifest.json"),
+        "tar missing manifest"
+    );
+    assert!(!stdout(&pack).contains("mtkclient-rs v"), "banner in JSON");
+}
+
+#[test]
+fn serve_jsonl_and_mcp_reuse_one_session() {
+    let dir = fresh_dir();
+    let input = concat!(
+        "{\"id\":1,\"command\":\"ping\"}\n",
+        "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\"}}\n",
+        "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n",
+        "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/list\"}\n",
+        "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"doctor\",\"arguments\":{\"args\":[\"--format=json\"]}}}\n",
+        "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"shutdown\"}\n"
+    );
+    let out = run_serve(&dir, &["--no_elevate", "--sim", "v5-clean", "serve"], input);
+    assert!(out.status.success(), "{}", text(&out));
+    let s = stdout(&out);
+    let lines: Vec<&str> = s.lines().collect();
+    assert_eq!(lines.len(), 5, "unexpected response count: {s}");
+    for line in &lines {
+        assert!(
+            line.starts_with('{') && line.ends_with('}'),
+            "bad line: {line}"
+        );
+    }
+    assert!(lines[0].contains("\"pong\":true"), "{}", lines[0]);
+    assert!(lines[1].contains("protocolVersion"), "{}", lines[1]);
+    assert!(lines[2].contains("\"name\":\"doctor\""), "{}", lines[2]);
+    assert!(lines[3].contains("\"isError\":false"), "{}", lines[3]);
+    assert!(lines[4].contains("\"ok\":true"), "{}", lines[4]);
+    assert!(
+        !s.contains("mtkclient-rs v0.1"),
+        "banner polluted stdout: {s}"
+    );
+}
+
+#[test]
+fn serve_reports_command_failures_as_structured_errors() {
+    let dir = fresh_dir();
+    let input = concat!(
+        "{\"id\":1,\"command\":\"definitely-not-a-command\"}\n",
+        "{\"id\":2,\"command\":\"capabilities\"}\n",
+        "not-json\n"
+    );
+    let out = run_serve(&dir, &["--no_elevate", "--sim", "v5-clean", "serve"], input);
+    assert!(out.status.success(), "{}", text(&out));
+    let s = stdout(&out);
+    let lines: Vec<&str> = s.lines().collect();
+    assert_eq!(lines.len(), 3, "{s}");
+    assert!(lines[0].contains("\"ok\":false"), "{}", lines[0]);
+    assert!(lines[0].contains("Unknown command"), "{}", lines[0]);
+    assert!(
+        lines[1].contains("\"name\":\"mtkclient-rs\""),
+        "{}",
+        lines[1]
+    );
+    assert!(
+        lines[2].contains("-32700"),
+        "parse error expected: {}",
+        lines[2]
+    );
+}

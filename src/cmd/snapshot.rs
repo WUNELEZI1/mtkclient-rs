@@ -10,11 +10,12 @@
 //! Bundle layout: `manifest.mtk` (text, stable key=value), `data.bin` (changed
 //! blocks, or the full image when no base is supplied), `manifest.json`
 //! (machine-readable copy for toolboxes). Every chunk and the reconstructed
-//! image are SHA-256 verified.
+//! image are SHA-256 verified. All paths stream in fixed-size buffers so
+//! multi-GB partitions do not need to fit in memory.
 
 use crate::crypto::hash::Sha256;
 use crate::output::{Envelope, Json, OutputFormat, emit, json_object};
-use crate::planning::twin::diff_spans;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 mod manifest;
@@ -22,75 +23,12 @@ mod manifest;
 #[cfg(test)]
 use manifest::parse_manifest;
 use manifest::{
-    Chunk, Manifest, hex, load_bundle, manifest_path, render_manifest, render_manifest_json,
+    Chunk, Manifest, hex, load_manifest, manifest_path, render_manifest, render_manifest_json,
 };
 
-/// Verify chunk hashes and manifest consistency. Returns the reconstructed image.
-fn reconstruct(m: &Manifest, data: &[u8], base: Option<&[u8]>) -> Result<Vec<u8>, String> {
-    if let Some(base_sha) = &m.base_sha256 {
-        let base = base.ok_or("this bundle needs --base <old-image> to restore")?;
-        let got = hex(&Sha256::digest(base));
-        if &got != base_sha {
-            return Err(format!(
-                "base image hash mismatch: expected {base_sha}, got {got}"
-            ));
-        }
-    }
-    let mut consumed = 0u64;
-    for c in &m.chunks {
-        let start = consumed as usize;
-        let end = start
-            .checked_add(c.length as usize)
-            .ok_or("chunk length overflow")?;
-        if end > data.len() {
-            return Err("data.bin is truncated (chunk out of range)".into());
-        }
-        let got = hex(&Sha256::digest(&data[start..end]));
-        if got != c.sha256 {
-            return Err(format!(
-                "chunk at offset 0x{:X} failed hash verification",
-                c.offset
-            ));
-        }
-        consumed += c.length;
-    }
-    if consumed as usize != data.len() {
-        return Err(format!(
-            "data.bin has {} trailing bytes not covered by chunks",
-            data.len() - consumed as usize
-        ));
-    }
-    let mut out = if m.base_sha256.is_some() {
-        let base = base.unwrap();
-        if base.len() as u64 != m.size && base.len() as u64 > m.size {
-            return Err("base image is larger than the manifest size".into());
-        }
-        let mut buf = base.to_vec();
-        buf.resize(m.size as usize, 0);
-        buf
-    } else {
-        vec![0u8; m.size as usize]
-    };
-    let mut cursor = 0usize;
-    for c in &m.chunks {
-        let end = cursor + c.length as usize;
-        let dst = c.offset as usize;
-        let dst_end = dst + c.length as usize;
-        if dst_end as u64 > m.size {
-            return Err("chunk extends beyond image size".into());
-        }
-        out[dst..dst_end].copy_from_slice(&data[cursor..end]);
-        cursor = end;
-    }
-    let got = hex(&Sha256::digest(&out));
-    if got != m.sha256 {
-        return Err(format!(
-            "reconstructed image hash mismatch: expected {}, got {got}",
-            m.sha256
-        ));
-    }
-    Ok(out)
-}
+mod stream;
+
+use stream::{reconstruct_to_file, sha_bytes, sha_file, verify_data_chunks};
 
 fn opt(args: &[String], key: &str) -> Option<String> {
     let eq = format!("{key}=");
@@ -159,54 +97,118 @@ fn create(args: &[String], pos: &[String], fmt: OutputFormat) -> Result<(), Stri
         Some(v) => v.parse::<u64>().map_err(|_| "snapshot: bad --block-size")?,
         None => 64 * 1024,
     };
-    let image = std::fs::read(image_path).map_err(|e| format!("read {image_path}: {e}"))?;
-    let base = match opt(args, "--base") {
-        Some(p) => Some(std::fs::read(&p).map_err(|e| format!("read {p}: {e}"))?),
-        None => None,
+    let bs = block_size.max(1) as usize;
+
+    let mut new_file =
+        std::fs::File::open(image_path).map_err(|e| format!("read {image_path}: {e}"))?;
+    let new_len = new_file
+        .metadata()
+        .map_err(|e| format!("stat {image_path}: {e}"))?
+        .len();
+    let base_path = opt(args, "--base");
+    let base_len = match &base_path {
+        Some(p) => std::fs::metadata(p).map(|m| m.len()).unwrap_or(0),
+        None => 0,
     };
-    let base_sha = base.as_ref().map(|b| hex(&Sha256::digest(b)));
-    let mut chunks = Vec::new();
-    let mut data = Vec::new();
-    let use_base = base
-        .as_ref()
-        .map(|b| b.len() as u64 <= image.len() as u64)
-        .unwrap_or(false);
+    let use_base = base_path.is_some()
+        && std::path::Path::new(base_path.as_deref().unwrap()).exists()
+        && base_len <= new_len;
+    let mut base_file = if use_base {
+        Some(
+            std::fs::File::open(base_path.as_deref().unwrap())
+                .map_err(|e| format!("read base: {e}"))?,
+        )
+    } else {
+        None
+    };
+
+    std::fs::create_dir_all(&out_dir).map_err(|e| format!("create {}: {e}", out_dir.display()))?;
+    let data_tmp = out_dir.join("data.bin.part");
+    let mut data_out =
+        std::fs::File::create(&data_tmp).map_err(|e| format!("create data.bin: {e}"))?;
+    let mut chunks: Vec<Chunk> = Vec::new();
+    let mut stored = 0u64;
+    let mut overall = Sha256::new();
+    let mut new_buf = vec![0u8; bs];
+    let mut old_buf = vec![0u8; bs];
+
     if use_base {
-        let base = base.as_ref().unwrap();
-        let (spans, _) = diff_spans(base, &image, block_size as usize);
-        for sp in spans {
-            if sp.offset == u64::MAX {
-                return Err("span overflow".into());
+        let mut offset = 0u64;
+        while offset < new_len {
+            let want = ((new_len - offset) as usize).min(bs);
+            new_file
+                .read_exact(&mut new_buf[..want])
+                .map_err(|e| format!("read {image_path}: {e}"))?;
+            overall.update(&new_buf[..want]);
+            let mut same = false;
+            if offset < base_len {
+                let old_want = ((base_len - offset) as usize).min(bs);
+                let f = base_file.as_mut().unwrap();
+                f.seek(SeekFrom::Start(offset))
+                    .map_err(|e| format!("seek base: {e}"))?;
+                f.read_exact(&mut old_buf[..old_want])
+                    .map_err(|e| format!("read base: {e}"))?;
+                same = old_want == want && old_buf[..want] == new_buf[..want];
             }
-            let slice = &image[sp.offset as usize..(sp.offset + sp.length) as usize];
-            chunks.push(Chunk {
-                offset: sp.offset,
-                length: sp.length,
-                sha256: hex(&Sha256::digest(slice)),
-            });
-            data.extend_from_slice(slice);
+            if !same {
+                let slice = &new_buf[..want];
+                data_out
+                    .write_all(slice)
+                    .map_err(|e| format!("write data.bin: {e}"))?;
+                chunks.push(Chunk {
+                    offset,
+                    length: want as u64,
+                    sha256: sha_bytes(slice),
+                });
+                stored += want as u64;
+            }
+            offset += want as u64;
         }
     } else {
-        let start = 0u64;
+        // Full snapshot: store the image as one contiguous stream.
+        let mut hasher = Sha256::new();
+        loop {
+            let n = new_file
+                .read(&mut new_buf)
+                .map_err(|e| format!("read {image_path}: {e}"))?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&new_buf[..n]);
+            overall.update(&new_buf[..n]);
+            data_out
+                .write_all(&new_buf[..n])
+                .map_err(|e| format!("write data.bin: {e}"))?;
+            stored += n as u64;
+        }
         chunks.push(Chunk {
-            offset: start,
-            length: image.len() as u64,
-            sha256: hex(&Sha256::digest(&image)),
+            offset: 0,
+            length: new_len,
+            sha256: hex(&hasher.finalize()),
         });
-        data.extend_from_slice(&image);
     }
+    data_out.flush().map_err(|e| e.to_string())?;
+    drop(data_out);
+    drop(new_file);
+    let data_path = out_dir.join("data.bin");
+    std::fs::rename(&data_tmp, &data_path).map_err(|e| format!("commit data.bin: {e}"))?;
+
+    let base_sha = if use_base {
+        Some(sha_file(Path::new(base_path.as_deref().unwrap()))?)
+    } else {
+        None
+    };
     let manifest = Manifest {
         name: Path::new(image_path)
             .file_name()
             .map(|s| s.to_string_lossy().to_string())
             .unwrap_or_else(|| "image".into()),
-        size: image.len() as u64,
-        sha256: hex(&Sha256::digest(&image)),
+        size: new_len,
+        sha256: hex(&overall.finalize()),
         block_size,
-        base_sha256: if use_base { base_sha.clone() } else { None },
+        base_sha256: base_sha.clone(),
         chunks,
     };
-    std::fs::create_dir_all(&out_dir).map_err(|e| format!("create {}: {e}", out_dir.display()))?;
     std::fs::write(manifest_path(&out_dir), render_manifest(&manifest))
         .map_err(|e| e.to_string())?;
     std::fs::write(
@@ -214,7 +216,6 @@ fn create(args: &[String], pos: &[String], fmt: OutputFormat) -> Result<(), Stri
         format!("{}\n", render_manifest_json(&manifest)),
     )
     .map_err(|e| e.to_string())?;
-    std::fs::write(out_dir.join("data.bin"), &data).map_err(|e| e.to_string())?;
 
     let fields = vec![
         (
@@ -226,13 +227,13 @@ fn create(args: &[String], pos: &[String], fmt: OutputFormat) -> Result<(), Stri
         ("sha256".to_string(), Json::s(manifest.sha256.clone())),
         ("chunks".to_string(), Json::n(manifest.chunks.len())),
         ("delta".to_string(), Json::b(manifest.base_sha256.is_some())),
-        ("stored_bytes".to_string(), Json::n(data.len())),
+        ("stored_bytes".to_string(), Json::n(stored)),
     ];
     let text = format!(
         "[snapshot] created {} ({} chunk(s), {} stored byte(s), sha256={})\n",
         out_dir.display(),
         manifest.chunks.len(),
-        data.len(),
+        stored,
         manifest.sha256
     );
     emit::data(
@@ -243,27 +244,38 @@ fn create(args: &[String], pos: &[String], fmt: OutputFormat) -> Result<(), Stri
     Ok(())
 }
 
-fn load_base(args: &[String]) -> Result<Option<Vec<u8>>, String> {
-    match opt(args, "--base") {
-        Some(p) => Ok(Some(
-            std::fs::read(&p).map_err(|e| format!("read {p}: {e}"))?,
-        )),
-        None => Ok(None),
-    }
+fn load_base(args: &[String]) -> Option<std::path::PathBuf> {
+    opt(args, "--base").map(std::path::PathBuf::from)
+}
+
+fn temp_output(tag: &str) -> std::path::PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    std::env::temp_dir().join(format!(
+        "mtk_snapshot_{tag}_{}_{}.bin",
+        std::process::id(),
+        SEQ.fetch_add(1, Ordering::Relaxed)
+    ))
 }
 
 fn verify(args: &[String], pos: &[String], fmt: OutputFormat) -> Result<(), String> {
     let dir = pos.get(1).ok_or("snapshot verify: missing <bundle-dir>")?;
-    let (m, data) = load_bundle(Path::new(dir))?;
-    let base = load_base(args)?;
-    let image = reconstruct(&m, &data, base.as_deref())?;
+    let m = load_manifest(Path::new(dir))?;
+    // Check the data stream even when a base is needed, so corruption is
+    // reported with the precise failing chunk.
+    let stored = verify_data_chunks(&m, &Path::new(dir).join("data.bin"))?;
+    let base = load_base(args);
+    let tmp = temp_output("verify");
+    let res = reconstruct_to_file(&m, Path::new(dir), base.as_deref(), &tmp);
+    let _ = std::fs::remove_file(&tmp);
+    res?;
     let fields = vec![
         ("bundle".to_string(), Json::s(dir.clone())),
         ("valid".to_string(), Json::b(true)),
         ("size".to_string(), Json::n(m.size)),
         ("sha256".to_string(), Json::s(m.sha256.clone())),
         ("chunks".to_string(), Json::n(m.chunks.len())),
-        ("image_bytes".to_string(), Json::n(image.len())),
+        ("stored_bytes".to_string(), Json::n(stored)),
     ];
     let text = format!(
         "[snapshot] OK: {dir} verified ({} chunk(s), {} bytes, sha256={})\n",
@@ -282,22 +294,19 @@ fn verify(args: &[String], pos: &[String], fmt: OutputFormat) -> Result<(), Stri
 fn restore(args: &[String], pos: &[String], fmt: OutputFormat) -> Result<(), String> {
     let dir = pos.get(1).ok_or("snapshot restore: missing <bundle-dir>")?;
     let out_path = opt(args, "--out").ok_or("snapshot restore: missing --out <image>")?;
-    let (m, data) = load_bundle(Path::new(dir))?;
-    let base = load_base(args)?;
-    let image = reconstruct(&m, &data, base.as_deref())?;
-    std::fs::write(&out_path, &image).map_err(|e| format!("write {out_path}: {e}"))?;
+    let m = load_manifest(Path::new(dir))?;
+    let base = load_base(args);
+    reconstruct_to_file(&m, Path::new(dir), base.as_deref(), Path::new(&out_path))?;
     let fields = vec![
         ("bundle".to_string(), Json::s(dir.clone())),
         ("output".to_string(), Json::s(out_path.clone())),
-        ("size".to_string(), Json::n(image.len())),
+        ("size".to_string(), Json::n(m.size)),
         ("sha256".to_string(), Json::s(m.sha256.clone())),
         ("verified".to_string(), Json::b(true)),
     ];
     let text = format!(
         "[snapshot] restored {} -> {} ({} bytes, verified)\n",
-        dir,
-        out_path,
-        image.len()
+        dir, out_path, m.size
     );
     emit::data(
         &Envelope::ok("snapshot-restore").data("snapshot", Json::raw(json_object(&fields))),
@@ -309,7 +318,10 @@ fn restore(args: &[String], pos: &[String], fmt: OutputFormat) -> Result<(), Str
 
 fn info(args: &[String], pos: &[String], fmt: OutputFormat) -> Result<(), String> {
     let dir = pos.get(1).ok_or("snapshot info: missing <bundle-dir>")?;
-    let (m, data) = load_bundle(Path::new(dir))?;
+    let m = load_manifest(Path::new(dir))?;
+    let stored = std::fs::metadata(Path::new(dir).join("data.bin"))
+        .map(|m| m.len())
+        .unwrap_or(0);
     let _ = args;
     let obj = render_manifest_json(&m);
     let text = format!(
@@ -320,7 +332,7 @@ fn info(args: &[String], pos: &[String], fmt: OutputFormat) -> Result<(), String
         m.block_size,
         m.base_sha256.as_deref().unwrap_or("none"),
         m.chunks.len(),
-        data.len()
+        stored
     );
     emit::data(
         &Envelope::ok("snapshot-info").data("snapshot", Json::raw(obj)),
@@ -331,84 +343,4 @@ fn info(args: &[String], pos: &[String], fmt: OutputFormat) -> Result<(), String
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn manifest_round_trip() {
-        let m = Manifest {
-            name: "boot.img".into(),
-            size: 4096,
-            sha256: "ab".repeat(32),
-            block_size: 512,
-            base_sha256: Some("cd".repeat(32)),
-            chunks: vec![Chunk {
-                offset: 512,
-                length: 512,
-                sha256: "ef".repeat(32),
-            }],
-        };
-        let text = render_manifest(&m);
-        let back = parse_manifest(&text).unwrap();
-        assert_eq!(back.name, m.name);
-        assert_eq!(back.size, m.size);
-        assert_eq!(back.base_sha256, m.base_sha256);
-        assert_eq!(back.chunks.len(), 1);
-        assert_eq!(back.chunks[0].offset, 512);
-        assert!(parse_manifest("BAD\n").is_err());
-    }
-
-    #[test]
-    fn delta_bundle_restore_and_tamper_detection() {
-        let dir = std::env::temp_dir().join(format!("mtk_snap_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let base_path = dir.join("base.img");
-        let new_path = dir.join("new.img");
-        let bundle = dir.join("bundle");
-        let restored = dir.join("restored.img");
-        let old: Vec<u8> = (0..4096).map(|i| (i % 97) as u8).collect();
-        let mut new = old.clone();
-        new[1024..1536].fill(0x5A);
-        std::fs::write(&base_path, &old).unwrap();
-        std::fs::write(&new_path, &new).unwrap();
-        let args: Vec<String> = vec![
-            "create".into(),
-            new_path.to_string_lossy().to_string(),
-            "--out".into(),
-            bundle.to_string_lossy().to_string(),
-            "--base".into(),
-            base_path.to_string_lossy().to_string(),
-            "--block-size".into(),
-            "512".into(),
-        ];
-        create(&args, &positionals(&args), OutputFormat::Text).unwrap();
-        let (m, data) = load_bundle(&bundle).unwrap();
-        assert_eq!(m.chunks.len(), 1);
-        assert_eq!(data.len(), 512);
-        // verify + restore
-        let vargs = vec![
-            "verify".into(),
-            bundle.to_string_lossy().to_string(),
-            "--base".into(),
-            base_path.to_string_lossy().to_string(),
-        ];
-        verify(&vargs, &positionals(&vargs), OutputFormat::Text).unwrap();
-        let rargs = vec![
-            "restore".into(),
-            bundle.to_string_lossy().to_string(),
-            "--base".into(),
-            base_path.to_string_lossy().to_string(),
-            "--out".into(),
-            restored.to_string_lossy().to_string(),
-        ];
-        restore(&rargs, &positionals(&rargs), OutputFormat::Text).unwrap();
-        assert_eq!(std::fs::read(&restored).unwrap(), new);
-
-        // Tampered data must fail verification.
-        let mut bad = data.clone();
-        bad[0] ^= 1;
-        assert!(reconstruct(&m, &bad, Some(&old)).is_err());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
+mod tests;

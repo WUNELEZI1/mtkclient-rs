@@ -1,0 +1,128 @@
+//! Unit tests for snapshot bundles (moved out to keep the module under 500 lines).
+
+use super::*;
+use manifest::load_bundle;
+
+#[test]
+fn manifest_round_trip() {
+    let m = Manifest {
+        name: "boot.img".into(),
+        size: 4096,
+        sha256: "ab".repeat(32),
+        block_size: 512,
+        base_sha256: Some("cd".repeat(32)),
+        chunks: vec![Chunk {
+            offset: 512,
+            length: 512,
+            sha256: "ef".repeat(32),
+        }],
+    };
+    let text = render_manifest(&m);
+    let back = parse_manifest(&text).unwrap();
+    assert_eq!(back.name, m.name);
+    assert_eq!(back.size, m.size);
+    assert_eq!(back.base_sha256, m.base_sha256);
+    assert_eq!(back.chunks.len(), 1);
+    assert_eq!(back.chunks[0].offset, 512);
+    assert!(parse_manifest("BAD\n").is_err());
+}
+
+#[test]
+fn delta_bundle_restore_and_tamper_detection() {
+    let dir = std::env::temp_dir().join(format!("mtk_snap_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let base_path = dir.join("base.img");
+    let new_path = dir.join("new.img");
+    let bundle = dir.join("bundle");
+    let restored = dir.join("restored.img");
+    let old: Vec<u8> = (0..4096).map(|i| (i % 97) as u8).collect();
+    let mut new = old.clone();
+    new[1024..1536].fill(0x5A);
+    std::fs::write(&base_path, &old).unwrap();
+    std::fs::write(&new_path, &new).unwrap();
+    let args: Vec<String> = vec![
+        "create".into(),
+        new_path.to_string_lossy().to_string(),
+        "--out".into(),
+        bundle.to_string_lossy().to_string(),
+        "--base".into(),
+        base_path.to_string_lossy().to_string(),
+        "--block-size".into(),
+        "512".into(),
+    ];
+    create(&args, &positionals(&args), OutputFormat::Text).unwrap();
+    let (m, data) = load_bundle(&bundle).unwrap();
+    assert_eq!(m.chunks.len(), 1);
+    assert_eq!(data.len(), 512);
+    let vargs = vec![
+        "verify".into(),
+        bundle.to_string_lossy().to_string(),
+        "--base".into(),
+        base_path.to_string_lossy().to_string(),
+    ];
+    verify(&vargs, &positionals(&vargs), OutputFormat::Text).unwrap();
+    let rargs = vec![
+        "restore".into(),
+        bundle.to_string_lossy().to_string(),
+        "--base".into(),
+        base_path.to_string_lossy().to_string(),
+        "--out".into(),
+        restored.to_string_lossy().to_string(),
+    ];
+    restore(&rargs, &positionals(&rargs), OutputFormat::Text).unwrap();
+    assert_eq!(std::fs::read(&restored).unwrap(), new);
+
+    // Tampered data.bin must fail verification.
+    let mut bad = std::fs::read(bundle.join("data.bin")).unwrap();
+    bad[0] ^= 1;
+    std::fs::write(bundle.join("data.bin"), &bad).unwrap();
+    assert!(verify_data_chunks(&m, &bundle.join("data.bin")).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn full_snapshot_and_growing_delta_bundle_round_trip() {
+    let dir = std::env::temp_dir().join(format!("mtk_snap_full_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let new_path = dir.join("img.bin");
+    let new: Vec<u8> = (0..5000).map(|i| (i % 13) as u8).collect();
+    std::fs::write(&new_path, &new).unwrap();
+    let bundle = dir.join("b_full");
+    let args: Vec<String> = vec![
+        "create".into(),
+        new_path.to_string_lossy().to_string(),
+        "--out".into(),
+        bundle.to_string_lossy().to_string(),
+    ];
+    create(&args, &positionals(&args), OutputFormat::Text).unwrap();
+    let (m, _) = load_bundle(&bundle).unwrap();
+    assert!(m.base_sha256.is_none());
+    let out = dir.join("out.bin");
+    reconstruct_to_file(&m, &bundle, None, &out).unwrap();
+    assert_eq!(std::fs::read(&out).unwrap(), new);
+
+    // Base shorter than the new image -> delta chunks cover the tail.
+    let base_path = dir.join("base.bin");
+    std::fs::write(&base_path, &new[..3000]).unwrap();
+    let bundle2 = dir.join("b_delta");
+    let args2: Vec<String> = vec![
+        "create".into(),
+        new_path.to_string_lossy().to_string(),
+        "--out".into(),
+        bundle2.to_string_lossy().to_string(),
+        "--base".into(),
+        base_path.to_string_lossy().to_string(),
+        "--block-size".into(),
+        "1024".into(),
+    ];
+    create(&args2, &positionals(&args2), OutputFormat::Text).unwrap();
+    let (m2, _) = load_bundle(&bundle2).unwrap();
+    assert!(m2.base_sha256.is_some());
+    assert!(!m2.chunks.is_empty());
+    let out2 = dir.join("out2.bin");
+    reconstruct_to_file(&m2, &bundle2, Some(&base_path), &out2).unwrap();
+    assert_eq!(std::fs::read(&out2).unwrap(), new);
+    let _ = std::fs::remove_dir_all(&dir);
+}

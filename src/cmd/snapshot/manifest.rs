@@ -152,6 +152,14 @@ pub(crate) fn manifest_path(dir: &Path) -> std::path::PathBuf {
     dir.join("manifest.mtk")
 }
 
+/// Load only the manifest (never reads `data.bin` into memory).
+pub(crate) fn load_manifest(dir: &Path) -> Result<Manifest, String> {
+    let text = std::fs::read_to_string(manifest_path(dir))
+        .map_err(|e| format!("read manifest in {}: {e}", dir.display()))?;
+    parse_manifest(&text)
+}
+
+#[cfg(test)]
 pub(crate) fn load_bundle(dir: &Path) -> Result<(Manifest, Vec<u8>), String> {
     let text = std::fs::read_to_string(manifest_path(dir))
         .map_err(|e| format!("read manifest in {}: {e}", dir.display()))?;

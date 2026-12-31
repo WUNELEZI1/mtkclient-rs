@@ -12,7 +12,7 @@
 //! result offline and verifies it byte-for-byte against `--new`.
 
 use crate::output::{Envelope, Json, OutputFormat, emit, json_object, json_string_array};
-use crate::planning::twin::{TwinPlan, apply_spans, plan_dirs};
+use crate::planning::twin::{TwinPlan, apply_files, plan_dirs};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
@@ -53,12 +53,13 @@ fn plan_json(plan: &TwinPlan) -> String {
         }
         let _ = write!(
             parts,
-            "{{\"name\":\"{}\",\"action\":\"{}\",\"old_size\":{},\"new_size\":{},\"changed_bytes\":{},\"total_blocks\":{},\"spans\":{},\"sha256\":\"{}\",\"risk\":\"{}\",\"requires_confirmation\":{},\"warnings\":{}}}",
+            "{{\"name\":\"{}\",\"action\":\"{}\",\"old_size\":{},\"new_size\":{},\"changed_bytes\":{},\"changed_blocks\":{},\"total_blocks\":{},\"spans\":{},\"sha256\":\"{}\",\"risk\":\"{}\",\"requires_confirmation\":{},\"warnings\":{}}}",
             crate::output::json_escape(&p.name),
             p.action,
             p.old_size,
             p.new_size,
             p.changed_bytes,
+            p.changed_blocks,
             p.total_blocks,
             spans_json(plan, p),
             p.sha256,
@@ -181,30 +182,27 @@ fn run_apply(args: &[String], fmt: OutputFormat) -> Result<(), String> {
             .map_err(|_| "twin apply: invalid --block-size")?,
         None => 64 * 1024,
     };
-    let new = std::fs::read(&new_path).map_err(|e| format!("read {new_path}: {e}"))?;
-    let base = match opt(args, "--base") {
-        Some(p) if std::path::Path::new(&p).exists() => {
-            std::fs::read(&p).map_err(|e| format!("read {p}: {e}"))?
-        }
-        _ => Vec::new(),
-    };
-    let (patched, written) = apply_spans(&base, &new, block_size)?;
-    std::fs::write(&out_path, &patched).map_err(|e| format!("write {out_path}: {e}"))?;
-    let sha = crate::crypto::hash::Sha256::digest(&patched)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect::<String>();
+    let base_path = opt(args, "--base");
+    let base = base_path.as_deref().map(std::path::Path::new);
+    let (_, written, sha) = apply_files(
+        base,
+        std::path::Path::new(&new_path),
+        std::path::Path::new(&out_path),
+        block_size,
+    )?;
+    let size = std::fs::metadata(&out_path)
+        .map_err(|e| format!("stat {out_path}: {e}"))?
+        .len();
     let fields = vec![
         ("output".to_string(), Json::s(out_path.clone())),
-        ("size".to_string(), Json::n(patched.len())),
+        ("size".to_string(), Json::n(size)),
         ("bytes_written".to_string(), Json::n(written)),
         ("verified".to_string(), Json::b(true)),
         ("sha256".to_string(), Json::s(sha)),
     ];
     let obj = json_object(&fields);
     let text = format!(
-        "[twin] patched incremental image -> {out_path} ({} bytes written, verified)\n",
-        written
+        "[twin] patched incremental image -> {out_path} ({written} bytes written, verified)\n"
     );
     let env = Envelope::ok("twin-apply").data("result", Json::raw(obj));
     emit::data(&env, fmt, &text);

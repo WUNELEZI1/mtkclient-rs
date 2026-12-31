@@ -148,6 +148,204 @@ pub fn diff_spans(old: &[u8], new: &[u8], block_size: usize) -> (Vec<Span>, u64)
     (spans, changed_bytes)
 }
 
+/// Result of a streaming file comparison.
+#[derive(Debug, Clone)]
+pub struct FileDiff {
+    pub spans: Vec<Span>,
+    pub changed_bytes: u64,
+    pub total_blocks: u64,
+    pub sha256: String,
+    pub old_size: u64,
+    pub new_size: u64,
+}
+
+/// Streaming comparison of two files at `block_size` granularity.
+///
+/// Only one block per side is held in memory, so multi-GB partitions are
+/// supported without loading the whole image. Returns
+/// `(spans, changed_bytes, total_blocks, new_sha256, old_size, new_size)`.
+pub fn diff_files(
+    old_path: Option<&Path>,
+    new_path: &Path,
+    block_size: usize,
+) -> Result<FileDiff, String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let bs = block_size.max(1);
+    let mut new_file =
+        std::fs::File::open(new_path).map_err(|e| format!("open {}: {e}", new_path.display()))?;
+    let new_len = new_file
+        .metadata()
+        .map_err(|e| format!("stat {}: {e}", new_path.display()))?
+        .len();
+    let mut old_file = match old_path {
+        Some(p) if p.exists() => {
+            Some(std::fs::File::open(p).map_err(|e| format!("open {}: {e}", p.display()))?)
+        }
+        _ => None,
+    };
+    let old_len = match &old_file {
+        Some(f) => f
+            .metadata()
+            .map_err(|e| format!("stat old body: {e}"))?
+            .len(),
+        None => 0,
+    };
+    let total_blocks = new_len.div_ceil(bs as u64);
+    let mut spans: Vec<Span> = Vec::new();
+    let mut changed_bytes = 0u64;
+    let mut hasher = Sha256::new();
+    let mut new_buf = vec![0u8; bs];
+    let mut old_buf = vec![0u8; bs];
+    let mut offset = 0u64;
+    while offset < new_len {
+        let want = ((new_len - offset) as usize).min(bs);
+        new_file
+            .read_exact(&mut new_buf[..want])
+            .map_err(|e| format!("read {} @0x{offset:X}: {e}", new_path.display()))?;
+        hasher.update(&new_buf[..want]);
+        let mut same = false;
+        if let Some(f) = old_file.as_mut()
+            && offset < old_len
+        {
+            let old_want = ((old_len - offset) as usize).min(bs);
+            f.seek(SeekFrom::Start(offset))
+                .map_err(|e| format!("seek old @0x{offset:X}: {e}"))?;
+            f.read_exact(&mut old_buf[..old_want])
+                .map_err(|e| format!("read old @0x{offset:X}: {e}"))?;
+            same = old_want == want && old_buf[..want] == new_buf[..want];
+        }
+        if !same {
+            changed_bytes += want as u64;
+            if let Some(last) = spans.last_mut()
+                && last.offset + last.length == offset
+            {
+                last.length += want as u64;
+                offset += want as u64;
+                continue;
+            }
+            spans.push(Span {
+                offset,
+                length: want as u64,
+            });
+        }
+        offset += want as u64;
+    }
+    let sha = hex(&hasher.finalize());
+    Ok(FileDiff {
+        spans,
+        changed_bytes,
+        total_blocks,
+        sha256: sha,
+        old_size: old_len,
+        new_size: new_len,
+    })
+}
+
+/// Streaming incremental apply: copies `base` (if any) to `out`, then writes
+/// only the changed spans from `new`, and finally verifies `out == new` byte
+/// for byte using a bounded buffer. Returns `(spans, bytes_written, sha256)`.
+pub fn apply_files(
+    base_path: Option<&Path>,
+    new_path: &Path,
+    out_path: &Path,
+    block_size: usize,
+) -> Result<(Vec<Span>, u64, String), String> {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let bs = block_size.max(1);
+    let new_len = std::fs::metadata(new_path)
+        .map_err(|e| format!("stat {}: {e}", new_path.display()))?
+        .len();
+    let (spans, written) = match base_path.filter(|p| p.exists()) {
+        Some(base) => {
+            let base_len = std::fs::metadata(base)
+                .map_err(|e| format!("stat {}: {e}", base.display()))?
+                .len();
+            if base_len > new_len {
+                return Err(format!(
+                    "incremental apply cannot shrink the image ({base_len} -> {new_len})"
+                ));
+            }
+            std::fs::copy(base, out_path)
+                .map_err(|e| format!("copy base -> {}: {e}", out_path.display()))?;
+            let out_file = std::fs::OpenOptions::new()
+                .write(true)
+                .open(out_path)
+                .map_err(|e| format!("open {}: {e}", out_path.display()))?;
+            out_file
+                .set_len(new_len)
+                .map_err(|e| format!("resize {}: {e}", out_path.display()))?;
+            drop(out_file);
+            let diff = diff_files(Some(base), new_path, bs)?;
+            let spans = diff.spans;
+            let bytes = diff.changed_bytes;
+            let mut new_file = std::fs::File::open(new_path).map_err(|e| e.to_string())?;
+            let mut out_file = std::fs::OpenOptions::new()
+                .write(true)
+                .open(out_path)
+                .map_err(|e| e.to_string())?;
+            let mut buf = vec![0u8; bs];
+            for sp in &spans {
+                new_file
+                    .seek(SeekFrom::Start(sp.offset))
+                    .map_err(|e| e.to_string())?;
+                out_file
+                    .seek(SeekFrom::Start(sp.offset))
+                    .map_err(|e| e.to_string())?;
+                let mut remaining = sp.length;
+                while remaining > 0 {
+                    let take = (remaining as usize).min(bs);
+                    new_file
+                        .read_exact(&mut buf[..take])
+                        .map_err(|e| e.to_string())?;
+                    out_file
+                        .write_all(&buf[..take])
+                        .map_err(|e| e.to_string())?;
+                    remaining -= take as u64;
+                }
+            }
+            (spans, bytes)
+        }
+        None => {
+            std::fs::copy(new_path, out_path).map_err(|e| {
+                format!("copy {} -> {}: {e}", new_path.display(), out_path.display())
+            })?;
+            (
+                vec![Span {
+                    offset: 0,
+                    length: new_len,
+                }],
+                new_len,
+            )
+        }
+    };
+    // Bounded-memory verification: chunked byte comparison.
+    let mut a = std::fs::File::open(out_path).map_err(|e| format!("open out: {e}"))?;
+    let mut b = std::fs::File::open(new_path).map_err(|e| format!("open new: {e}"))?;
+    let mut buf_a = vec![0u8; 1 << 20];
+    let mut buf_b = vec![0u8; 1 << 20];
+    loop {
+        let na = a.read(&mut buf_a).map_err(|e| e.to_string())?;
+        let nb = b.read(&mut buf_b).map_err(|e| e.to_string())?;
+        if na != nb || buf_a[..na] != buf_b[..nb] {
+            return Err("patched image differs from target after applying spans".into());
+        }
+        if na == 0 {
+            break;
+        }
+    }
+    let mut hasher = Sha256::new();
+    let mut f = std::fs::File::open(new_path).map_err(|e| e.to_string())?;
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = f.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok((spans, written, hex(&hasher.finalize())))
+}
+
 /// Plan an update from `base_dir` (may be empty / missing) to `new_dir`.
 pub fn plan_dirs(
     base_dir: &Path,
@@ -189,44 +387,48 @@ pub fn plan_dirs(
     let mut total_changed = 0u64;
     let mut warnings = Vec::new();
     for (name, new_path) in names {
-        let new =
-            std::fs::read(&new_path).map_err(|e| format!("read {}: {e}", new_path.display()))?;
         let old_path = base_dir.join(&name);
-        let old = if old_path.exists() {
-            std::fs::read(&old_path).map_err(|e| format!("read {}: {e}", old_path.display()))?
-        } else {
-            Vec::new()
-        };
-        let (spans, changed_bytes) = diff_spans(&old, &new, bs);
+        let old_file = old_path.exists().then_some(old_path.as_path());
+        let diff = diff_files(old_file, &new_path, bs)?;
+        let (spans, changed_bytes, total_blocks, sha, old_size, new_size) = (
+            diff.spans,
+            diff.changed_bytes,
+            diff.total_blocks,
+            diff.sha256,
+            diff.old_size,
+            diff.new_size,
+        );
         let (risk_level, risk_notes) = classify_risk(&name);
         let mut p_warnings = risk_notes;
-        if old.is_empty() {
+        if old_file.is_none() {
             p_warnings.push("no base image: full write required".into());
         }
-        if old.len() != new.len() && !old.is_empty() {
+        if old_size != new_size && old_file.is_some() {
             p_warnings.push(format!(
                 "size changes {} -> {} bytes (tail or shrink cannot be applied incrementally)",
-                old.len(),
-                new.len()
+                old_size, new_size
             ));
         }
         let action = if spans.is_empty() {
             "skip"
-        } else if old.is_empty() {
+        } else if old_file.is_none() {
             "full"
         } else {
             "incremental"
         };
         total_changed += changed_bytes;
-        let sha = hex(&Sha256::digest(&new));
+        let mut changed_blocks = 0u64;
+        for span in &spans {
+            changed_blocks += span.length.div_ceil(bs as u64);
+        }
         partitions.push(PartitionPlan {
             name,
             action,
-            old_size: old.len() as u64,
-            new_size: new.len() as u64,
+            old_size,
+            new_size,
             changed_bytes,
-            changed_blocks: spans.len() as u64,
-            total_blocks: new.len().div_ceil(bs) as u64,
+            changed_blocks,
+            total_blocks,
             spans,
             sha256: sha,
             risk: risk_level,
@@ -235,15 +437,6 @@ pub fn plan_dirs(
         });
     }
 
-    // Note: changed_blocks above is later corrected to block count by callers
-    // that need it; spans remain the authoritative write list.
-    for p in &mut partitions {
-        let mut blocks = 0u64;
-        for span in &p.spans {
-            blocks += span.length.div_ceil(bs as u64);
-        }
-        p.changed_blocks = blocks;
-    }
     if partitions.iter().all(|p| p.action == "skip") {
         warnings.push("target is identical to the base: nothing to flash".into());
     }
@@ -264,6 +457,7 @@ pub fn plan_dirs(
 
 /// Apply only the changed blocks from `new` onto a copy of `base` (or an empty
 /// buffer when `base` is missing), returning the patched image.
+#[allow(dead_code)]
 pub fn apply_spans(base: &[u8], new: &[u8], block_size: usize) -> Result<(Vec<u8>, u64), String> {
     if new.len() < base.len() {
         return Err(format!(
@@ -291,98 +485,4 @@ pub fn apply_spans(base: &[u8], new: &[u8], block_size: usize) -> Result<(Vec<u8
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn tmp(tag: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("mtk_twin_{tag}_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
-    }
-
-    #[test]
-    fn diff_spans_merges_adjacent_changed_blocks() {
-        let old = vec![0u8; 4096];
-        let mut new = old.clone();
-        new[512..1024].fill(1);
-        new[1024..1536].fill(2);
-        new[3072..3584].fill(3);
-        let (spans, bytes) = diff_spans(&old, &new, 512);
-        assert_eq!(bytes, 1536);
-        assert_eq!(
-            spans,
-            vec![
-                Span {
-                    offset: 512,
-                    length: 1024
-                },
-                Span {
-                    offset: 3072,
-                    length: 512
-                }
-            ]
-        );
-    }
-
-    #[test]
-    fn risk_classification_covers_critical_partitions() {
-        assert_eq!(classify_risk("preloader").0, TwinRisk::Irreversible);
-        assert_eq!(classify_risk("seccfg").0, TwinRisk::Irreversible);
-        assert_eq!(classify_risk("boot_a").0, TwinRisk::High);
-        assert!(
-            classify_risk("userdata")
-                .1
-                .iter()
-                .any(|w| w.contains("user data"))
-        );
-        assert_eq!(classify_risk("logo").0, TwinRisk::Safe);
-    }
-
-    #[test]
-    fn plan_and_incremental_apply_round_trip() {
-        let dir = tmp("plan");
-        let base = dir.join("base");
-        let new = dir.join("new");
-        std::fs::create_dir_all(&base).unwrap();
-        std::fs::create_dir_all(&new).unwrap();
-        let old_img: Vec<u8> = (0..8192).map(|i| (i % 251) as u8).collect();
-        let mut new_img = old_img.clone();
-        new_img[2048..3072].fill(0xAA);
-        std::fs::write(base.join("boot_a.img"), &old_img).unwrap();
-        std::fs::write(new.join("boot_a.img"), &new_img).unwrap();
-        std::fs::write(new.join("logo.img"), vec![7u8; 1024]).unwrap();
-
-        let plan = plan_dirs(&base, &new, 512, 25.0, None).unwrap();
-        assert_eq!(plan.partitions.len(), 2);
-        let boot = plan
-            .partitions
-            .iter()
-            .find(|p| p.name == "boot_a.img")
-            .unwrap();
-        assert_eq!(boot.action, "incremental");
-        assert_eq!(boot.changed_bytes, 1024);
-        assert!(boot.requires_confirmation);
-        let logo = plan
-            .partitions
-            .iter()
-            .find(|p| p.name == "logo.img")
-            .unwrap();
-        assert_eq!(logo.action, "full");
-        assert!(plan.estimated_seconds > 0.0);
-
-        let (patched, written) = apply_spans(&old_img, &new_img, 512).unwrap();
-        assert_eq!(patched, new_img);
-        assert_eq!(written, 1024);
-        // Applying without base materializes the whole target.
-        let (full, written_full) = apply_spans(&[], &new_img, 512).unwrap();
-        assert_eq!(full, new_img);
-        assert_eq!(written_full, new_img.len() as u64);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn shrinking_image_is_rejected() {
-        assert!(apply_spans(&[1u8; 1024], &[1u8; 512], 512).is_err());
-    }
-}
+mod tests;
