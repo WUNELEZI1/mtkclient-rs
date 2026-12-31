@@ -188,14 +188,13 @@ impl<'a> DAXFlash<'a> {
             return Err(format!("FORMAT command status error: 0x{:08X}", st));
         }
 
-        // Send parameters: storage(4) + parttype(4) + addr(8) + size(8) + NandExtension(32)
-        let mut param = Vec::with_capacity(56);
-        param.extend_from_slice(&1u32.to_le_bytes()); // storage = EMMC
-        param.extend_from_slice(&parttype.to_le_bytes()); // parttype
-        param.extend_from_slice(&addr.to_le_bytes());
-        param.extend_from_slice(&size.to_le_bytes());
-        // NandExtension is all zeros (mirrors Python xflash_flash_param.py)
-        param.extend_from_slice(&[0u8; 32]);
+        // Send parameters using the shared 56-byte layout builder.
+        let param = crate::da::xflash::protocol::params::storage_param(
+            crate::da::xflash::protocol::params::STORAGE_EMMC,
+            parttype,
+            addr,
+            size,
+        );
 
         let param_pkt = pack3(CMD_MAGIC, 0x01, param.len() as u32);
         self.preloader.device.write(&param_pkt)?;

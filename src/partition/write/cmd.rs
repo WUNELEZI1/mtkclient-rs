@@ -128,12 +128,9 @@ impl<'a> DAXFlash<'a> {
             }
             if st == 0 {
                 trace!("[cmd_write_data] status ok, sending 56B parameters");
-                let mut param = Vec::with_capacity(56);
-                param.extend_from_slice(&storage.to_le_bytes());
-                param.extend_from_slice(&parttype.to_le_bytes());
-                param.extend_from_slice(&addr.to_le_bytes());
-                param.extend_from_slice(&size.to_le_bytes());
-                param.extend_from_slice(&[0u8; 32]); // NandExtension, all zeros
+                let param = crate::da::xflash::protocol::params::storage_param(
+                    storage, parttype, addr, size,
+                );
                 self.send_param_list_chunked(&[&param], "cmd_write_data param")?;
                 return Ok(true);
             }

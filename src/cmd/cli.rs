@@ -413,4 +413,28 @@ mod tests {
         cli3.format = Some("yaml".into());
         assert_eq!(cli3.to_config().output_format, OutputFormat::Text);
     }
+    #[test]
+    fn global_progress_and_non_interactive_flags_work_after_the_command() {
+        let mut cli = Cli::default();
+        cli.args = [
+            "boot_a",
+            "--progress",
+            "json",
+            "--no-color",
+            "--non-interactive",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let cfg = cli.to_config();
+        assert_eq!(cfg.progress.as_deref(), Some("json"));
+        assert_eq!(cfg.cmd_args, vec!["boot_a".to_string()]);
+        assert!(!cfg.interactive);
+
+        let mut cli2 = Cli::default();
+        cli2.args = vec!["--progress=jsonl".into(), "x".into()];
+        let cfg2 = cli2.to_config();
+        assert_eq!(cfg2.progress.as_deref(), Some("jsonl"));
+        assert_eq!(cfg2.cmd_args, vec!["x".to_string()]);
+    }
 }

@@ -11,7 +11,10 @@
 //! by the planner/ops layer when a caller opts into `--diff`; this command makes
 //! the whole thing inspectable and testable without hardware.
 
-use crate::planning::diff::{BlockIndex, diff_against, parse_bmap_block_size, parse_bmap_ranges};
+use crate::planning::diff::{
+    BlockIndex, diff_against_files, parse_bmap_block_size, parse_bmap_ranges,
+};
+use std::path::Path;
 
 const DEFAULT_BLOCK_SIZE: u64 = 1024 * 1024; // 1 MiB
 
@@ -41,8 +44,7 @@ fn build(args: &[String]) -> Result<(), String> {
         })
         .transpose()?
         .unwrap_or(DEFAULT_BLOCK_SIZE);
-    let data = std::fs::read(image).map_err(|e| format!("read {}: {}", image, e))?;
-    let idx = BlockIndex::build_full(&data, block_size)?;
+    let idx = BlockIndex::build_full_file(Path::new(image), block_size)?;
     std::fs::write(out, idx.to_bytes()).map_err(|e| format!("write {}: {}", out, e))?;
     println!(
         "[diff] built index: {} blocks @ {} bytes/block, image size {} CRC {:08X} -> {}",
@@ -59,7 +61,6 @@ fn build_bmap(args: &[String]) -> Result<(), String> {
     let image = args.first().ok_or_else(usage)?;
     let bmap_path = args.get(1).ok_or("diff build-bmap: missing <bmap.xml>")?;
     let out = opt_value(args, "-o").ok_or("diff build-bmap: missing -o <index>")?;
-    let data = std::fs::read(image).map_err(|e| format!("read {}: {}", image, e))?;
     let xml =
         std::fs::read_to_string(bmap_path).map_err(|e| format!("read {}: {}", bmap_path, e))?;
     let block_size =
@@ -68,7 +69,7 @@ fn build_bmap(args: &[String]) -> Result<(), String> {
     if ranges.is_empty() {
         return Err("diff build-bmap: no <BlockRange> entries found".to_string());
     }
-    let idx = BlockIndex::from_ranges(&data, block_size, &ranges)?;
+    let idx = BlockIndex::from_ranges_file(Path::new(image), block_size, &ranges)?;
     std::fs::write(out, idx.to_bytes()).map_err(|e| format!("write {}: {}", out, e))?;
     println!(
         "[diff] built bmap index: {} valid block(s) @ {} bytes/block from {} range(s), image size {} -> {}",
@@ -85,8 +86,7 @@ fn check(args: &[String]) -> Result<(), String> {
     let index = args.first().ok_or_else(usage)?;
     let baseline = args.get(1).ok_or("diff check: missing <baseline>")?;
     let idx = load_index(index)?;
-    let data = std::fs::read(baseline).map_err(|e| format!("read {}: {}", baseline, e))?;
-    match idx.verify(&data) {
+    match idx.verify_file(Path::new(baseline)) {
         Ok(()) => {
             println!(
                 "[diff] OK: index matches baseline ({} blocks @ {} bytes)",
@@ -104,9 +104,7 @@ fn plan(args: &[String]) -> Result<(), String> {
     let baseline = args.get(1).ok_or("diff plan: missing <baseline>")?;
     let target = args.get(2).ok_or("diff plan: missing <target>")?;
     let idx = load_index(index)?;
-    let base = std::fs::read(baseline).map_err(|e| format!("read {}: {}", baseline, e))?;
-    let tgt = std::fs::read(target).map_err(|e| format!("read {}: {}", target, e))?;
-    let result = diff_against(&idx, &base, &tgt)?;
+    let result = diff_against_files(&idx, Path::new(baseline), Path::new(target))?;
     println!(
         "[diff] plan: {} write span(s), skip {:.1}% of blocks",
         result.write_spans.len(),

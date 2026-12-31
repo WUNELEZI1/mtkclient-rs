@@ -34,6 +34,7 @@ pub struct ImageFingerprint {
 
 impl ImageFingerprint {
     /// Compute a fingerprint from raw image bytes.
+    #[allow(dead_code)]
     pub fn of(data: &[u8]) -> Self {
         Self {
             size: data.len() as u64,
@@ -78,6 +79,7 @@ impl BlockIndex {
     /// (M9 Step 1). `par_chunks(...).enumerate().collect()` is order-preserving,
     /// so `spans` is byte-for-byte identical to a serial build — determinism is
     /// required because a wrong span order yields a wrong differential plan.
+    #[allow(dead_code)]
     pub fn build_full(data: &[u8], block_size: u64) -> Result<Self, String> {
         use rayon::prelude::*;
         if block_size == 0 {
@@ -103,6 +105,7 @@ impl BlockIndex {
 
     /// Build an index from explicit valid byte ranges (bmap-style sparse layout).
     /// Ranges are clipped to the image size and rounded out to whole blocks.
+    #[allow(dead_code)]
     pub fn from_ranges(
         data: &[u8],
         block_size: u64,
@@ -156,6 +159,7 @@ impl BlockIndex {
     /// This is deliberately separate from [`diff_against`]: the *target* image
     /// is supposed to differ from the baseline (that is the whole point of a
     /// diff), so the target must never be passed here.
+    #[allow(dead_code)]
     pub fn verify(&self, baseline: &[u8]) -> Result<(), String> {
         let actual = ImageFingerprint::of(baseline);
         if actual.size != self.fingerprint.size {
@@ -309,6 +313,7 @@ impl DiffPlan {
 /// would skip blocks and leave a corrupt image. Only blocks that are (a) valid
 /// in the index and (b) unchanged in `target` are skipped; changed or invalid
 /// blocks are written in full.
+#[allow(dead_code)]
 pub fn diff_against(
     index: &BlockIndex,
     baseline: &[u8],
@@ -400,6 +405,9 @@ pub fn parse_bmap_ranges(xml: &str, block_size: u64) -> Vec<(u64, u64)> {
     }
     out
 }
+
+mod file;
+pub use file::diff_against_files;
 
 #[cfg(test)]
 mod tests;

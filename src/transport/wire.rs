@@ -78,9 +78,8 @@ pub const XFLASH_DEVCTRL_SET_STORAGE: u32 = 0x0F0005;
 /// `CC_OPTIONAL_DOWNLOAD_ACT = 0x080005`.
 pub const XFLASH_DEVCTRL_CC_OPTIONAL_DOWNLOAD_ACT: u32 = 0x08_0005;
 
-/// Write param block length (storage/parttype/addr/size + 32-byte NandExtension)
-pub const XFLASH_WRITE_PARAM_LEN: usize = 56;
-/// Erase (FORMAT) param block length: same as above
+/// Erase (FORMAT) param block length (shared 56-byte storage layout; the
+/// single builder lives in `da::xflash::protocol::params`).
 pub const XFLASH_FORMAT_PARAM_LEN: usize = 56;
 /// Param chunk size (matches mtkclient `send_param`: payload is sent in 0x200 chunks)
 pub const XFLASH_PARAM_CHUNK: usize = 0x200;
@@ -95,9 +94,6 @@ pub const XFLASH_STATUS_CHECKSUM: u32 = 0xC003_0006;
 pub const XFLASH_ACK_MAGIC: u32 = 0xA1A2A3A4;
 /// Status word for an unsupported command
 pub const XFLASH_STATUS_UNSUPPORTED: u32 = 0xC001_0004;
-
-/// READ_DATA param block length (56 bytes, rest zero-padded)
-pub const XFLASH_READ_PARAM_LEN: usize = 56;
 
 #[cfg(test)]
 mod tests {

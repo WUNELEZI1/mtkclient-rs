@@ -88,11 +88,12 @@ impl DaEngine {
         Self::send_cmd(port, wire::XFLASH_CMD_READ_DATA)?;
         Self::expect_status(port, "READ_DATA cmd")?;
 
-        let mut param = [0u8; wire::XFLASH_READ_PARAM_LEN];
-        param[..4].copy_from_slice(&1u32.to_le_bytes());
-        param[4..8].copy_from_slice(&8u32.to_le_bytes()); // parttype=8 physical partition
-        param[8..16].copy_from_slice(&addr.to_le_bytes());
-        param[16..24].copy_from_slice(&size.to_le_bytes());
+        let param = crate::da::xflash::protocol::params::storage_param(
+            crate::da::xflash::protocol::params::STORAGE_EMMC,
+            8,
+            addr,
+            size,
+        );
         Self::send_payload(port, &param)?;
         Self::expect_status(port, "READ_DATA param")?;
 
@@ -134,12 +135,8 @@ impl DaEngine {
         Self::send_cmd(port, wire::XFLASH_CMD_WRITE_DATA)?;
         Self::expect_status(port, "WRITE_DATA cmd")?;
 
-        let mut param = [0u8; wire::XFLASH_WRITE_PARAM_LEN];
-        param[0..4].copy_from_slice(&storage.to_le_bytes());
-        param[4..8].copy_from_slice(&parttype.to_le_bytes());
-        param[8..16].copy_from_slice(&addr.to_le_bytes());
-        param[16..24].copy_from_slice(&size.to_le_bytes());
-        // 24..56 is the NandExtension (all zero for eMMC)
+        let param =
+            crate::da::xflash::protocol::params::storage_param(storage, parttype, addr, size);
         Self::send_params(port, &[&param])?;
         trace!(
             "[engine] WRITE_DATA started: addr=0x{:X} size={} parttype={}",

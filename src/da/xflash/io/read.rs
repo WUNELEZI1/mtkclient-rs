@@ -37,13 +37,8 @@ impl<'a> DAXFlash<'a> {
             return Err(format!("READ_DATA status=0x{:08X}", st));
         }
 
-        // Build the 56B parameters on the stack to avoid a heap Vec per read
-        let mut param = [0u8; 56];
-        param[..4].copy_from_slice(&1u32.to_le_bytes());
-        param[4..8].copy_from_slice(&parttype.to_le_bytes());
-        param[8..16].copy_from_slice(&addr.to_le_bytes());
-        param[16..24].copy_from_slice(&size.to_le_bytes());
-        // param[24..56] stays zero-filled ([0u8; 56] initial value)
+        // Build the 56B parameters on the stack from the shared builder.
+        let param = crate::da::xflash::protocol::params::storage_param(1, parttype, addr, size);
         let param_pkt = pack3(CMD_MAGIC, 0x01, param.len() as u32);
         self.write_with_retry(&param_pkt, "readflash param_hdr")?;
         self.write_with_retry(&param, "readflash param")?;
