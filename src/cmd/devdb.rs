@@ -379,6 +379,7 @@ fn list(args: &[String], fmt: OutputFormat) -> Result<(), String> {
 fn import(args: &[String], pos: &[String], fmt: OutputFormat) -> Result<(), String> {
     let src = pos.get(1).ok_or("devdb import: missing <catalog.jsonl>")?;
     let incoming = load(Path::new(src))?;
+    let incoming_count = incoming.len();
     let db = default_db_path(opt(args, "--db").as_deref());
     let mut records = load(&db)?;
     let before = records.len();
@@ -391,7 +392,10 @@ fn import(args: &[String], pos: &[String], fmt: OutputFormat) -> Result<(), Stri
             Json::s(db.to_string_lossy().to_string()),
         ),
         ("imported".to_string(), Json::n(added)),
-        ("skipped".to_string(), Json::s("duplicates")),
+        (
+            "skipped".to_string(),
+            Json::n(incoming_count.saturating_sub(added)),
+        ),
         ("before".to_string(), Json::n(before)),
         ("total".to_string(), Json::n(records.len())),
         ("note".to_string(), Json::raw(json_string_array(&[]))),

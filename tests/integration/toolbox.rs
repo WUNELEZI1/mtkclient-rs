@@ -152,6 +152,13 @@ fn no_color_emits_no_ansi_and_progress_json_streams_events() {
     );
     assert!(out.status.success());
     assert!(!stdout(&out).contains('\u{1b}'), "ANSI leaked");
+    // Global --no-color / --progress are accepted after the command too.
+    let after = run_clean_in(
+        &dir,
+        &["--no_elevate", "doctor", "--no-color", "--progress", "json"],
+    );
+    assert!(after.status.success(), "{}", text(&after));
+    assert!(!text(&after).contains('\u{1b}'), "ANSI leaked");
 
     let prog = run_clean_in(
         &dir,
@@ -427,6 +434,33 @@ fn serve_jsonl_and_mcp_reuse_one_session() {
         !s.contains("mtkclient-rs v0.1"),
         "banner polluted stdout: {s}"
     );
+}
+
+#[test]
+fn serve_tools_call_never_consumes_the_request_stream_for_confirmation() {
+    let dir = fresh_dir();
+    let img = dir.join("boot.img");
+    std::fs::write(&img, vec![0xCCu8; 4096]).unwrap();
+    let input = format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{{\"name\":\"w\",\"arguments\":{{\"args\":[\"boot_a\",\"{}\"]}}}}}}\n{{\"id\":2,\"command\":\"ping\"}}\n",
+        img.to_string_lossy()
+    );
+    let out = run_serve(
+        &dir,
+        &["--no_elevate", "--sim", "v5-clean", "serve"],
+        &input,
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let s = stdout(&out);
+    let lines: Vec<&str> = s.lines().collect();
+    assert_eq!(lines.len(), 2, "second request must still be served: {s}");
+    assert!(lines[0].contains("\"isError\":true"), "{}", lines[0]);
+    assert!(
+        lines[0].to_lowercase().contains("confirm") || lines[0].contains("--yes"),
+        "{}",
+        lines[0]
+    );
+    assert!(lines[1].contains("\"pong\":true"), "{}", lines[1]);
 }
 
 #[test]

@@ -206,6 +206,8 @@ impl Cli {
                     // reach command parsers that would treat it as an unknown option.
                     args.retain(|a| a != "--json");
                 }
+                strip_progress_tokens(&mut args);
+                args.retain(|a| a != "--no-color" && a != "--non-interactive");
                 args
             },
             // Global switches may be swallowed by the args positional; accept both.
@@ -248,6 +250,11 @@ impl Cli {
                         .and_then(|v| v.parse().ok())
                 })
                 .map(|n| n.max(1)),
+            progress: cli
+                .progress
+                .clone()
+                .or_else(|| arg_value(&cli.args, "--progress"))
+                .or_else(|| std::env::var("MTK_PROGRESS").ok()),
             output_format: resolved_output_format(cli),
             interactive: !(cli.non_interactive || has_flag(&cli.args, "--non-interactive"))
                 && std::io::IsTerminal::is_terminal(&std::io::stdin()),
@@ -289,6 +296,26 @@ fn resolved_output_format(cli: &Cli) -> crate::output::OutputFormat {
         .ok()
         .and_then(|v| OutputFormat::parse(&v).ok())
         .unwrap_or_default()
+}
+
+/// Remove `--progress X`, `--progress=X` from swallowed command arguments.
+fn strip_progress_tokens(args: &mut Vec<String>) {
+    let mut out = Vec::with_capacity(args.len());
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if a == "--progress" {
+            i += 2;
+            continue;
+        }
+        if a.starts_with("--progress=") {
+            i += 1;
+            continue;
+        }
+        out.push(a.clone());
+        i += 1;
+    }
+    *args = out;
 }
 
 /// Look up a boolean switch (`--flag`) among the positional arguments.

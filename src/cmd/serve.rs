@@ -10,15 +10,21 @@ use crate::system::config::AppConfig;
 use std::io::Write;
 use std::path::PathBuf;
 
-fn build_sim_runner(cfg: &AppConfig) -> Result<crate::serve::ChildRunner, String> {
+fn build_sim_runner(
+    cfg: &AppConfig,
+) -> Result<(crate::serve::ChildRunner, Option<PathBuf>), String> {
     let spec = cfg
         .sim
         .as_deref()
         .ok_or("serve: offline mode requires --sim <spec>")?;
     let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
-    let state = match cfg.sim_state.as_deref() {
-        Some(p) => PathBuf::from(p),
-        None => std::env::temp_dir().join(format!("mtk_serve_state_{}.bin", std::process::id())),
+    let (state, auto_state) = match cfg.sim_state.as_deref() {
+        Some(p) => (PathBuf::from(p), None),
+        None => {
+            let p =
+                std::env::temp_dir().join(format!("mtk_serve_state_{}.bin", std::process::id()));
+            (p.clone(), Some(p))
+        }
     };
     let mut global = vec![
         "--sim".to_string(),
@@ -39,15 +45,17 @@ fn build_sim_runner(cfg: &AppConfig) -> Result<crate::serve::ChildRunner, String
     if cfg.expert {
         global.push("--expert".to_string());
     }
-    Ok(crate::serve::ChildRunner { exe, global })
+    Ok((crate::serve::ChildRunner { exe, global }, auto_state))
 }
 
 /// Offline/simulation server loop (reads stdin, writes stdout).
 pub fn cmd_serve(cfg: &AppConfig) -> Result<(), String> {
-    let mut runner = build_sim_runner(cfg)?;
-    let stdin = std::io::stdin();
-    crate::serve::serve_loop(&mut runner, stdin.lock(), std::io::stdout())
-        .map_err(|e| format!("serve: {e}"))
+    let (mut runner, auto_state) = build_sim_runner(cfg)?;
+    let res = crate::serve::serve_stdin(&mut runner).map_err(|e| format!("serve: {e}"));
+    if let Some(p) = auto_state {
+        let _ = std::fs::remove_file(p);
+    }
+    res
 }
 
 /// Server loop on an already-connected real DA session.
@@ -56,10 +64,14 @@ pub fn run_device_serve(
     cfg: &AppConfig,
     log_level: u8,
 ) -> Result<(), String> {
-    let mut runner = crate::serve::DeviceRunner { da, cfg, log_level };
-    let stdin = std::io::stdin();
-    crate::serve::serve_loop(&mut runner, stdin.lock(), std::io::stdout())
-        .map_err(|e| format!("serve: {e}"))
+    let mut owned = cfg.clone();
+    owned.interactive = false;
+    let mut runner = crate::serve::DeviceRunner {
+        da,
+        cfg: owned,
+        log_level,
+    };
+    crate::serve::serve_stdin(&mut runner).map_err(|e| format!("serve: {e}"))
 }
 
 /// Write one request line to `writer` (helper used by tests / docs).

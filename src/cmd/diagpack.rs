@@ -297,6 +297,7 @@ mod tests {
             exploit: None,
             expert: false,
             threads: None,
+            progress: None,
             output_format: OutputFormat::Text,
             interactive: false,
         };

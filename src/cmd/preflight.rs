@@ -14,6 +14,7 @@
 use crate::core::flash_health::FlashHealth;
 use crate::core::imgcheck::check_header;
 use crate::core::preflight::{PreflightInput, preflight};
+use std::io::Read;
 
 /// Command entry point.
 pub fn cmd_preflight(args: &[String]) -> Result<(), String> {
@@ -21,7 +22,18 @@ pub fn cmd_preflight(args: &[String]) -> Result<(), String> {
     if !args.iter().all(|a| !a.starts_with('-') || is_known_flag(a)) {
         return Err(usage());
     }
-    let data = std::fs::read(image).map_err(|e| format!("read {}: {}", image, e))?;
+    // Only the header prefix is needed for classification; never load a
+    // multi-GB image just to inspect its first bytes.
+    const HEADER_SAMPLE: u64 = 1024 * 1024;
+    let mut file = std::fs::File::open(image).map_err(|e| format!("open {}: {}", image, e))?;
+    let image_size = file
+        .metadata()
+        .map_err(|e| format!("stat {}: {}", image, e))?
+        .len();
+    let mut data = Vec::with_capacity(image_size.min(HEADER_SAMPLE) as usize);
+    std::io::Read::take(&mut file, HEADER_SAMPLE)
+        .read_to_end(&mut data)
+        .map_err(|e| format!("read {}: {}", image, e))?;
     let image_check = check_header(&data);
 
     let mut health = FlashHealth::default(); // Unknown unless a real dump is supplied
@@ -45,7 +57,7 @@ pub fn cmd_preflight(args: &[String]) -> Result<(), String> {
     let input = PreflightInput {
         health,
         image: Some(image_check),
-        image_size: data.len() as u64,
+        image_size,
         partition_size: part_size,
         write_offset: offset,
         block_size,

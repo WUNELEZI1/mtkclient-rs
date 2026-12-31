@@ -128,6 +128,8 @@ pub struct AppConfig {
     /// clamped to 1 so a global pool is never built with zero workers. Device I/O
     /// and the write/erase path stay strictly synchronous regardless of this value.
     pub threads: Option<usize>,
+    /// Progress output mode (`--progress text|json|none`), resolved from CLI + env.
+    pub progress: Option<String>,
     /// Machine-readable output format (M2). Root `--format text|json` wins; an
     /// explicit `--format` after the command is validated by each command's own
     /// parser. Default `Text`. GUI callers set `json` to get one strict-JSON

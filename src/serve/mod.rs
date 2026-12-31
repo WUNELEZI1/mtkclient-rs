@@ -14,7 +14,9 @@
 pub mod capture;
 
 use crate::jsonparse::{Value, parse};
-use std::io::{BufRead, Write};
+#[cfg(test)]
+use std::io::BufRead;
+use std::io::Write;
 use std::path::PathBuf;
 
 /// Executes a single command and returns its output text.
@@ -34,6 +36,7 @@ impl Runner for ChildRunner {
         let out = std::process::Command::new(&self.exe)
             .env("MTK_NO_BANNER", "1")
             .env("MTK_PROGRESS", "none")
+            .stdin(std::process::Stdio::null())
             .args(&self.global)
             .arg(command)
             .args(args)
@@ -58,7 +61,9 @@ impl Runner for ChildRunner {
 /// Runs commands on an already-connected DA session inside this process.
 pub struct DeviceRunner<'a, 'd> {
     pub da: &'a mut crate::da::DAXFlash<'d>,
-    pub cfg: &'a crate::system::config::AppConfig,
+    /// Owned copy with `interactive = false`: a device serve request must
+    /// never block on or consume the JSON request stream for confirmation.
+    pub cfg: crate::system::config::AppConfig,
     pub log_level: u8,
 }
 
@@ -71,7 +76,7 @@ impl Runner for DeviceRunner<'_, '_> {
                 args,
                 self.cfg.verify,
                 self.log_level,
-                self.cfg,
+                &self.cfg,
             )
         });
         match result {
@@ -324,7 +329,32 @@ pub fn handle_line<R: Runner>(line: &str, runner: &mut R, shutdown: &mut bool) -
     }
 }
 
+/// Serve requests directly from process stdin. Reads one line at a time
+/// without holding the stdin lock across command execution, so in-process
+/// commands cannot deadlock on stdin.
+pub fn serve_stdin<R: Runner>(runner: &mut R) -> std::io::Result<()> {
+    let mut shutdown = false;
+    loop {
+        let mut line = String::new();
+        let n = std::io::stdin().read_line(&mut line)?;
+        if n == 0 {
+            break;
+        }
+        if let Some(resp) = handle_line(&line, runner, &mut shutdown) {
+            let mut out = std::io::stdout();
+            out.write_all(resp.as_bytes())?;
+            out.write_all(b"\n")?;
+            out.flush()?;
+        }
+        if shutdown {
+            break;
+        }
+    }
+    Ok(())
+}
+
 /// Serve requests until EOF or `shutdown`.
+#[cfg(test)]
 pub fn serve_loop<R: Runner>(
     runner: &mut R,
     input: impl BufRead,

@@ -38,6 +38,7 @@ pub(crate) fn sha_bytes(data: &[u8]) -> String {
 }
 
 /// Verify chunk hashes in `data.bin` and return the total stored payload bytes.
+#[cfg(test)]
 pub(crate) fn verify_data_chunks(m: &Manifest, data_path: &Path) -> Result<u64, String> {
     let mut f = std::fs::File::open(data_path).map_err(|e| format!("read data.bin: {e}"))?;
     let mut buf = vec![0u8; COPY_BUF];

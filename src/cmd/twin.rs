@@ -184,12 +184,23 @@ fn run_apply(args: &[String], fmt: OutputFormat) -> Result<(), String> {
     };
     let base_path = opt(args, "--base");
     let base = base_path.as_deref().map(std::path::Path::new);
-    let (_, written, sha) = apply_files(
+    let tmp_path = format!("{out_path}.part");
+    let (_, written, sha) = match apply_files(
         base,
         std::path::Path::new(&new_path),
-        std::path::Path::new(&out_path),
+        std::path::Path::new(&tmp_path),
         block_size,
-    )?;
+    ) {
+        Ok(v) => v,
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(e);
+        }
+    };
+    std::fs::rename(&tmp_path, &out_path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp_path);
+        format!("commit {out_path}: {e}")
+    })?;
     let size = std::fs::metadata(&out_path)
         .map_err(|e| format!("stat {out_path}: {e}"))?
         .len();

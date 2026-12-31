@@ -185,9 +185,14 @@ impl ProgressBar {
                     .unwrap_or(true)
                     || (s.total > 0 && s.position >= s.total);
                 if due {
+                    let kind = if s.last_emit.is_none() {
+                        "start"
+                    } else {
+                        "progress"
+                    };
                     s.last_emit = Some(now);
                     emit_event(
-                        "progress",
+                        kind,
                         &s.message,
                         s.position,
                         s.total,
@@ -466,7 +471,7 @@ fn stderr_is_console() -> bool {
 
 #[cfg(not(windows))]
 fn stderr_is_console() -> bool {
-    true
+    std::io::IsTerminal::is_terminal(&std::io::stderr())
 }
 
 #[cfg(windows)]

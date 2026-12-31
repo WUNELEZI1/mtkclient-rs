@@ -8,6 +8,7 @@
 //! No device connection, no authorization side effects — read-only diagnosis.
 //! Follows the M2 output contract: `stdout` carries data only, notices to stderr.
 
+use std::io::Read;
 use std::path::Path;
 
 use crate::auth::content::content_signals;
@@ -103,8 +104,12 @@ fn inspect_one(path: &str) -> Finding {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.to_string());
 
-    let bytes = match std::fs::read(p) {
-        Ok(b) => b,
+    // Only the leading 4 MiB is inspected; stream that prefix instead of
+    // loading multi-GB firmware images into memory (inspect runs in parallel
+    // over all input files).
+    const SAMPLE_LIMIT: u64 = 4 * 1024 * 1024;
+    let total_size = match std::fs::metadata(p) {
+        Ok(m) => m.len(),
         Err(e) => {
             return Finding {
                 path: path.to_string(),
@@ -116,14 +121,23 @@ fn inspect_one(path: &str) -> Finding {
             };
         }
     };
-
-    // Scan at most the leading 4 MiB: headers and string tables live near the
-    // start of a firmware image; this keeps inspection bounded and fast.
-    let sample = if bytes.len() > 4 * 1024 * 1024 {
-        &bytes[..4 * 1024 * 1024]
-    } else {
-        &bytes[..]
-    };
+    let mut sample = Vec::with_capacity(total_size.min(SAMPLE_LIMIT) as usize);
+    match std::fs::File::open(p)
+        .and_then(|f| std::io::Read::take(f, SAMPLE_LIMIT).read_to_end(&mut sample))
+    {
+        Ok(_) => {}
+        Err(e) => {
+            return Finding {
+                path: path.to_string(),
+                name,
+                role: Role::Unknown,
+                confidence: Confidence::Unknown,
+                evidence: vec![format!("read error: {e}")],
+                bytes: total_size,
+            };
+        }
+    }
+    let sample = sample.as_slice();
 
     let mut signals: Vec<Signal> = Vec::new();
     if let Some(n) = name_alias_signal(&name) {
@@ -138,7 +152,7 @@ fn inspect_one(path: &str) -> Finding {
         role: id.role,
         confidence: id.confidence,
         evidence: id.evidence,
-        bytes: bytes.len() as u64,
+        bytes: total_size,
     }
 }
 
@@ -233,5 +247,19 @@ mod tests {
         let text = render_text(&[f]);
         assert!(text.contains("boot-chain"));
         assert!(text.contains("expdb"));
+    }
+    #[test]
+    fn inspect_reads_only_a_bounded_sample_of_large_files() {
+        use std::io::Write;
+        let path = std::env::temp_dir().join(format!("mtk_inspect_big_{}.img", std::process::id()));
+        let mut f = std::fs::File::create(&path).unwrap();
+        // Android boot magic at the start, then a sparse 256 MiB file.
+        f.write_all(b"ANDROID!").unwrap();
+        f.set_len(256 * 1024 * 1024).unwrap();
+        drop(f);
+        let finding = inspect_one(path.to_str().unwrap());
+        assert_eq!(finding.bytes, 256 * 1024 * 1024);
+        assert!(!finding.evidence.is_empty());
+        let _ = std::fs::remove_file(&path);
     }
 }

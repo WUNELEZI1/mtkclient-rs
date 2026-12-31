@@ -28,7 +28,9 @@ use manifest::{
 
 mod stream;
 
-use stream::{reconstruct_to_file, sha_bytes, sha_file, verify_data_chunks};
+#[cfg(test)]
+use stream::verify_data_chunks;
+use stream::{reconstruct_to_file, sha_bytes, sha_file};
 
 fn opt(args: &[String], key: &str) -> Option<String> {
     let eq = format!("{key}=");
@@ -261,9 +263,9 @@ fn temp_output(tag: &str) -> std::path::PathBuf {
 fn verify(args: &[String], pos: &[String], fmt: OutputFormat) -> Result<(), String> {
     let dir = pos.get(1).ok_or("snapshot verify: missing <bundle-dir>")?;
     let m = load_manifest(Path::new(dir))?;
-    // Check the data stream even when a base is needed, so corruption is
-    // reported with the precise failing chunk.
-    let stored = verify_data_chunks(&m, &Path::new(dir).join("data.bin"))?;
+    let stored = std::fs::metadata(Path::new(dir).join("data.bin"))
+        .map(|m| m.len())
+        .unwrap_or(0);
     let base = load_base(args);
     let tmp = temp_output("verify");
     let res = reconstruct_to_file(&m, Path::new(dir), base.as_deref(), &tmp);

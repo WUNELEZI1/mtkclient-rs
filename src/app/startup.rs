@@ -212,10 +212,7 @@ fn run_inner(
 
     let app_config = cli.to_config();
 
-    let progress_raw = cli
-        .progress
-        .clone()
-        .or_else(|| std::env::var("MTK_PROGRESS").ok());
+    let progress_raw = app_config.progress.clone();
     let progress_mode = match progress_raw.as_deref() {
         Some(v) => match crate::progress_event::parse_progress_mode(v) {
             Ok(m) => m,

@@ -63,9 +63,14 @@ impl Value {
     }
 }
 
+/// Maximum nesting depth accepted (protects the serve loop from stack
+/// exhaustion via maliciously deep JSON).
+const MAX_DEPTH: usize = 128;
+
 struct Parser<'a> {
     bytes: &'a [u8],
     pos: usize,
+    depth: usize,
 }
 
 impl<'a> Parser<'a> {
@@ -73,6 +78,7 @@ impl<'a> Parser<'a> {
         Self {
             bytes: s.as_bytes(),
             pos: 0,
+            depth: 0,
         }
     }
 
@@ -95,8 +101,19 @@ impl<'a> Parser<'a> {
     fn value(&mut self) -> Result<Value, String> {
         self.skip_ws();
         match self.peek() {
-            Some(b'{') => self.object(),
-            Some(b'[') => self.array(),
+            Some(b'{') | Some(b'[') => {
+                if self.depth >= MAX_DEPTH {
+                    return self.err("nesting depth limit exceeded");
+                }
+                self.depth += 1;
+                let value = if self.peek() == Some(b'{') {
+                    self.object()
+                } else {
+                    self.array()
+                };
+                self.depth -= 1;
+                value
+            }
             Some(b'"') => self.string().map(Value::Str),
             Some(b't') => self.literal("true", Value::Bool(true)),
             Some(b'f') => self.literal("false", Value::Bool(false)),
@@ -129,9 +146,15 @@ impl<'a> Parser<'a> {
         }
         let raw = std::str::from_utf8(&self.bytes[start..self.pos])
             .map_err(|_| "invalid UTF-8".to_string())?;
-        raw.parse::<f64>()
-            .map(Value::Num)
-            .map_err(|_| format!("JSON error at byte {start}: invalid number `{raw}`"))
+        let n = raw
+            .parse::<f64>()
+            .map_err(|_| format!("JSON error at byte {start}: invalid number `{raw}`"))?;
+        if !n.is_finite() {
+            return Err(format!(
+                "JSON error at byte {start}: number out of range `{raw}`"
+            ));
+        }
+        Ok(Value::Num(n))
     }
 
     fn string(&mut self) -> Result<String, String> {
@@ -320,6 +343,10 @@ mod tests {
         assert!(parse("\"unterminated").is_err());
         assert!(parse("{} trailing").is_err());
         assert!(parse("nul").is_err());
+        // Deep nesting is rejected instead of overflowing the stack.
+        let deep = format!("{}1{}", "[".repeat(200), "]".repeat(200));
+        assert!(parse(&deep).unwrap_err().contains("depth"));
+        assert!(parse("1e999").is_err());
     }
 
     #[test]
