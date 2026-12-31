@@ -47,11 +47,11 @@ impl Op for ReadOp {
             self.part, span.addr, span.size, self.out
         );
 
-        let progress = crate::progress::ProgressBar::new(span.size);
-        progress.set_message(format!("reading {} @ 0x{:X}", self.part, span.addr));
         let tmp = format!("{}.part", self.out);
         let mut file = std::fs::File::create(&tmp)
             .map_err(|e| format!("Failed to create temp file {}: {}", tmp, e))?;
+        let progress = crate::progress::ProgressBar::new(span.size);
+        progress.set_message(format!("reading {} @ 0x{:X}", self.part, span.addr));
 
         let mut done = 0u64;
         let mut next_report = 64 * 1024 * 1024;
@@ -59,6 +59,7 @@ impl Op for ReadOp {
             let take = (span.size - done).min(CHUNK);
             let chunk = ctx.session.read_flash(span.addr + done, take)?;
             if chunk.len() as u64 != take {
+                progress.abandon_with_message(format!("read {} length mismatch", self.part));
                 let _ = std::fs::remove_file(&tmp);
                 return Err(format!(
                     "Read length mismatch: expected {} got {} (@0x{:X})",

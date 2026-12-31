@@ -158,6 +158,7 @@ impl Op for WriteOp {
                 });
 
         if let Err(e) = res {
+            progress.abandon_with_message(format!("write {} failed", self.part));
             // Persist even on failure (the process may exit immediately)
             let written = last_persisted;
             if written > 0 && written < total {

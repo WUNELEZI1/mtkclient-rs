@@ -561,3 +561,70 @@ fn sim_cli_write_then_read_round_trip_with_persistent_state() {
     assert!(back.len() >= payload.len());
     assert_eq!(&back[..payload.len()], payload.as_slice());
 }
+
+#[test]
+fn mcp_alias_runs_the_same_server_without_banner_pollution() {
+    let dir = fresh_dir();
+    let out = run_serve(
+        &dir,
+        &["--no_elevate", "--sim", "v5-clean", "mcp"],
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n",
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let s = stdout(&out);
+    assert!(s.starts_with('{'), "banner polluted stdout: {s}");
+    assert!(s.contains("\"pong\":true"), "{s}");
+}
+
+#[test]
+fn json_mode_wraps_human_only_commands_into_strict_envelopes() {
+    let dir = fresh_dir();
+    let sim = run_clean_in(
+        &dir,
+        &["--no_elevate", "--json", "--sim", "v5-clean", "printgpt"],
+    );
+    assert!(sim.status.success(), "{}", text(&sim));
+    let s = stdout(&sim);
+    assert!(s.starts_with('{'), "not a JSON envelope: {s}");
+    assert!(s.contains("\"command\":\"printgpt\""), "{s}");
+    assert!(s.contains("\"status\":\"ok\""), "{s}");
+    assert!(s.contains("\"output\":\""), "{s}");
+    assert!(!s.contains("mtkclient-rs v"), "banner leaked: {s}");
+
+    let serial = run_clean_in(&dir, &["--no_elevate", "--json", "serial"]);
+    assert!(serial.status.success(), "{}", text(&serial));
+    let s2 = stdout(&serial);
+    assert!(
+        s2.starts_with('{') && s2.contains("\"command\":\"serial\""),
+        "{s2}"
+    );
+    assert!(
+        s2.contains("\"wrapped\"") || s2.contains("\"output\""),
+        "{s2}"
+    );
+}
+
+#[test]
+fn wrapped_command_errors_still_emit_a_single_json_error_envelope() {
+    let dir = fresh_dir();
+    let out = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--json",
+            "--sim",
+            "v5-clean",
+            "--yes",
+            "w",
+            "boot_a",
+            "/definitely/missing/image.bin",
+        ],
+    );
+    assert!(!out.status.success());
+    let s = stdout(&out);
+    assert!(s.starts_with('{') && s.ends_with("}\n"), "not JSON: {s}");
+    assert!(s.contains("\"command\":\"w\""), "{s}");
+    assert!(s.contains("\"status\":\"error\""), "{s}");
+    assert!(s.contains("\"error_info\""), "{s}");
+    assert!(stderr(&out).contains("[error]"), "{}", stderr(&out));
+}

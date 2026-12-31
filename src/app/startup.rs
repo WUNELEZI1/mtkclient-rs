@@ -5,6 +5,7 @@
 //! `main()` that calls [`run`] here.
 
 mod banner;
+mod json_wrap;
 mod offline_dispatch;
 mod trace_guard;
 
@@ -32,11 +33,11 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     if print_config {
         raw_argv.retain(|a| a != "--print-config");
     }
-    let json_mode = crate::output::OutputFormat::requested_json(&raw_argv)
-        || raw_argv
-            .iter()
-            .skip(1)
-            .any(|a| a == "--capabilities" || a == "serve");
+    let machine_mode = raw_argv
+        .iter()
+        .skip(1)
+        .any(|a| matches!(a.as_str(), "--capabilities" | "serve" | "mcp" | "jsonrpc"));
+    let json_mode = crate::output::OutputFormat::requested_json(&raw_argv) || machine_mode;
     if json_mode
         || raw_argv.iter().skip(1).any(|a| a == "--no-color")
         || std::env::var("MTK_NO_COLOR")
@@ -47,7 +48,9 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     match run_inner(raw_argv.clone(), json_mode, print_config) {
         Ok(()) => Ok(()),
-        Err(e) => crate::output::emit::fatal("cli", &e.to_string(), &raw_argv),
+        Err(e) => {
+            crate::output::emit::fatal(&json_wrap::active_command(), &e.to_string(), &raw_argv)
+        }
     }
 }
 
@@ -352,13 +355,28 @@ fn run_inner(
         }
     }
 
+    json_wrap::set_active_command(cmd);
+
     // Offline commands: no USB/DA handshake (see app/offline_dispatch.rs).
-    if let Some(outcome) = offline_dispatch::try_offline(cmd, &app_config) {
+    if json_wrap::needs_wrap(cmd, json_mode) {
+        let (outcome, captured) = crate::serve::capture::with_stdout_capture(|| {
+            offline_dispatch::try_offline(cmd, &app_config)
+        });
+        if let Some(res) = outcome {
+            json_wrap::finish_result(cmd, &res, &captured);
+            return res;
+        }
+    } else if let Some(outcome) = offline_dispatch::try_offline(cmd, &app_config) {
         return outcome;
     }
 
     // Offline simulation (--sim / --port mock://...): no USB, goes through Executor → Orchestrator
     if let Some(spec) = cli.sim.clone() {
+        if json_wrap::needs_wrap(cmd, json_mode) {
+            return json_wrap::with_wrap(cmd, true, || {
+                crate::cmd::sim::run_sim(&app_config, &spec, cli.log_level)
+            });
+        }
         if let Err(e) = crate::cmd::sim::run_sim(&app_config, &spec, cli.log_level) {
             eprintln!();
             eprintln!("{}", format!("[sim] failed: {}", e).red().bold());
@@ -451,14 +469,16 @@ fn run_inner(
     // dump + load + bypass + upload_da are all handled inside handle_command
     // dump_preloader_payload / load_preloader_emi / upload_da are no longer called here
     let handle_started = std::time::Instant::now();
-    let handle_result = crate::cmd::handle_command(
-        &mut da,
-        &app_config,
-        cli.log_level,
-        cli.quiet_dump,
-        &effective_preloader_path,
-        &usb_context,
-    );
+    let handle_result = json_wrap::capture_result(cmd, json_mode, || {
+        crate::cmd::handle_command(
+            &mut da,
+            &app_config,
+            cli.log_level,
+            cli.quiet_dump,
+            &effective_preloader_path,
+            &usb_context,
+        )
+    });
     let handle_err = handle_result.as_ref().err().map(|e| e.to_string());
     crate::telemetry::record_command_event(
         cmd,
