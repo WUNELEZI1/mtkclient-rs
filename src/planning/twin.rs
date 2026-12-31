@@ -8,6 +8,21 @@
 use crate::crypto::hash::Sha256;
 use std::path::Path;
 
+/// Minimum accepted block size for streaming diff/snapshot operations.
+pub const MIN_BLOCK_SIZE: u64 = 512;
+/// Maximum accepted block size (bounds per-block buffer memory).
+pub const MAX_BLOCK_SIZE: u64 = 16 * 1024 * 1024;
+
+/// Validate a user-supplied block size and return it as `usize`.
+pub fn validate_block_size(block_size: u64) -> Result<usize, String> {
+    if !(MIN_BLOCK_SIZE..=MAX_BLOCK_SIZE).contains(&block_size) {
+        return Err(format!(
+            "block size must be in {MIN_BLOCK_SIZE}..={MAX_BLOCK_SIZE} bytes (got {block_size})"
+        ));
+    }
+    Ok(block_size as usize)
+}
+
 /// Risk class of writing a partition (mirrors the CLI risk tiers).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TwinRisk {
@@ -354,7 +369,7 @@ pub fn plan_dirs(
     throughput_mib_s: f64,
     only: Option<&[String]>,
 ) -> Result<TwinPlan, String> {
-    let bs = block_size.max(512) as usize;
+    let bs = validate_block_size(block_size)?;
     let mut names: Vec<(String, std::path::PathBuf)> = Vec::new();
     let rd = std::fs::read_dir(new_dir)
         .map_err(|e| format!("read new dir {}: {e}", new_dir.display()))?;
@@ -383,59 +398,55 @@ pub fn plan_dirs(
         ));
     }
 
-    let mut partitions = Vec::with_capacity(names.len());
-    let mut total_changed = 0u64;
+    use rayon::prelude::*;
+    // Partitions are independent; diff them in parallel on the CPU pool while
+    // keeping the sorted directory order (rayon's indexed collect preserves it).
+    let partitions: Vec<PartitionPlan> = names
+        .into_par_iter()
+        .map(|(name, new_path)| -> Result<PartitionPlan, String> {
+            let old_path = base_dir.join(&name);
+            let old_file = old_path.exists().then_some(old_path.as_path());
+            let diff = diff_files(old_file, &new_path, bs)?;
+            let (risk_level, risk_notes) = classify_risk(&name);
+            let mut p_warnings = risk_notes;
+            if old_file.is_none() {
+                p_warnings.push("no base image: full write required".into());
+            }
+            if diff.old_size != diff.new_size && old_file.is_some() {
+                p_warnings.push(format!(
+                    "size changes {} -> {} bytes (tail or shrink cannot be applied incrementally)",
+                    diff.old_size, diff.new_size
+                ));
+            }
+            let action = if diff.spans.is_empty() {
+                "skip"
+            } else if old_file.is_none() {
+                "full"
+            } else {
+                "incremental"
+            };
+            let mut changed_blocks = 0u64;
+            for span in &diff.spans {
+                changed_blocks += span.length.div_ceil(bs as u64);
+            }
+            Ok(PartitionPlan {
+                name,
+                action,
+                old_size: diff.old_size,
+                new_size: diff.new_size,
+                changed_bytes: diff.changed_bytes,
+                changed_blocks,
+                total_blocks: diff.total_blocks,
+                spans: diff.spans,
+                sha256: diff.sha256,
+                risk: risk_level,
+                requires_confirmation: action != "skip",
+                warnings: p_warnings,
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let total_changed: u64 = partitions.iter().map(|p| p.changed_bytes).sum();
     let mut warnings = Vec::new();
-    for (name, new_path) in names {
-        let old_path = base_dir.join(&name);
-        let old_file = old_path.exists().then_some(old_path.as_path());
-        let diff = diff_files(old_file, &new_path, bs)?;
-        let (spans, changed_bytes, total_blocks, sha, old_size, new_size) = (
-            diff.spans,
-            diff.changed_bytes,
-            diff.total_blocks,
-            diff.sha256,
-            diff.old_size,
-            diff.new_size,
-        );
-        let (risk_level, risk_notes) = classify_risk(&name);
-        let mut p_warnings = risk_notes;
-        if old_file.is_none() {
-            p_warnings.push("no base image: full write required".into());
-        }
-        if old_size != new_size && old_file.is_some() {
-            p_warnings.push(format!(
-                "size changes {} -> {} bytes (tail or shrink cannot be applied incrementally)",
-                old_size, new_size
-            ));
-        }
-        let action = if spans.is_empty() {
-            "skip"
-        } else if old_file.is_none() {
-            "full"
-        } else {
-            "incremental"
-        };
-        total_changed += changed_bytes;
-        let mut changed_blocks = 0u64;
-        for span in &spans {
-            changed_blocks += span.length.div_ceil(bs as u64);
-        }
-        partitions.push(PartitionPlan {
-            name,
-            action,
-            old_size,
-            new_size,
-            changed_bytes,
-            changed_blocks,
-            total_blocks,
-            spans,
-            sha256: sha,
-            risk: risk_level,
-            requires_confirmation: action != "skip",
-            warnings: p_warnings,
-        });
-    }
 
     if partitions.iter().all(|p| p.action == "skip") {
         warnings.push("target is identical to the base: nothing to flash".into());

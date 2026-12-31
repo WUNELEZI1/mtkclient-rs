@@ -129,6 +129,8 @@ pub(crate) fn reconstruct_to_file(
         .write(true)
         .open(out_path)
         .map_err(|e| format!("open {}: {e}", out_path.display()))?;
+    let progress = crate::progress::ProgressBar::new(m.size);
+    progress.set_message(format!("snapshot reconstruct {}", out_path.display()));
     let mut buf = vec![0u8; COPY_BUF];
     let mut consumed = 0u64;
     for c in &m.chunks {
@@ -163,6 +165,7 @@ pub(crate) fn reconstruct_to_file(
             ));
         }
         consumed += c.length;
+        progress.set_position((c.offset + c.length).min(m.size));
     }
     let mut extra = [0u8; 1];
     if data_file.read(&mut extra).map_err(|e| e.to_string())? != 0 {
@@ -170,6 +173,7 @@ pub(crate) fn reconstruct_to_file(
     }
     drop(out_file);
     let _ = consumed;
+    progress.finish_with_message(format!("snapshot verified {} byte(s)", m.size));
     let got = sha_file(out_path)?;
     if got != m.sha256 {
         return Err(format!(

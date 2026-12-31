@@ -132,3 +132,12 @@ fn streaming_diff_and_apply_match_in_memory_results() {
     assert_eq!(std::fs::read(dir.join("full.img")).unwrap(), new);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn block_size_is_bounded() {
+    assert!(validate_block_size(512).is_ok());
+    assert!(validate_block_size(64 * 1024).is_ok());
+    assert!(validate_block_size(0).is_err());
+    assert!(validate_block_size(511).is_err());
+    assert!(validate_block_size(MAX_BLOCK_SIZE + 1).is_err());
+}

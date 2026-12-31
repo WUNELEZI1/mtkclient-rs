@@ -99,7 +99,7 @@ fn create(args: &[String], pos: &[String], fmt: OutputFormat) -> Result<(), Stri
         Some(v) => v.parse::<u64>().map_err(|_| "snapshot: bad --block-size")?,
         None => 64 * 1024,
     };
-    let bs = block_size.max(1) as usize;
+    let bs = crate::planning::twin::validate_block_size(block_size)?;
 
     let mut new_file =
         std::fs::File::open(image_path).map_err(|e| format!("read {image_path}: {e}"))?;
@@ -128,6 +128,8 @@ fn create(args: &[String], pos: &[String], fmt: OutputFormat) -> Result<(), Stri
     let data_tmp = out_dir.join("data.bin.part");
     let mut data_out =
         std::fs::File::create(&data_tmp).map_err(|e| format!("create data.bin: {e}"))?;
+    let progress = crate::progress::ProgressBar::new(new_len);
+    progress.set_message(format!("snapshot create {image_path}"));
     let mut chunks: Vec<Chunk> = Vec::new();
     let mut stored = 0u64;
     let mut overall = Sha256::new();
@@ -164,6 +166,7 @@ fn create(args: &[String], pos: &[String], fmt: OutputFormat) -> Result<(), Stri
                 });
                 stored += want as u64;
             }
+            progress.set_position(offset + want as u64);
             offset += want as u64;
         }
     } else {
@@ -182,6 +185,7 @@ fn create(args: &[String], pos: &[String], fmt: OutputFormat) -> Result<(), Stri
                 .write_all(&new_buf[..n])
                 .map_err(|e| format!("write data.bin: {e}"))?;
             stored += n as u64;
+            progress.set_position(stored);
         }
         chunks.push(Chunk {
             offset: 0,
@@ -189,6 +193,7 @@ fn create(args: &[String], pos: &[String], fmt: OutputFormat) -> Result<(), Stri
             sha256: hex(&hasher.finalize()),
         });
     }
+    progress.finish_with_message(format!("snapshot stored {stored} byte(s)"));
     data_out.flush().map_err(|e| e.to_string())?;
     drop(data_out);
     drop(new_file);

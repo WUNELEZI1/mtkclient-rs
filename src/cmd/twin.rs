@@ -12,7 +12,7 @@
 //! result offline and verifies it byte-for-byte against `--new`.
 
 use crate::output::{Envelope, Json, OutputFormat, emit, json_object, json_string_array};
-use crate::planning::twin::{TwinPlan, apply_files, plan_dirs};
+use crate::planning::twin::{TwinPlan, apply_files, plan_dirs, validate_block_size};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
@@ -177,9 +177,10 @@ fn run_apply(args: &[String], fmt: OutputFormat) -> Result<(), String> {
     let new_path = opt(args, "--new").ok_or("twin apply: missing --new <file>")?;
     let out_path = opt(args, "--out").ok_or("twin apply: missing --out <file>")?;
     let block_size = match opt(args, "--block-size") {
-        Some(v) => v
-            .parse::<usize>()
-            .map_err(|_| "twin apply: invalid --block-size")?,
+        Some(v) => validate_block_size(
+            v.parse::<u64>()
+                .map_err(|_| "twin apply: invalid --block-size")?,
+        )?,
         None => 64 * 1024,
     };
     let base_path = opt(args, "--base");

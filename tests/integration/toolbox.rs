@@ -437,6 +437,34 @@ fn serve_jsonl_and_mcp_reuse_one_session() {
 }
 
 #[test]
+fn serve_sim_keeps_flash_state_across_requests() {
+    let dir = fresh_dir();
+    let img = dir.join("payload.img");
+    let out = dir.join("readback.img");
+    let payload: Vec<u8> = (0..8192).map(|i| (i % 251) as u8).collect();
+    std::fs::write(&img, &payload).unwrap();
+    let input = format!(
+        "{{\"id\":1,\"command\":\"w\",\"args\":[\"boot_a\",\"{}\"]}}\n{{\"id\":2,\"command\":\"r\",\"args\":[\"boot_a\",\"{}\"]}}\n",
+        img.to_string_lossy(),
+        out.to_string_lossy()
+    );
+    let res = run_serve(
+        &dir,
+        &["--no_elevate", "--sim", "v5-clean", "--yes", "serve"],
+        &input,
+    );
+    assert!(res.status.success(), "{}", text(&res));
+    let s = stdout(&res);
+    let lines: Vec<&str> = s.lines().collect();
+    assert_eq!(lines.len(), 2, "{s}");
+    assert!(lines[0].contains("\"ok\":true"), "{}", lines[0]);
+    assert!(lines[1].contains("\"ok\":true"), "{}", lines[1]);
+    let readback = std::fs::read(&out).unwrap();
+    assert!(readback.len() >= payload.len());
+    assert_eq!(&readback[..payload.len()], payload.as_slice());
+}
+
+#[test]
 fn serve_tools_call_never_consumes_the_request_stream_for_confirmation() {
     let dir = fresh_dir();
     let img = dir.join("boot.img");
