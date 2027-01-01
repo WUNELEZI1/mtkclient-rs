@@ -1,0 +1,12 @@
+# Golden BROM/DA startup transcript for profile v5-clean.
+# Format: "<name> <host-hex> <device-hex>" (hex fields may be empty).
+handshake[0] a0 5f
+handshake[1] 0a f5
+handshake[2] 50 af
+handshake[3] 05 fa
+get_hw_code fd fd07078a00
+get_target_config d8 d8000000000000
+sync_fe fe 03
+send_da_args d7002010000000000400000000 d70020100000000004000000000000
+send_da_data aabbccdd 030e0000
+jump_da d50020100000201000 d500201000c053594e43

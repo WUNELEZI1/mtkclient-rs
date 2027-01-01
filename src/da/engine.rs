@@ -16,6 +16,7 @@
 // Submodules split by responsibility; public types and pure functions are re-exported from the module root to keep the external API unchanged.
 mod flash;
 mod protocol;
+#[cfg(feature = "vdev")]
 mod sim;
 mod types;
 mod util;
@@ -235,7 +236,7 @@ impl DaEngine {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "vdev"))]
 mod tests {
     use super::*;
     use mtkvdev::VirtualDevice;

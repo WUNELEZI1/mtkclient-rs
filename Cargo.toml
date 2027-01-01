@@ -1,3 +1,6 @@
+[workspace]
+members = [".", "mtkvdev"]
+
 [package]
 name = "mtkclient-rs"
 version = "0.1.6"
@@ -11,10 +14,18 @@ non_snake_case = "allow"
 
 [features]
 # Enable automatic WinUSB driver installation by default.
-default = ["winusb-driver"]
+default = ["winusb-driver", "vdev"]
 # Automatic WinUSB driver installation (in-house, built-in Windows APIs only).
 # When disabled, `switch_to_winusb` becomes a stub.
 winusb-driver = []
+# Offline device emulator (in-repo `mtkvdev` crate): `--sim`, SimSession and the
+# in-process tests that drive it. Disable with `--no-default-features` for a
+# build that contains no emulator code at all.
+vdev = ["dep:mtkvdev", "mtkvdev/serial"]
+# Optional: expose the emulated device as a real USB device over USB/IP.
+vdev-usbip = ["vdev", "mtkvdev/usbip"]
+# Optional: GPU compute kernels in the emulator (CPU fallback always present).
+vdev-gpu = ["vdev", "mtkvdev/gpu"]
 
 [dependencies]
 # Filesystem toolkit: ext4/f2fs/erofs/sparse/gpt/vboot readers and writers.
@@ -40,7 +51,7 @@ rayon = "1"
 # Companion project: https://github.com/WUNELEZI1/mtkvdev-rs (zero runtime deps
 # besides fs_toolkit; CPU emulation, optional GPU kernels behind its `gpu` feature).
 # The device VM lives there, not in this repository.
-mtkvdev = { path = "../mtkvdev-rs" }
+mtkvdev = { path = "mtkvdev", optional = true, default-features = false }
 # Progress bar (custom implementation, see src/progress.rs).
 
 [profile.dev]

@@ -302,9 +302,9 @@ impl Executor {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "vdev"))]
 #[path = "ops_flow.rs"]
 mod ops_flow;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "vdev"))]
 mod tests;

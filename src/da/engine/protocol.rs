@@ -248,7 +248,7 @@ impl DaEngine {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "vdev"))]
 mod boot_to_tests {
     use super::*;
     use mtkvdev::VirtualDevice;

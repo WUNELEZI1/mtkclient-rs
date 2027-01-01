@@ -55,7 +55,15 @@ Dependency direction: `core ← transport ← da ← exec/ops ← cmd`. Every op
 
 ### Offline device emulation (`mtkvdev-rs`)
 
-The device side of the protocol (BROM / Preloader / XFlash / DA state machine, device profiles, storage model, chaos/fault injection) lives in the separate companion project **[mtkvdev-rs](https://github.com/WUNELEZI1/mtkvdev-rs)**. Nothing in this repository emulates a device anymore: `--sim` is only a host-side adapter that drives the production `DaEngine` against an `mtkvdev::VirtualDevice`, and `mtkvdev` can also run as its own process (`mtkvdev serve --profile v5-clean --listen 127.0.0.1:5555`) for out-of-process experiments. The companion also carries CPU kernels (multi-threaded block CRC) and an optional GPU compute path (`--features gpu`, wgpu) with CPU fallback, plus golden byte-stream fixtures that pin the device protocol.
+The device side of the protocol lives in the in-repo `mtkvdev/` workspace crate (BROM / Preloader / XFlash / DA state machine, device profiles, storage model, chaos/fault injection). It is an **optional** dependency: the `vdev` feature (default on) compiles it for `--sim` and the device-flow tests; `--no-default-features` builds a binary with no emulator code at all. Extra emulator capabilities are opt-in: `--features vdev-usbip` (USB/IP server) and `--features vdev-gpu` (wgpu compute kernels). During `cargo test` the workspace builds the emulator crate (`mtkvdev`) and runs its state-machine, golden-transcript and OS-device tests as well.
+
+`mtkvdev` can also run against real operating-system devices:
+
+- `mtkvdev serial --profile v5-clean [--link /dev/ttyACM99]` creates a POSIX pty (a real tty, usable by the `serialport` crate) backed by the virtual device;
+- `mtkvdev usbip --profile v5-clean --listen 0.0.0.0:3240` exposes a real USB device (VID 0x0E8D / PID 0x0003) over USB/IP; attach it with the kernel `vhci-hcd` driver (`usbip attach -r <host> -b 1-1`) and `nusb` enumerates it like a phone.
+- `mtkvdev serve --profile v5-clean --listen 127.0.0.1:5555` serves the raw byte stream over TCP/stdio.
+
+The crate also ships golden byte-stream fixtures pinning the device protocol and CPU block-CRC kernels (GPU path behind `vdev-gpu`).
 
 
 The filesystem and container layer — ext4 / f2fs / erofs readers and writers, Android sparse, GPT, vendor_boot, OTA payload, super/LP metadata, boot ramdisk/CPIO,

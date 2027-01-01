@@ -49,6 +49,7 @@ pub mod rpmb;
 pub mod script;
 pub mod serial;
 pub mod serve;
+#[cfg(feature = "vdev")]
 pub mod sim;
 pub mod snapshot;
 /// Command name/alias/group registry (single source of truth for CLI metadata).

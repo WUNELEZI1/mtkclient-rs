@@ -9,6 +9,7 @@
 
 #[cfg(test)]
 pub mod mock;
+#[cfg(feature = "vdev")]
 mod vdev_port;
 pub mod wire;
 

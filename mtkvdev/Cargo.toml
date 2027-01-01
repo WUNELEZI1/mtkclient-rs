@@ -1,0 +1,27 @@
+[package]
+name = "mtkvdev"
+version = "0.1.0"
+authors = ["wunelezi <https://github.com/WUNELEZI1>"]
+license = "GPL-3.0-or-later"
+edition = "2024"
+description = "Offline MediaTek virtual device: BROM/Preloader/XFlash/DA emulator with OS-level USB and serial device simulation"
+
+[features]
+default = ["serial"]
+# Virtual serial port in the OS (POSIX pty, visible as /dev/pts/N or a symlink such as /dev/ttyACM9).
+serial = ["dep:nix"]
+# Virtual USB device in the OS through USB/IP (works with the kernel vhci-hcd driver).
+usbip = ["dep:usbip", "dep:tokio"]
+# GPU compute kernels (wgpu) for bulk checksums; CPU fallback remains.
+gpu = ["dep:wgpu", "dep:pollster"]
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+# SHA-256 / CRC32 / seccfg / AVB image builders used to synthesize a realistic device.
+fs-toolkit = { git = "https://github.com/WUNELEZI1/fs_toolkit-rs", rev = "676d092b75a894a6d21e87d6c39092e7d8191122" }
+nix = { version = "0.26", default-features = false, features = ["term", "fs", "poll"], optional = true }
+usbip = { version = "0.9", optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "time"], optional = true }
+wgpu = { version = "29", default-features = false, features = ["std", "wgsl", "vulkan", "dx12", "metal"], optional = true }
+pollster = { version = "0.4", optional = true }

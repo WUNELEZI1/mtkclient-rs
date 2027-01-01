@@ -375,6 +375,7 @@ fn run_inner(
     }
 
     // Offline simulation (--sim / --port mock://...): no USB, goes through Executor → Orchestrator
+    #[cfg(feature = "vdev")]
     if let Some(spec) = cli.sim.clone() {
         if json_wrap::needs_wrap(cmd, json_mode) {
             return json_wrap::with_wrap(cmd, true, || {
@@ -471,7 +472,6 @@ fn run_inner(
     };
 
     // dump + load + bypass + upload_da are all handled inside handle_command
-    // dump_preloader_payload / load_preloader_emi / upload_da are no longer called here
     let handle_started = std::time::Instant::now();
     let handle_result = json_wrap::capture_result(cmd, json_mode, || {
         crate::cmd::handle_command(

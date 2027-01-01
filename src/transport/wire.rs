@@ -120,6 +120,7 @@ mod tests {
 
     /// The companion `mtkvdev` crate keeps its own copy of the device-side
     /// constants; they must stay byte-identical to the host copy here.
+    #[cfg(feature = "vdev")]
     #[test]
     fn constants_match_companion_mtkvdev() {
         use mtkvdev::wire as d;

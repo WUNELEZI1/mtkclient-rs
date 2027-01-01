@@ -183,7 +183,7 @@ pub fn warn_after_write(session: &mut dyn Session, part: &str) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "vdev"))]
 mod tests {
     use super::*;
 

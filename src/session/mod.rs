@@ -10,9 +10,11 @@
 
 pub mod real;
 
+#[cfg(feature = "vdev")]
 mod sim;
 
 pub use real::RealSession;
+#[cfg(feature = "vdev")]
 pub use sim::SimSession;
 
 use crate::core::capability::CapabilitySet;
