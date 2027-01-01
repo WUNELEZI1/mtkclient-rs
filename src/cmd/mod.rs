@@ -63,6 +63,7 @@ pub mod zpd;
 // Heavy entry functions live in submodules to keep this file under 500 lines
 mod dispatch;
 mod handle;
+pub(crate) mod handler;
 mod zyb;
 
 // Helper modules split out of the top level

@@ -7,7 +7,7 @@ use crate::system::config::AppConfig;
 use super::run::run_op;
 use crate::cmd::{handle_xml_command, handle_zyb_command, rpmb};
 
-pub(super) fn dispatch_security(
+pub(crate) fn dispatch_security(
     da: &mut DAXFlash,
     cmd: &str,
     args: &[String],

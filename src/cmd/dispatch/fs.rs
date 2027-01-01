@@ -10,7 +10,7 @@ use crate::system::config::AppConfig;
 use super::run::run_op;
 use crate::cmd::io;
 
-pub(super) fn dispatch_fs_ops(
+pub(crate) fn dispatch_fs_ops(
     da: &mut DAXFlash,
     cmd: &str,
     args: &[String],
@@ -47,7 +47,7 @@ pub(super) fn dispatch_fs_ops(
     Ok(())
 }
 
-pub(super) fn dispatch_fs_shell(
+pub(crate) fn dispatch_fs_shell(
     da: &mut DAXFlash,
     args: &[String],
     app_config: &AppConfig,

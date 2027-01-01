@@ -12,64 +12,43 @@
 //! - `chain.rs`    — chain (read-only exploit-chain planner)
 //! - `fs.rs`       — reboot / slot / adb / peek / poke / fs_shell
 
-use crate::color::Colorize;
 use log::error;
 
+use crate::color::Colorize;
 use crate::da::DAXFlash;
 use crate::system::config::AppConfig;
+
+use super::handler::{self, DispatchCtx};
 
 /// Tokens accepted by `dispatch_cmd`, kept as data so routing tests can verify
 /// the dispatcher, validator and offline entry points together cover the spec
 /// registry (no "zombie" commands that are registered but unreachable).
+/// Tokens routed through the handler registry (derived from one static table).
 #[cfg(test)]
-pub(crate) const DISPATCHED_TOKENS: &[&str] = &[
-    "printgpt",
-    "r",
-    "rl",
-    "w",
-    "wl",
-    "e",
-    "unlock",
-    "zyb",
-    "xml",
-    "frp",
-    "rpmb",
-    "genkey",
-    "dumppreloader",
-    "dumpbrom",
-    "chain",
-    "reboot",
-    "slot",
-    "adb",
-    "peek",
-    "poke",
-    "fs_shell",
-    // Advisory intent-layer commands are also reachable through `multi`/`run`.
-    // They ignore `da`: they are read-only and never touch the device.
-    "doctor",
-    "fix",
-];
+pub(crate) fn dispatched_tokens() -> Vec<&'static str> {
+    handler::all_tokens()
+}
 
 #[path = "dispatch/run.rs"]
-mod run;
+pub(super) mod run;
 
 #[path = "dispatch/state.rs"]
-mod state;
+pub(super) mod state;
 
 #[path = "dispatch/flash.rs"]
-mod flash;
+pub(super) mod flash;
 
 #[path = "dispatch/security.rs"]
-mod security;
+pub(super) mod security;
 
 #[path = "dispatch/dump.rs"]
-mod dump;
+pub(super) mod dump;
 
 #[path = "dispatch/chain.rs"]
-mod chain;
+pub(super) mod chain;
 
 #[path = "dispatch/fs.rs"]
-mod fs;
+pub(super) mod fs;
 
 pub(crate) use run::run_op;
 
@@ -89,35 +68,23 @@ pub fn dispatch_cmd(
     // to this function without going through AppConfig::from_cli, so this is the
     // single choke point that covers every dispatch path. Idempotent for canonical names.
     let cmd = crate::cmd::spec::canonicalize_ref(cmd);
-    match cmd {
-        "printgpt" => flash::dispatch_printgpt(da, log_level, app_config)?,
-        "r" | "rl" => flash::dispatch_read(da, cmd, args, log_level, app_config)?,
-        "w" | "wl" | "e" => flash::dispatch_write(da, cmd, args, verify, log_level, app_config)?,
-        "unlock" | "zyb" | "xml" | "frp" | "rpmb" | "genkey" => {
-            security::dispatch_security(da, cmd, args, app_config, log_level)?
-        }
-        "dumppreloader" | "dumpbrom" => dump::dispatch_dump(da, cmd, args)?,
-        "chain" => chain::dispatch_chain(da, args)?,
-        "reboot" | "slot" | "adb" | "peek" | "poke" => fs::dispatch_fs_ops(da, cmd, args)?,
-        "fs_shell" => fs::dispatch_fs_shell(da, args, app_config, log_level)?,
-        // Advisory intent layer: read-only, device-independent. `da` is unused
-        // by design; these arms exist so `multi`/`run` share the same command
-        // list (the normal CLI intercepts them before any device handshake).
-        "doctor" => crate::cmd::cmd_doctor(args, app_config.expert)
-            .map_err(crate::error::AppError::Protocol)?,
-        "fix" => crate::cmd::cmd_fix(args, app_config.expert)
-            .map_err(crate::error::AppError::Protocol)?,
-        "patch" => crate::cmd::patch::cmd_patch_device(da, args, app_config, log_level)
-            .map_err(|e| crate::error::AppError::Protocol(e.to_string()))?,
-        _ => {
+    let entry = handler::lookup(cmd);
+    match entry.and_then(|h| h.dispatch) {
+        Some(invoke) => invoke(&mut DispatchCtx {
+            command: crate::cmd::spec::lookup(cmd).map(|s| s.name).unwrap_or(""),
+            da,
+            args,
+            verify,
+            log_level,
+            app_config,
+        }),
+        None => {
             let msg = crate::i18n::tr("unknown_command", &[cmd]);
             error!("{}", msg.clone().red());
             super::print_help();
-            return Err(crate::error::AppError::Protocol(msg));
+            Err(crate::error::AppError::Protocol(msg))
         }
     }
-
-    Ok(())
 }
 
 /// Execute a single DA command (no handshake or dispatch handling)

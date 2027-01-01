@@ -6,7 +6,7 @@ use crate::cmd::dump;
 use crate::color::Colorize;
 use crate::da::DAXFlash;
 
-pub(super) fn dispatch_dump(
+pub(crate) fn dispatch_dump(
     da: &mut DAXFlash,
     cmd: &str,
     args: &[String],

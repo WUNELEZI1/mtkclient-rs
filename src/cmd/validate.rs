@@ -216,7 +216,7 @@ mod tests {
     #[test]
     fn every_registered_command_is_reachable() {
         let offline = OFFLINE_TOKENS;
-        let dispatched = super::super::dispatch::DISPATCHED_TOKENS;
+        let dispatched = super::super::dispatch::dispatched_tokens();
         for spec in crate::cmd::spec::COMMANDS {
             let name = spec.name;
             let reachable = offline.contains(&name)
@@ -237,13 +237,13 @@ mod tests {
 
     #[test]
     fn offline_and_dispatched_overlap_is_only_known_legacy() {
-        // `genkey` is the one intentional legacy overlap: main.rs intercepts it
-        // (offline, no device), while dispatch_cmd keeps a DA-session variant
-        // for compatibility. Any *new* overlap would be ambiguous routing and
-        // must fail this test.
-        const KNOWN_OVERLAP: &[&str] = &["genkey"];
+        // `genkey` and `patch` are intentional legacy overlaps: main.rs
+        // intercepts them offline, while the handler registry keeps a DA-session
+        // variant reachable from `multi`/`script`. Any *new* overlap would be
+        // ambiguous routing and must fail this test.
+        const KNOWN_OVERLAP: &[&str] = &["genkey", "patch"];
         for t in OFFLINE_TOKENS {
-            if super::super::dispatch::DISPATCHED_TOKENS.contains(t) {
+            if super::super::dispatch::dispatched_tokens().contains(t) {
                 assert!(
                     KNOWN_OVERLAP.contains(t),
                     "new ambiguous routing: token '{t}' is both offline and dispatched"

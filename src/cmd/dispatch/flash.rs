@@ -11,7 +11,7 @@ use super::state::{mode_label, real_device_state};
 use crate::cmd::io;
 use crate::cmd::partition_table;
 
-pub(super) fn dispatch_printgpt(
+pub(crate) fn dispatch_printgpt(
     da: &mut DAXFlash,
     log_level: u8,
     app_config: &AppConfig,
@@ -35,7 +35,7 @@ pub(super) fn dispatch_printgpt(
     Ok(())
 }
 
-pub(super) fn dispatch_read(
+pub(crate) fn dispatch_read(
     da: &mut DAXFlash,
     cmd: &str,
     args: &[String],
@@ -77,7 +77,7 @@ pub(super) fn dispatch_read(
     Ok(())
 }
 
-pub(super) fn dispatch_write(
+pub(crate) fn dispatch_write(
     da: &mut DAXFlash,
     cmd: &str,
     args: &[String],

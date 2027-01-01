@@ -2,7 +2,7 @@
 
 use crate::da::DAXFlash;
 
-pub(super) fn dispatch_chain(
+pub(crate) fn dispatch_chain(
     da: &mut DAXFlash,
     args: &[String],
 ) -> Result<(), crate::error::AppError> {
