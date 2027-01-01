@@ -192,6 +192,14 @@ Beyond one-shot commands, the binary ships offline tooling for automation and re
 - **`diagpack --out <dir|bundle.tar>`** — reproducible support bundle: capability manifest, effective config, optional trace JSONL, hashes and reproduction commands. Write to a directory or a single `.tar`.
 - **`--progress json`** — machine-readable NDJSON progress events on stderr (`start`/`progress`/`done` with position/total/percent/speed) alongside the classic ANSI bar (`text`) or silence (`none`).
 
+### Delta writes, trace diagnosis, remote relay and benchmarks
+
+- **Online incremental write**: `twin plan --base <dir> --new <dir> --only <part.img> --block-size 512 --spans-out spans.json` emits the exact changed block ranges; `w <part> <image> --spans spans.json` writes only those spans (512-byte aligned, authorized and read-back verified).
+- **Failure fingerprints**: `doctor --trace <trace.jsonl>` (text or `--json`) extracts the first error/warning, normalizes paths/numbers into a stable 8-hex signature, pins the stage and returns an actionable hint (`trace_diagnosis` in JSON).
+- **Remote TCP relay**: `remote serve --listen 127.0.0.1:3241 --out received.bin` and `remote send --peer <host:port> --file <path>` transfer over `TcpLink` using the CRC-protected `MTR5` frames, cumulative ACKs, duplicate suppression and token-based reconnect (`remote selftest` covers fault injection offline).
+- **Multi-device USB/IP**: `mtkvdev usbip --profile v5-clean --profile v5-sla --listen 0.0.0.0:3240` exports several distinct virtual MTK USB devices (`1-1`, `1-2`, ...) for concurrent `usbip attach` sessions.
+- **Performance harness**: `cargo test --release --test bench -- --ignored --nocapture` measures streaming twin diff, strict JSON parsing and CRC32 throughput.
+
 ### Protocol conformance
 
 The wire constants and connection flow are pinned by a conformance test against

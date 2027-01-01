@@ -35,6 +35,7 @@ mtkvdev serve --profile v5-clean --listen 127.0.0.1:5555   # TCP byte stream
 mtkvdev serve --profile v5-clean --stdio                   # stdio byte stream
 mtkvdev serial --profile v5-clean [--link /dev/ttyACM99]   # virtual serial port
 mtkvdev usbip --profile v5-clean --listen 0.0.0.0:3240     # virtual USB device
+mtkvdev usbip --profile v5-clean --profile v5-sla           # multiple devices (1-1, 1-2, ...)
 ```
 
 - `tests/golden_protocol.rs` + `tests/fixtures_brom.txt` — golden host→device /

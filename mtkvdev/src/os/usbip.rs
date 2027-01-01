@@ -77,7 +77,8 @@ fn io_err(e: PortError) -> io::Error {
 }
 
 /// Build the USB device description for `profile` (preset name or profile text file).
-pub fn build_device(profile: &str) -> Result<UsbDevice> {
+/// Build a single exported USB device. `index` selects its bus id (`1-1`, `1-2`, ...).
+pub fn build_device_at(profile: &str, index: usize) -> Result<UsbDevice> {
     let dev = if std::path::Path::new(profile).is_file() {
         let text = std::fs::read_to_string(profile)?;
         VirtualDevice::profile_text(&text).map_err(anyhow::Error::msg)?
@@ -106,10 +107,11 @@ pub fn build_device(profile: &str) -> Result<UsbDevice> {
         UsbDevice::new(0).with_interface(0xFF, 0x00, 0x00, Some("MTK BROM"), endpoints, handler);
     d.vendor_id = VID;
     d.product_id = PID;
-    d.bus_id = BUS_ID.to_string();
-    d.path = "/sys/devices/platform/vhci_hcd.0/usb1/1-1".to_string();
+    let bus_id = format!("1-{}", index + 1);
+    d.bus_id = bus_id.clone();
+    d.path = format!("/sys/devices/platform/vhci_hcd.0/usb1/{bus_id}");
     d.bus_num = 1;
-    d.dev_num = 2;
+    d.dev_num = (index + 2) as u32;
     d.device_bcd = 0x0100u16.into();
     d.usb_version = 0x0200u16.into();
     d.device_class = 0;
@@ -121,10 +123,28 @@ pub fn build_device(profile: &str) -> Result<UsbDevice> {
     Ok(d)
 }
 
+/// Build a single device at bus id `1-1`.
+pub fn build_device(profile: &str) -> Result<UsbDevice> {
+    build_device_at(profile, 0)
+}
+
+/// Build several independent virtual devices (one per profile) for concurrent
+/// `usbip attach` sessions on distinct bus ids.
+pub fn build_devices(profiles: &[String]) -> Result<Vec<UsbDevice>> {
+    if profiles.is_empty() {
+        return Err(anyhow!("no profiles specified"));
+    }
+    profiles
+        .iter()
+        .enumerate()
+        .map(|(i, p)| build_device_at(p, i))
+        .collect()
+}
+
 /// Run the USB/IP server on `addr` until the process is stopped.
-pub fn run(profile: &str, addr: SocketAddr) -> Result<()> {
-    let dev = build_device(profile)?;
-    let server = Arc::new(UsbIpServer::new_simulated(vec![dev]));
+pub fn run(profiles: &[String], addr: SocketAddr) -> Result<()> {
+    let devices = build_devices(profiles)?;
+    let server = Arc::new(UsbIpServer::new_simulated(devices));
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
@@ -135,6 +155,17 @@ pub fn run(profile: &str, addr: SocketAddr) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn multiple_devices_get_distinct_bus_ids() {
+        let ds = build_devices(&["v5-clean".into(), "v5-sla".into()]).unwrap();
+        assert_eq!(ds.len(), 2);
+        assert_eq!(ds[0].bus_id, "1-1");
+        assert_eq!(ds[1].bus_id, "1-2");
+        assert_eq!(ds[1].vendor_id, VID);
+        assert_eq!(ds[1].product_id, PID);
+        assert!(build_devices(&[]).is_err());
+    }
 
     #[test]
     fn device_description_matches_mtk_brom_ids() {

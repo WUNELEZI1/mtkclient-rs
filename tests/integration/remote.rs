@@ -14,7 +14,7 @@ fn status_declares_offline_boundary() {
     assert!(out.status.success(), "{}", text(&out));
     let s = stdout(&out);
     assert!(s.contains("\"command\":\"remote-status\""), "{s}");
-    assert!(s.contains("\"network\":false"), "{s}");
+    assert!(s.contains("\"network\":true"), "{s}");
     assert!(s.contains("\"device_io\":false"), "{s}");
     assert!(s.contains("\"max_payload\":65536"), "{s}");
 }

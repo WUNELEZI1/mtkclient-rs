@@ -95,18 +95,65 @@ pub(crate) fn dispatch_write(
                 let file = args.get(1).ok_or(crate::i18n::t("usage_w_gpt"))?;
                 partition_table::cmd_write_gpt(da, file)?;
             } else {
-                let part = args.first().ok_or("Usage: mtkclient w <part> <file>")?;
-                let file = args.get(1).ok_or("Usage: mtkclient w <part> <file>")?;
-                run_op(
-                    da,
-                    &crate::ops::write::WriteOp {
-                        part: part.clone(),
-                        file: file.clone(),
-                        verify,
-                    },
-                    app_config,
-                    log_level,
-                )?;
+                // Optional `--spans <plan.json>`: online incremental write of
+                // only the blocks that differ (from `twin plan --spans-out`).
+                let spans_file = args
+                    .iter()
+                    .position(|a| a == "--spans")
+                    .and_then(|i| args.get(i + 1))
+                    .cloned()
+                    .or_else(|| {
+                        args.iter()
+                            .find_map(|a| a.strip_prefix("--spans=").map(str::to_string))
+                    });
+                let clean: Vec<String> = {
+                    let mut out = Vec::new();
+                    let mut i = 0;
+                    while i < args.len() {
+                        if args[i] == "--spans" {
+                            i += 2;
+                            continue;
+                        }
+                        if args[i].starts_with("--spans=") {
+                            i += 1;
+                            continue;
+                        }
+                        out.push(args[i].clone());
+                        i += 1;
+                    }
+                    out
+                };
+                let part = clean.first().ok_or("Usage: mtkclient w <part> <file>")?;
+                let file = clean.get(1).ok_or("Usage: mtkclient w <part> <file>")?;
+                if let Some(spans_path) = spans_file {
+                    let text = std::fs::read_to_string(&spans_path).map_err(|e| {
+                        crate::error::AppError::Protocol(format!("read {spans_path}: {e}"))
+                    })?;
+                    let spans = crate::ops::delta_write::parse_spans_json(&text)
+                        .map_err(crate::error::AppError::Protocol)?;
+                    run_op(
+                        da,
+                        &crate::ops::delta_write::DeltaWriteOp {
+                            part: part.clone(),
+                            file: file.clone(),
+                            spans,
+                            verify,
+                        },
+                        app_config,
+                        log_level,
+                    )?;
+                } else {
+                    run_op(
+                        da,
+                        &crate::ops::write::WriteOp {
+                            part: part.clone(),
+                            file: file.clone(),
+                            verify,
+                        },
+                        app_config,
+                        log_level,
+                    )?;
+                }
             }
         }
         "e" => {

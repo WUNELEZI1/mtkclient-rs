@@ -245,4 +245,5 @@ mod tests {
         assert!(plan.stopped_reason.is_some());
     }
 }
+pub mod fingerprint;
 pub mod twin;

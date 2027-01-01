@@ -178,3 +178,58 @@ fn flaky_write_resumes_from_checkpoint_after_replug() {
         img.to_str().unwrap()
     ));
 }
+
+#[test]
+fn delta_write_only_changed_spans_matches_full_write() {
+    use crate::session::Session;
+    let dir = tmpdir("delta-write");
+    let base = dir.join("base.img");
+    let new = dir.join("new.img");
+    let mut data: Vec<u8> = (0..4096u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(&base, &data).unwrap();
+    data[512..1024].fill(0x5A);
+    std::fs::write(&new, &data).unwrap();
+
+    let mut s = sim("v5-clean");
+    exec_yes()
+        .execute(
+            &WriteOp {
+                part: "boot_a".into(),
+                file: base.to_str().unwrap().into(),
+                verify: false,
+            },
+            &mut s,
+            false,
+            0,
+        )
+        .unwrap();
+
+    let spans =
+        crate::ops::delta_write::parse_spans_json("{\"spans\":[{\"offset\":512,\"length\":512}]}")
+            .unwrap();
+    let out = exec_yes()
+        .execute(
+            &crate::ops::delta_write::DeltaWriteOp {
+                part: "boot_a".into(),
+                file: new.to_str().unwrap().into(),
+                spans,
+                verify: true,
+            },
+            &mut s,
+            false,
+            0,
+        )
+        .unwrap();
+    assert!(
+        out.outcome
+            .facts
+            .iter()
+            .any(|(k, v)| k == "bytes_written" && v == "512"),
+        "{:?}",
+        out.outcome.facts
+    );
+    let span = s.find_partition("boot_a").unwrap();
+    let back = s.read_flash(span.addr, 4096).unwrap();
+    assert_eq!(back, data);
+    let _ = std::fs::remove_dir_all(&dir);
+}

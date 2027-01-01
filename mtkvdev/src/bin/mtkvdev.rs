@@ -52,10 +52,11 @@ enum Cmd {
         #[arg(long)]
         hold: bool,
     },
-    /// Expose the device as a real USB device over USB/IP (needs kernel vhci-hcd on the client)
+    /// Expose one or more virtual USB devices over USB/IP (needs kernel vhci-hcd on the client)
     Usbip {
+        /// Repeat --profile to export multiple devices concurrently (busid 1-1, 1-2, ...)
         #[arg(long, default_value = "v5-clean")]
-        profile: String,
+        profile: Vec<String>,
         #[arg(long, default_value = "0.0.0.0:3240")]
         listen: SocketAddr,
     },
@@ -184,12 +185,13 @@ fn main() -> Result<()> {
         Cmd::Usbip { profile, listen } => {
             #[cfg(feature = "usbip")]
             {
+                let busids: Vec<String> = (1..=profile.len()).map(|i| format!("1-{i}")).collect();
                 eprintln!(
-                    "mtkvdev: USB/IP server on {listen} (busid {}, VID 0x{:04X} PID 0x{:04X}) — attach with `usbip attach -r <host> -b {}`",
-                    mtkvdev::os::usbip::BUS_ID,
+                    "mtkvdev: USB/IP server on {listen} ({} device(s), busid {}, VID 0x{:04X} PID 0x{:04X}) — attach with `usbip attach -r <host> -b <busid>`",
+                    profile.len(),
+                    busids.join(","),
                     mtkvdev::os::usbip::VID,
-                    mtkvdev::os::usbip::PID,
-                    mtkvdev::os::usbip::BUS_ID
+                    mtkvdev::os::usbip::PID
                 );
                 mtkvdev::os::usbip::run(&profile, listen).context("usbip server")?;
             }

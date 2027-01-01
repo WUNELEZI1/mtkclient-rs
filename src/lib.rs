@@ -71,9 +71,16 @@ pub fn capabilities_manifest() -> String {
     cmd::capabilities::manifest_json()
 }
 
+pub use jsonparse::parse as parse_json;
 /// Stable toolbox-facing re-exports.
 pub use output::exit::{FailureInfo, classify as classify_error};
 pub use output::{Envelope, Json, OutputFormat, emit};
+pub use util::crc32;
+
+/// Streaming offline diff/apply API (used by `twin` and by embedders).
+pub use planning::twin::{
+    FileDiff, Span, apply_files as twin_apply_files, diff_files as twin_diff_files,
+};
 
 #[cfg(feature = "vdev")]
 pub use mtkvdev as emulator;

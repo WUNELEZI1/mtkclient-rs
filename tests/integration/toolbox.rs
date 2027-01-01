@@ -654,3 +654,124 @@ fn wrapped_command_errors_still_emit_a_single_json_error_envelope() {
     assert!(s.contains("\"error_info\""), "{s}");
     assert!(stderr(&out).contains("[error]"), "{}", stderr(&out));
 }
+
+#[test]
+fn twin_spans_out_drives_online_delta_write_with_sim() {
+    let dir = fresh_dir();
+    let base_dir = dir.join("base");
+    let new_dir = dir.join("new");
+    std::fs::create_dir_all(&base_dir).unwrap();
+    std::fs::create_dir_all(&new_dir).unwrap();
+    let old: Vec<u8> = (0..8192).map(|i| (i % 251) as u8).collect();
+    let mut new = old.clone();
+    new[1024..1536].fill(0x5A);
+    // boot_a is huge in the virtual device; write the same 8192-byte prefix
+    // for both base and new so only the 512-byte blocks 1024..1536 change.
+    std::fs::write(base_dir.join("boot_a.img"), &old).unwrap();
+    std::fs::write(new_dir.join("boot_a.img"), &new).unwrap();
+    let spans = dir.join("spans.json");
+    let plan = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--json",
+            "twin",
+            "plan",
+            "--base",
+            base_dir.to_str().unwrap(),
+            "--new",
+            new_dir.to_str().unwrap(),
+            "--only",
+            "boot_a.img",
+            "--block-size",
+            "512",
+            "--spans-out",
+            spans.to_str().unwrap(),
+        ],
+    );
+    assert!(plan.status.success(), "{}", text(&plan));
+    let spans_json = std::fs::read_to_string(&spans).unwrap();
+    assert!(spans_json.contains("\"offset\":1024"), "{spans_json}");
+    assert!(spans_json.contains("\"length\":512"), "{spans_json}");
+
+    // Seed the simulated device with the base image, then delta-write only changed spans.
+    let state = dir.join("state.bin");
+    let seed = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--sim",
+            "v5-clean",
+            "--sim-state",
+            state.to_str().unwrap(),
+            "--yes",
+            "w",
+            "boot_a",
+            base_dir.join("boot_a.img").to_str().unwrap(),
+        ],
+    );
+    assert!(seed.status.success(), "{}", text(&seed));
+
+    let delta = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--sim",
+            "v5-clean",
+            "--sim-state",
+            state.to_str().unwrap(),
+            "--yes",
+            "w",
+            "boot_a",
+            new_dir.join("boot_a.img").to_str().unwrap(),
+            "--spans",
+            spans.to_str().unwrap(),
+        ],
+    );
+    assert!(delta.status.success(), "{}", text(&delta));
+
+    let readback = dir.join("readback.img");
+    let check = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--sim",
+            "v5-clean",
+            "--sim-state",
+            state.to_str().unwrap(),
+            "--yes",
+            "r",
+            "boot_a",
+            readback.to_str().unwrap(),
+        ],
+    );
+    assert!(check.status.success(), "{}", text(&check));
+    let got = std::fs::read(&readback).unwrap();
+    assert_eq!(&got[..new.len()], new.as_slice());
+}
+
+#[test]
+fn doctor_trace_diagnosis_returns_stable_signature() {
+    let dir = fresh_dir();
+    let trace = dir.join("trace.jsonl");
+    std::fs::write(
+        &trace,
+        "{\"seq\":1,\"timestamp\":\"2026-01-01T00:00:00Z\",\"level\":\"ERROR\",\"target\":\"t\",\"message\":\"Handshake failed: sent 0xA0 at /tmp/x.bin\"}\n",
+    )
+    .unwrap();
+    let out = run_clean_in(
+        &dir,
+        &[
+            "--no_elevate",
+            "--json",
+            "doctor",
+            "--trace",
+            trace.to_str().unwrap(),
+        ],
+    );
+    assert!(out.status.success(), "{}", text(&out));
+    let s = stdout(&out);
+    assert!(s.contains("\"trace_diagnosis\":"), "{s}");
+    assert!(s.contains("\"stage\":\"brom\""), "{s}");
+    assert!(s.contains("\"signature\":\""), "{s}");
+}

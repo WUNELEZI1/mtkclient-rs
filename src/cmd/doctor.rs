@@ -372,10 +372,22 @@ fn build_report(args: &[String]) -> Result<PreflightReport, String> {
 pub fn cmd_doctor(args: &[String], expert: bool) -> Result<(), String> {
     let fmt = output_format(args)?;
     let report = build_report(args)?;
+    let trace_fp = match option_value(args, "--trace") {
+        Some(p) => crate::planning::fingerprint::from_trace_file(p)?,
+        None => None,
+    };
     if fmt == "json" {
-        print!("{}", render_doctor_json(&report, expert));
+        let mut json = render_doctor_json(&report, expert);
+        if let Some(fp) = &trace_fp {
+            let field = format!("  \"trace_diagnosis\": {},\n", fp.render_json());
+            json = json.replacen("  \"note\":", &format!("{field}  \"note\":"), 1);
+        }
+        print!("{json}");
     } else {
         print!("{}", render_doctor_text(&report, expert));
+        if let Some(fp) = &trace_fp {
+            println!("\nTrace diagnosis (--trace):\n{}", fp.render_text());
+        }
     }
     Ok(())
 }

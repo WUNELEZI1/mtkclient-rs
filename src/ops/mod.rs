@@ -11,6 +11,7 @@
 
 pub mod avb_guard;
 pub mod checkpoint;
+pub mod delta_write;
 pub mod erase;
 pub mod format;
 pub mod fsshell;

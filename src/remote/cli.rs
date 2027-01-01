@@ -13,9 +13,12 @@ use crate::output::{Envelope, Json, OutputFormat, emit, json_object};
 use crate::style::Label;
 
 use super::channel::{receive_chunks, send_chunks};
-use super::frame::{FRAME_MAGIC, FRAME_VERSION, HEADER_LEN, MAX_PAYLOAD};
-use super::link::{FaultConfig, MemLink};
+use super::frame::{FRAME_MAGIC, FRAME_VERSION, Frame, FrameKind, HEADER_LEN, MAX_PAYLOAD};
+use super::link::{FaultConfig, FrameLink, LinkError, MemLink, TcpLink};
 use super::session::Session;
+use std::io::Write;
+use std::net::TcpListener;
+use std::time::Duration;
 
 fn format_from(args: &[String], root: OutputFormat) -> OutputFormat {
     if let Some(v) = args
@@ -33,8 +36,8 @@ fn format_from(args: &[String], root: OutputFormat) -> OutputFormat {
 
 fn status_text() -> String {
     format!(
-        "M5 reliability protocol (offline stub): magic={}, version={}, header={}B, max_payload={}B\n\
-         transport: MemLink only (no socket); reconnect requires 16-byte DA session token\n\
+        "M5 reliability protocol: magic={}, version={}, header={}B, max_payload={}B\n\
+         transport: MemLink (offline selftest) and TcpLink (remote serve/send); reconnect requires 16-byte DA session token\n\
          boundary: no device I/O, no authorization decisions, checkpoint remains resume authority",
         String::from_utf8_lossy(&FRAME_MAGIC),
         FRAME_VERSION,
@@ -49,7 +52,7 @@ fn status_json() -> String {
         ("version".into(), Json::n(FRAME_VERSION)),
         ("header_len".into(), Json::n(HEADER_LEN)),
         ("max_payload".into(), Json::n(MAX_PAYLOAD)),
-        ("network".into(), Json::b(false)),
+        ("network".into(), Json::b(true)),
         ("device_io".into(), Json::b(false)),
     ])
 }
@@ -83,6 +86,134 @@ fn run_selftest() -> Result<(String, bool), String> {
         ),
     ]);
     Ok((json, exact))
+}
+
+/// Max bytes per file chunk on the TCP relay.
+const RELAY_CHUNK: usize = 16 * 1024;
+
+fn sr_opt(args: &[String], key: &str) -> Option<String> {
+    let eq = format!("{key}=");
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == key {
+            return args.get(i + 1).cloned();
+        }
+        if let Some(v) = args[i].strip_prefix(&eq) {
+            return Some(v.to_string());
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Send a file over a TCP link with CRC-protected frames and cumulative ACKs.
+fn tcp_send(args: &[String]) -> Result<(String, String), String> {
+    let file = sr_opt(args, "--file").ok_or("remote send: missing --file <path>")?;
+    let peer = sr_opt(args, "--peer").ok_or("remote send: missing --peer <host:port>")?;
+    let data = std::fs::read(&file).map_err(|e| format!("read {file}: {e}"))?;
+    if data.is_empty() {
+        return Err("remote send: empty file".into());
+    }
+    let mut token = [0u8; 16];
+    fs_toolkit::crypto::rng::fill(&mut token).map_err(|_| "RNG failure")?;
+    let chunks: Vec<Vec<u8>> = data.chunks(RELAY_CHUNK).map(|c| c.to_vec()).collect();
+    // Metadata uses reserved Data frame seq=0 (token + u64 chunk count).
+    // Data frames handled by the channel start at seq=1; reconnect handshakes
+    // keep using the strict 16-byte Reconnect token frame.
+    let mut meta = Vec::with_capacity(24);
+    meta.extend_from_slice(&token);
+    meta.extend_from_slice(&(chunks.len() as u64).to_le_bytes());
+    let mut link = TcpLink::connect(&peer, Duration::from_millis(400))?;
+    link.send(&Frame::new(FrameKind::Data, 0, 0, meta)?.encode())
+        .map_err(|_| "metadata send failed".to_string())?;
+    let mut session = Session::with_token(token, 5);
+    session.activate()?;
+    let stats = send_chunks(&mut link, &mut session, &chunks, 3, 5)?;
+    let _ = link.send(
+        &Frame::new(
+            FrameKind::Close,
+            chunks.len() as u64 + 1,
+            chunks.len() as u64,
+            vec![],
+        )?
+        .encode(),
+    );
+    let text = format!(
+        "remote send -> {}: {} bytes in {} chunks ({} frames, {} retransmits)",
+        peer,
+        data.len(),
+        chunks.len(),
+        stats.frames_sent,
+        stats.retransmits
+    );
+    let json = json_object(&[
+        ("peer".into(), Json::s(peer)),
+        ("bytes".into(), Json::n(data.len())),
+        ("chunks".into(), Json::n(chunks.len())),
+        ("stats".into(), Json::raw(stats.to_json())),
+    ]);
+    Ok((text, json))
+}
+
+/// Receive a file over TCP and write it to `--out`.
+fn tcp_serve(args: &[String]) -> Result<(String, String), String> {
+    let listen = sr_opt(args, "--listen").ok_or("remote serve: missing --listen <host:port>")?;
+    let out = sr_opt(args, "--out").ok_or("remote serve: missing --out <file>")?;
+    let listener = TcpListener::bind(&listen).map_err(|e| format!("bind {listen}: {e}"))?;
+    let (stream, _peer) = listener.accept().map_err(|e| format!("accept: {e}"))?;
+    let mut link = TcpLink::new(stream, Duration::from_millis(400));
+    let peer = link.peer_addr();
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let meta = loop {
+        if std::time::Instant::now() > deadline {
+            return Err("remote serve: timed out waiting for metadata".into());
+        }
+        match link.recv() {
+            Ok(bytes) => {
+                let f = Frame::decode(&bytes)?;
+                if f.kind == FrameKind::Data && f.seq == 0 && f.payload.len() == 24 {
+                    break f.payload;
+                }
+            }
+            Err(LinkError::WouldBlock) => std::thread::sleep(Duration::from_millis(5)),
+            Err(e) => return Err(format!("remote serve: link error: {e:?}")),
+        }
+    };
+    let mut token = [0u8; 16];
+    token.copy_from_slice(&meta[..16]);
+    let expected = u64::from_le_bytes(meta[16..24].try_into().unwrap()) as usize;
+    let mut session = Session::with_token(token, 5);
+    session.activate()?;
+    let received = receive_chunks(&mut link, &mut session, expected, expected * 10 + 100)?;
+    if let Some(parent) = std::path::Path::new(&out).parent()
+        && !parent.as_os_str().is_empty()
+    {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let mut file = std::fs::File::create(&out).map_err(|e| format!("create {out}: {e}"))?;
+    let mut bytes = 0u64;
+    for chunk in &received.chunks {
+        file.write_all(chunk)
+            .map_err(|e| format!("write {out}: {e}"))?;
+        bytes += chunk.len() as u64;
+    }
+    drop(file);
+    let _ = link
+        .send(&Frame::new(FrameKind::Close, expected as u64, expected as u64, vec![])?.encode());
+    let text = format!(
+        "remote serve <- {}: {} bytes in {} chunks -> {out}",
+        peer,
+        bytes,
+        received.chunks.len()
+    );
+    let json = json_object(&[
+        ("peer".into(), Json::s(peer)),
+        ("output".into(), Json::s(out)),
+        ("bytes".into(), Json::n(bytes)),
+        ("chunks".into(), Json::n(received.chunks.len())),
+        ("stats".into(), Json::raw(received.stats.to_json())),
+    ]);
+    Ok((text, json))
 }
 
 /// Main entry for `remote`.
@@ -121,6 +252,24 @@ pub fn cmd_remote(args: &[String], root_format: OutputFormat) -> Result<(), Stri
             );
             Ok(())
         }
+        "send" => {
+            let (text, json) = tcp_send(args)?;
+            emit::data(
+                &Envelope::ok("remote-send").data("transfer", Json::raw(json)),
+                format,
+                &text,
+            );
+            Ok(())
+        }
+        "serve" => {
+            let (text, json) = tcp_serve(args)?;
+            emit::data(
+                &Envelope::ok("remote-serve").data("transfer", Json::raw(json)),
+                format,
+                &text,
+            );
+            Ok(())
+        }
         other => {
             emit::error("remote", &format!("unknown subcommand: {other}"), format);
             Ok(())
@@ -143,7 +292,7 @@ mod tests {
     #[test]
     fn status_reports_offline_boundary() {
         let s = status_json();
-        assert!(s.contains("\"network\":false"));
+        assert!(s.contains("\"network\":true"));
         assert!(s.contains("\"device_io\":false"));
     }
 }

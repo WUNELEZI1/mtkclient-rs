@@ -159,6 +159,11 @@ pub fn send_chunks(
         let mut progressed = false;
         let mut idle_waits = 0usize;
         for _ in 0..(window + 4) {
+            // Once the cumulative ACK covers all chunks, stop reading: a peer
+            // that closes immediately afterwards must not look like a disconnect.
+            if acked >= chunks.len() {
+                break;
+            }
             match link.recv() {
                 Ok(bytes) => {
                     idle_waits = 0;

@@ -153,6 +153,34 @@ fn run_plan(args: &[String], fmt: OutputFormat) -> Result<(), String> {
         None => &empty,
     };
     let plan = plan_dirs(base, &new_dir, block_size, throughput, only.as_deref())?;
+    // Optional `--spans-out <file>` with `--only <partition>`: emit the exact
+    // changed block list for `w <part> <file> --spans <file>` (online delta write).
+    if let Some(out_spans) = opt(args, "--spans-out") {
+        let only =
+            opt(args, "--only").ok_or("twin plan: --spans-out requires --only <partition>")?;
+        let entry = plan
+            .partitions
+            .iter()
+            .find(|p| p.name == only)
+            .ok_or_else(|| format!("twin plan: partition `{only}` not in plan"))?;
+        let mut body = String::from("{\"part\":");
+        body.push_str(&crate::output::json_escape(&entry.name));
+        body.push_str(",\"sha256\":\"");
+        body.push_str(&entry.sha256);
+        body.push_str(",\"spans\":[");
+        for (i, s) in entry.spans.iter().enumerate() {
+            if i > 0 {
+                body.push(',');
+            }
+            body.push_str(&format!(
+                "{{\"offset\":{},\"length\":{}}}",
+                s.offset, s.length
+            ));
+        }
+        body.push_str("]}\n");
+        std::fs::write(&out_spans, body)
+            .map_err(|e| format!("twin plan: write {out_spans}: {e}"))?;
+    }
     let obj = plan_json(&plan);
     let env = Envelope::ok("twin-plan").data("twin", Json::raw(obj));
     emit::data(&env, fmt, &plan_text(&plan));

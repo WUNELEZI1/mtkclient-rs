@@ -21,7 +21,7 @@ const OFF_VERSION: usize = 4;
 const OFF_FLAGS: usize = 6;
 const OFF_SEQ: usize = 8;
 const OFF_ACK: usize = 16;
-const OFF_LEN: usize = 24;
+pub const OFF_LEN: usize = 24;
 const OFF_CRC: usize = 28;
 
 /// Frame kind (encoded in the flags field).

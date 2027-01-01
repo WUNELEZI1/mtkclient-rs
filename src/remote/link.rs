@@ -185,3 +185,124 @@ mod tests {
         assert_eq!(b.recv().unwrap(), vec![7]);
     }
 }
+
+// ---------------------------------------------------------------------------
+// Real TCP link (M5 control plane)
+// ---------------------------------------------------------------------------
+
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::time::Duration;
+
+use super::frame::{FRAME_MAGIC, HEADER_LEN, MAX_PAYLOAD, OFF_LEN};
+
+/// Frame-oriented TCP link implementing [`FrameLink`].
+///
+/// Frames are length-prefixed by the MTR5 header itself (32 bytes + payload),
+/// so no extra framing layer is needed; CRC and magic are validated on receive
+/// and surfaced as `LinkError::Corrupted` so the channel can ignore them.
+pub struct TcpLink {
+    stream: TcpStream,
+}
+
+impl TcpLink {
+    /// Wrap an accepted or connected TCP stream.
+    pub fn new(stream: TcpStream, read_timeout: Duration) -> Self {
+        let _ = stream.set_nodelay(true);
+        let _ = stream.set_read_timeout(Some(read_timeout));
+        Self { stream }
+    }
+
+    /// Connect to a remote relay (`host:port`).
+    pub fn connect(addr: &str, read_timeout: Duration) -> Result<Self, String> {
+        let stream = TcpStream::connect(addr).map_err(|e| format!("connect {addr}: {e}"))?;
+        Ok(Self::new(stream, read_timeout))
+    }
+
+    pub fn peer_addr(&self) -> String {
+        self.stream
+            .peer_addr()
+            .map(|a| a.to_string())
+            .unwrap_or_else(|_| "unknown".into())
+    }
+}
+
+fn map_io(e: std::io::Error) -> LinkError {
+    match e.kind() {
+        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => LinkError::WouldBlock,
+        _ => LinkError::Disconnected,
+    }
+}
+
+impl FrameLink for TcpLink {
+    fn send(&mut self, bytes: &[u8]) -> Result<(), LinkError> {
+        self.stream.write_all(bytes).map_err(map_io)?;
+        self.stream.flush().map_err(map_io)
+    }
+
+    fn recv(&mut self) -> Result<Vec<u8>, LinkError> {
+        let mut out = vec![0u8; HEADER_LEN];
+        self.stream.read_exact(&mut out).map_err(map_io)?;
+        if out[0..4] != FRAME_MAGIC {
+            return Err(LinkError::Corrupted);
+        }
+        let len = u32::from_le_bytes(out[OFF_LEN..OFF_LEN + 4].try_into().expect("4-byte slice"))
+            as usize;
+        if len > MAX_PAYLOAD {
+            return Err(LinkError::Corrupted);
+        }
+        let mut payload = vec![0u8; len];
+        if len > 0 {
+            self.stream.read_exact(&mut payload).map_err(map_io)?;
+        }
+        out.extend_from_slice(&payload);
+        // Validate header/payload CRC before handing bytes to the channel.
+        if super::frame::Frame::decode(&out).is_err() {
+            return Err(LinkError::Corrupted);
+        }
+        Ok(out)
+    }
+
+    fn disconnect(&mut self) {
+        let _ = self.stream.shutdown(std::net::Shutdown::Both);
+    }
+
+    fn reconnect(&mut self) {
+        // A TCP stream cannot be reconnected in place; the channel creates a
+        // fresh TcpLink and reconstructs the session from the token.
+    }
+}
+
+#[cfg(test)]
+mod tcp_tests {
+    use super::*;
+    use crate::remote::frame::{Frame, FrameKind};
+    use std::net::TcpListener;
+
+    #[test]
+    fn tcp_link_roundtrips_a_crc_validated_frame() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (s, _) = listener.accept().unwrap();
+            let mut link = TcpLink::new(s, Duration::from_millis(500));
+            let got = link.recv().unwrap();
+            let frame = Frame::decode(&got).unwrap();
+            assert_eq!(frame.payload, b"hello");
+            link.send(&Frame::new(FrameKind::Ack, 1, 1, vec![]).unwrap().encode())
+                .unwrap();
+        });
+        let mut client = TcpLink::connect(&addr.to_string(), Duration::from_millis(500)).unwrap();
+        client
+            .send(
+                &Frame::new(FrameKind::Data, 1, 0, b"hello".to_vec())
+                    .unwrap()
+                    .encode(),
+            )
+            .unwrap();
+        let ack = Frame::decode(&client.recv().unwrap()).unwrap();
+        assert_eq!(ack.kind, FrameKind::Ack);
+        assert_eq!(ack.ack, 1);
+        server.join().unwrap();
+    }
+}
