@@ -158,3 +158,41 @@ fn identical_base_yields_empty_delta_and_wrong_base_is_rejected() {
     assert!(reconstruct_to_file(&m, &bundle, Some(&other), &dir.join("bad.bin")).is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// The snapshot manifest parser is a pure byte-level parser fed from disk; it
+// must never panic on truncated or mutated input (fail with an error instead).
+#[test]
+fn manifest_parser_survives_mutations() {
+    let valid = "MTKSNAP1\nname=boot.img\nsize=4096\nsha256=".to_string()
+        + &"ab".repeat(32)
+        + "\nblock_size=512\nbase=none\nchunks=1\nchunk 0 512 512 ";
+    let valid = valid + &"cd".repeat(32) + "\n";
+    let mut state = 0x1234_5678_9ABC_DEF1u64;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    for _ in 0..3000 {
+        let mut bytes = valid.as_bytes().to_vec();
+        for _ in 0..1 + (next() % 3) {
+            if bytes.is_empty() {
+                break;
+            }
+            let i = (next() as usize) % bytes.len();
+            match next() % 4 {
+                0 => bytes[i] = (next() & 0xFF) as u8,
+                1 => {
+                    bytes.remove(i);
+                }
+                2 => bytes.insert(i, (next() & 0xFF) as u8),
+                _ => bytes.truncate(i),
+            }
+        }
+        if let Ok(text) = std::str::from_utf8(&bytes) {
+            // Panicking on any input is the only failure mode here.
+            let _ = parse_manifest(text);
+        }
+    }
+}
