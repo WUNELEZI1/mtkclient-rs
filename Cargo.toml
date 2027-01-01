@@ -1,5 +1,7 @@
 [workspace]
 members = [".", "mtkvdev"]
+# `cargo test` at the repo root builds and tests the emulator crate too.
+default-members = [".", "mtkvdev"]
 
 [package]
 name = "mtkclient-rs"
