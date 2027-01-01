@@ -505,8 +505,12 @@ fn serve_tools_call_never_consumes_the_request_stream_for_confirmation() {
     let lines: Vec<&str> = s.lines().collect();
     assert_eq!(lines.len(), 2, "second request must still be served: {s}");
     assert!(lines[0].contains("\"isError\":true"), "{}", lines[0]);
+    // Without `--yes` the write is refused: either by the serve authorization
+    // challenge (one-time nonce) or by the interactive confirmation guard.
     assert!(
-        lines[0].to_lowercase().contains("confirm") || lines[0].contains("--yes"),
+        lines[0].contains("authorization_required")
+            || lines[0].to_lowercase().contains("confirm")
+            || lines[0].contains("--yes"),
         "{}",
         lines[0]
     );

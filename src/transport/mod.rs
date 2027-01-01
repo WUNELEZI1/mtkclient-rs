@@ -9,7 +9,7 @@
 
 #[cfg(test)]
 pub mod mock;
-pub mod vdev;
+mod vdev_port;
 pub mod wire;
 
 #[cfg(test)]

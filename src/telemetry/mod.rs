@@ -12,6 +12,7 @@ pub mod cli;
 mod crypto;
 mod decrypt;
 mod event;
+pub mod facts;
 mod model;
 mod redact;
 mod store;
@@ -33,7 +34,7 @@ pub use redact::{RedactError, current_environment, validate};
 #[allow(unused_imports)]
 pub use summary::{from_command, from_plan};
 
-pub use event::record_command_event;
+pub use event::{SessionFacts, record_command_event};
 
 /// Environment variable carrying the recipient public key (hex, 32 bytes).
 /// In production the developer embeds their own key via `telemetry keygen`;

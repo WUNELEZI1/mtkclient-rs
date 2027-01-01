@@ -16,7 +16,7 @@ impl DaEngine {
     ) -> Result<(), EngineError> {
         let mut rp = self.retrying(port);
         let port: &mut dyn StreamPort = &mut rp;
-        let id = crate::transport::vdev::exploit_id(name).ok_or_else(|| {
+        let id = mtkvdev::exploit_id(name).ok_or_else(|| {
             EngineError::Protocol(format!(
                 "Simulation device does not recognize exploit: {}",
                 name

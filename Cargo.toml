@@ -36,6 +36,11 @@ nusb = { version = "0.2.5", default-features = false }
 # write/erase and the authorization layer stay strictly synchronous; rayon is
 # used solely for order-preserving maps over independent slices/files.
 rayon = "1"
+# Offline MTK virtual device (device-side BROM/Preloader/XFlash emulator).
+# Companion project: https://github.com/WUNELEZI1/mtkvdev-rs (zero runtime deps
+# besides fs_toolkit; CPU emulation, optional GPU kernels behind its `gpu` feature).
+# The device VM lives there, not in this repository.
+mtkvdev = { path = "../mtkvdev-rs" }
 # Progress bar (custom implementation, see src/progress.rs).
 
 [profile.dev]

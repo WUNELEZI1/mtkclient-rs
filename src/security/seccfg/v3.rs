@@ -6,14 +6,13 @@
 
 use log::info;
 
-use fs_toolkit::image::mtk::seccfg::{
-    ImgInfo, PlainMarker, SecCfgV3Header, build_v3_image, build_v3_plain,
-};
+use fs_toolkit::image::mtk::seccfg::{SecCfgV3Header, build_v3_image};
 
 use crate::security::sej::{
     sej_sec_cfg_hw_encrypt, sej_sec_cfg_hw_v3_encrypt, sej_sec_cfg_sw_encrypt,
 };
 
+#[allow(unused_imports)]
 use super::plain::{self, Plain};
 
 pub(crate) struct SecCfgV3 {
@@ -42,50 +41,10 @@ pub(crate) struct SecCfgV3 {
     pub(crate) seccfg_ext: Vec<u8>,
 }
 
-/// Build a valid synthetic V3 seccfg (SW cipher, single image name group).
-pub(crate) fn synthetic_v3_image(locked: bool) -> Vec<u8> {
-    let attr = if locked {
-        SecCfgV3::ATTR_DEFAULT
-    } else {
-        SecCfgV3::ATTR_UNLOCK
-    };
-    let images: Vec<ImgInfo> = ["preloader", "boot", "system"]
-        .iter()
-        .map(|name| ImgInfo::new(name, &[0x1000]).expect("short image name"))
-        .collect();
-    let plain = build_v3_plain(
-        &PlainMarker::Img.bytes(),
-        &images,
-        0x1234,
-        plain::STATUS_COMPLETE,
-        attr,
-        &[0xA5u8; plain::EXT_LEN],
-    )
-    .expect("synthetic plaintext must encode");
-
-    let enc = sej_sec_cfg_sw_encrypt(&plain).expect("SW encryption should not fail");
-    let size = 0x2C + enc.len() + 4;
-    let mut out = Vec::new();
-    out.extend_from_slice(b"AND_SECCFG_v\0\0\0\0");
-    out.extend_from_slice(&SecCfgV3::MAGIC.to_le_bytes());
-    out.extend_from_slice(&3u32.to_le_bytes());
-    out.extend_from_slice(&(size as u32).to_le_bytes());
-    out.extend_from_slice(&0u32.to_le_bytes());
-    out.extend_from_slice(&0x0100_0000u32.to_le_bytes());
-    out.push(0);
-    out.push(0);
-    out.extend_from_slice(&0x200u16.to_le_bytes());
-    out.extend_from_slice(&0u32.to_le_bytes());
-    out.extend_from_slice(&enc);
-    out.extend_from_slice(&SecCfgV3::ENDFLAG.to_le_bytes());
-    while !out.len().is_multiple_of(0x200) {
-        out.push(0);
-    }
-    out
-}
-
 impl SecCfgV3 {
+    #[allow(dead_code)]
     pub(crate) const MAGIC: u32 = 0x4D4D4D4D;
+    #[allow(dead_code)]
     pub(crate) const ENDFLAG: u32 = 0x45454545;
     pub(crate) const ATTR_UNLOCK: u32 = 0x44444444;
     pub(crate) const ATTR_DEFAULT: u32 = 0x33333333;

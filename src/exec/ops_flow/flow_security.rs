@@ -61,7 +61,7 @@ fn carbonara_hardened_plan_never_selects_carbonara() {
 /// Silent corruption caused by chaos bit flips must be caught by read-back verification, not passed off as success.
 #[test]
 fn chaos_bitflip_write_is_detected_by_verify() {
-    use crate::transport::vdev::ChaosConfig;
+    use mtkvdev::ChaosConfig;
     let dir = tmpdir("chaos-write");
     let img = dir.join("boot.img");
     let payload: Vec<u8> = (0..(4 * 1024 * 1024)).map(|i| (i % 251) as u8).collect();

@@ -233,9 +233,17 @@ name = "mtkclient-rs"
 version = "0.1.6"
 dependencies = [
  "fs-toolkit",
+ "mtkvdev",
  "nusb",
  "rayon",
  "serialport",
+]
+
+[[package]]
+name = "mtkvdev"
+version = "0.1.0"
+dependencies = [
+ "fs-toolkit",
 ]
 
 [[package]]

@@ -10,13 +10,33 @@ env:
 
 jobs:
   check:
-    runs-on: windows-latest
+    name: check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        working-directory: mtkclient-rs
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: mtkclient-rs
+
+      # The device-side emulator lives in a companion repository; the host crate
+      # depends on it by relative path (`../mtkvdev-rs`).
+      - uses: actions/checkout@v4
+        with:
+          repository: WUNELEZI1/mtkvdev-rs
+          path: mtkvdev-rs
+
       - uses: dtolnay/rust-toolchain@nightly
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: mtkclient-rs
 
       - name: Format
         # Restrict to this package: `--all` also walks the vendored fs-toolkit
@@ -25,6 +45,11 @@ jobs:
 
       - name: Lint
         run: cargo clippy --all-targets -- -D warnings
+
+      - name: Repo rules
+        run: |
+          python3 scripts/check_cjk_comments.py
+          python3 scripts/check_line_limits.py
 
       - name: Unit tests
         run: cargo test --bin mtkclient-rs

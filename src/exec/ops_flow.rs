@@ -13,7 +13,7 @@ use crate::ops::unlock::UnlockOp;
 use crate::ops::vbmeta::VbmetaOp;
 use crate::ops::write::WriteOp;
 use crate::session::SimSession;
-use crate::transport::vdev::VirtualDevice;
+use mtkvdev::VirtualDevice;
 
 fn sim(preset: &str) -> SimSession {
     let dev = VirtualDevice::from_preset(preset).expect("Preset exists");

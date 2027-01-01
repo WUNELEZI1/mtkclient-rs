@@ -4,7 +4,7 @@
 //! - `DAXFlash` is bound to `Preloader`/`UsbDevice` and mixes in many USB special cases (reconnect, endpoints,
 //!   short packets, `is_libusb` branches), so it cannot run in CI;
 //! - this module only accepts `&mut dyn StreamPort`, so the same code can run on
-//!   `transport::vdev` (virtual device), `transport::mock` (record/replay),
+//!   `mtkvdev::VirtualDevice` (external emulator), `transport::mock` (record/replay),
 //!   or a future real serial/USB adapter.
 //!
 //! Scope (first phase): connect (handshake / chip identification / security flags) → DA upload →
@@ -238,7 +238,7 @@ impl DaEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transport::vdev::VirtualDevice;
+    use mtkvdev::VirtualDevice;
 
     fn da_bytes() -> Vec<u8> {
         // 256-byte fake DA (contains the MTK_DA_v5 marker for protocol version detection)

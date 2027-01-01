@@ -6,15 +6,45 @@
 
 mod backend;
 #[cfg(test)]
+mod chaos_tests;
+#[cfg(test)]
 #[path = "tests.rs"]
 mod da_ext_tests;
 
 use super::DeviceInfo;
 use crate::core::capability::CapabilitySet;
 use crate::core::device::DeviceState;
+use crate::core::device::ProtocolVersion;
 use crate::da::engine::{BootToResult, DaEngine, EngineError};
 use crate::transport::RetryPolicy;
-use crate::transport::vdev::VirtualDevice;
+use mtkvdev::VirtualDevice;
+
+/// Convert the companion emulator's device profile into the host device state.
+trait ProfileState {
+    fn to_state(&self) -> DeviceState;
+}
+
+impl ProfileState for mtkvdev::DeviceProfile {
+    fn to_state(&self) -> DeviceState {
+        DeviceState {
+            hw_code: self.hw_code,
+            da_code: self.da_code,
+            name: self.name.clone(),
+            protocol: if self.v6 {
+                ProtocolVersion::V6
+            } else {
+                ProtocolVersion::V5
+            },
+            safety: crate::core::safety::SafetyFlags::from_raw(self.safety),
+            brom_auth_required: self.brom_auth,
+            preloader_patched: self.preloader_patched,
+            da_signature_failed: self.da_sig_failed,
+            current_slot: self.slot,
+            cve_20069_affected: self.cve_20069_affected,
+            cve_20069_patched: self.cve_20069_patched,
+        }
+    }
+}
 
 // =============================================================================
 // Simulation session

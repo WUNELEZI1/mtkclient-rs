@@ -12,6 +12,7 @@
 //! file.
 
 pub mod capture;
+pub mod grants;
 
 use crate::jsonparse::{Value, parse};
 #[cfg(test)]
@@ -22,6 +23,48 @@ use std::path::PathBuf;
 /// Executes a single command and returns its output text.
 pub trait Runner {
     fn run(&mut self, command: &str, args: &[String]) -> Result<String, String>;
+
+    /// Whether the server was started with blanket write consent (`--yes`).
+    /// Without it, every non-`safe` command needs a one-time grant nonce bound
+    /// to the exact command + arguments (see `Grants`).
+    fn blanket_consent(&self) -> bool {
+        false
+    }
+}
+
+fn requires_grant(command: &str) -> bool {
+    match crate::cmd::spec::lookup(command) {
+        Some(spec) => spec.risk != crate::cmd::spec::RiskTier::Safe,
+        None => false,
+    }
+}
+
+/// Outcome of the authorization check for one request.
+enum Auth {
+    Allowed,
+    /// Nonce to hand back to the client (request rejected for now).
+    Challenge(String),
+    /// A grant was supplied but did not match (replayed/expired/other args).
+    Invalid,
+}
+
+fn authorize<R: Runner>(runner: &R, command: &str, args: &[String], grant: Option<&str>) -> Auth {
+    if !requires_grant(command) || runner.blanket_consent() {
+        return Auth::Allowed;
+    }
+    grants::GRANTS.with(|g| {
+        let mut g = g.borrow_mut();
+        match grant {
+            Some(n) => {
+                if g.redeem(n, command, args) {
+                    Auth::Allowed
+                } else {
+                    Auth::Invalid
+                }
+            }
+            None => Auth::Challenge(g.issue(command, args)),
+        }
+    })
 }
 
 /// Runs commands in a child process (offline / simulation server mode).
@@ -29,9 +72,15 @@ pub struct ChildRunner {
     pub exe: PathBuf,
     /// Global flags inserted before the command (e.g. `--sim v5-clean`).
     pub global: Vec<String>,
+    /// Server started with `--yes`: risky commands run without per-request grants.
+    pub consent: bool,
 }
 
 impl Runner for ChildRunner {
+    fn blanket_consent(&self) -> bool {
+        self.consent
+    }
+
     fn run(&mut self, command: &str, args: &[String]) -> Result<String, String> {
         let out = std::process::Command::new(&self.exe)
             .env("MTK_NO_BANNER", "1")
@@ -68,6 +117,10 @@ pub struct DeviceRunner<'a, 'd> {
 }
 
 impl Runner for DeviceRunner<'_, '_> {
+    fn blanket_consent(&self) -> bool {
+        self.cfg.assume_yes
+    }
+
     fn run(&mut self, command: &str, args: &[String]) -> Result<String, String> {
         let (result, captured) = capture::with_stdout_capture(|| {
             crate::cmd::dispatch_cmd(
@@ -218,6 +271,21 @@ fn handle_tools_call<R: Runner>(id: &str, params: Option<&Value>, runner: &mut R
         Ok(a) => a,
         Err(e) => return jsonrpc_err(id, -32602, &e),
     };
+    let grant = params
+        .get("grant")
+        .or_else(|| params.get("arguments").and_then(|a| a.get("grant")))
+        .and_then(|v| v.as_str());
+    match authorize(runner, name, &args, grant) {
+        Auth::Allowed => {}
+        auth => {
+            let payload = auth_payload(name, auth);
+            let content = format!(
+                "{{\"content\":[{{\"type\":\"text\",\"text\":{}}}],\"isError\":true}}",
+                crate::jsonparse::quote(&payload)
+            );
+            return jsonrpc_ok(id, &content);
+        }
+    }
     match exec(runner, name, &args) {
         Ok(output) => {
             let content = format!(
@@ -251,6 +319,11 @@ fn handle_command<R: Runner>(id: &str, params: Option<&Value>, runner: &mut R) -
         Ok(a) => a,
         Err(e) => return jsonrpc_err(id, -32602, &e),
     };
+    let grant = params.get("grant").and_then(|v| v.as_str());
+    let auth = authorize(runner, command, &args, grant);
+    if !matches!(auth, Auth::Allowed) {
+        return jsonrpc_ok(id, &auth_payload(command, auth));
+    }
     match exec(runner, command, &args) {
         Ok(output) => {
             let result = format!(
@@ -268,6 +341,21 @@ fn handle_command<R: Runner>(id: &str, params: Option<&Value>, runner: &mut R) -
             );
             jsonrpc_ok(id, &result)
         }
+    }
+}
+
+fn auth_payload(command: &str, auth: Auth) -> String {
+    match auth {
+        Auth::Challenge(nonce) => format!(
+            "{{\"ok\":false,\"authorization_required\":true,\"command\":{},\"nonce\":{},\"expires_in\":60,\"message\":\"re-send the same request with this nonce as \\\"grant\\\"\"}}",
+            crate::jsonparse::quote(command),
+            crate::jsonparse::quote(&nonce)
+        ),
+        Auth::Invalid => format!(
+            "{{\"ok\":false,\"authorization_required\":true,\"command\":{},\"error\":\"invalid or expired grant\"}}",
+            crate::jsonparse::quote(command)
+        ),
+        Auth::Allowed => "{\"ok\":true}".into(),
     }
 }
 

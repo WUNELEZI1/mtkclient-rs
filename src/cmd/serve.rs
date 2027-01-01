@@ -76,7 +76,14 @@ fn build_sim_runner(
     if cfg.da_x_speed != 3 {
         global.extend(["--da_x_speed".to_string(), cfg.da_x_speed.to_string()]);
     }
-    Ok((crate::serve::ChildRunner { exe, global }, auto_state))
+    Ok((
+        crate::serve::ChildRunner {
+            exe,
+            global,
+            consent: cfg.assume_yes,
+        },
+        auto_state,
+    ))
 }
 
 /// Offline/simulation server loop (reads stdin, writes stdout).

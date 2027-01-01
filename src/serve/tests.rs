@@ -155,3 +155,123 @@ fn serve_loop_handles_multiple_lines_and_shutdown() {
     assert_eq!(text.lines().count(), 2);
     assert!(text.contains("\"ok\":true"));
 }
+
+#[test]
+fn risky_command_requires_one_time_grant_bound_to_exact_arguments() {
+    let mut r = EchoRunner;
+    let mut sd = false;
+    let mut call = |line: &str| handle_line(line, &mut r, &mut sd).unwrap();
+
+    // 1. A risky command without a grant is refused with a nonce.
+    let resp = call("{\"id\":1,\"command\":\"w\",\"args\":[\"boot_a\",\"a.img\"]}");
+    let v = parse(&resp).unwrap();
+    let res = v.get("result").unwrap();
+    assert_eq!(
+        res.get("authorization_required").unwrap().as_bool(),
+        Some(true)
+    );
+    assert_eq!(res.get("ok").unwrap().as_bool(), Some(false));
+    let nonce = res.get("nonce").unwrap().as_str().unwrap().to_string();
+    assert_eq!(nonce.len(), 24);
+
+    // 2. The same nonce with different arguments is rejected (and burned).
+    let bad = call(&format!(
+        "{{\"id\":2,\"command\":\"w\",\"args\":[\"boot_b\",\"b.img\"],\"grant\":\"{nonce}\"}}"
+    ));
+    assert!(bad.contains("authorization_required"), "{bad}");
+    let ok = call(&format!(
+        "{{\"id\":3,\"command\":\"w\",\"args\":[\"boot_a\",\"a.img\"],\"grant\":\"{nonce}\"}}"
+    ));
+    assert!(
+        ok.contains("authorization_required"),
+        "burned nonce reused: {ok}"
+    );
+
+    // 3. Fresh nonce + matching args succeeds, and cannot be replayed.
+    let resp = call("{\"id\":4,\"command\":\"w\",\"args\":[\"boot_a\",\"a.img\"]}");
+    let v = parse(&resp).unwrap();
+    let nonce = v
+        .get("result")
+        .unwrap()
+        .get("nonce")
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_string();
+    let ok = call(&format!(
+        "{{\"id\":5,\"command\":\"w\",\"args\":[\"boot_a\",\"a.img\"],\"grant\":\"{nonce}\"}}"
+    ));
+    let v = parse(&ok).unwrap();
+    let res = v.get("result").unwrap();
+    assert_eq!(res.get("ok").unwrap().as_bool(), Some(true), "{ok}");
+    let replay = call(&format!(
+        "{{\"id\":6,\"command\":\"w\",\"args\":[\"boot_a\",\"a.img\"],\"grant\":\"{nonce}\"}}"
+    ));
+    assert!(replay.contains("authorization_required"), "{replay}");
+
+    // 4. Safe commands never need a grant.
+    let safe = call("{\"id\":7,\"command\":\"doctor\",\"args\":[]}");
+    let v = parse(&safe).unwrap();
+    assert_eq!(
+        v.get("result").unwrap().get("ok").unwrap().as_bool(),
+        Some(true)
+    );
+}
+
+#[test]
+fn blanket_consent_runner_skips_the_challenge() {
+    struct Consenting;
+    impl Runner for Consenting {
+        fn run(&mut self, _command: &str, _args: &[String]) -> Result<String, String> {
+            Ok("{}".into())
+        }
+        fn blanket_consent(&self) -> bool {
+            true
+        }
+    }
+    let mut r = Consenting;
+    let mut sd = false;
+    let resp = handle_line(
+        "{\"id\":1,\"command\":\"w\",\"args\":[\"boot_a\",\"x.img\"]}",
+        &mut r,
+        &mut sd,
+    )
+    .unwrap();
+    assert!(resp.contains("\"ok\":true"), "{resp}");
+}
+
+#[test]
+fn mcp_tools_call_challenges_and_accepts_grant() {
+    let mut r = EchoRunner;
+    let mut sd = false;
+    let first = handle_line(
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"w\",\"arguments\":{\"args\":[\"userdata\",\"img.bin\"]}}}",
+        &mut r,
+        &mut sd,
+    )
+    .unwrap();
+    assert!(first.contains("authorization_required"), "{first}");
+    let v = parse(&first).unwrap();
+    let text = v
+        .get("result")
+        .unwrap()
+        .get("content")
+        .unwrap()
+        .as_array()
+        .unwrap()[0]
+        .get("text")
+        .unwrap()
+        .as_str()
+        .unwrap();
+    let inner = parse(text).unwrap();
+    let nonce = inner.get("nonce").unwrap().as_str().unwrap();
+    let second = handle_line(
+        &format!(
+            "{{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{{\"name\":\"w\",\"arguments\":{{\"args\":[\"userdata\",\"img.bin\"],\"grant\":\"{nonce}\"}}}}}}"
+        ),
+        &mut r,
+        &mut sd,
+    )
+    .unwrap();
+    assert!(second.contains("\"isError\":false"), "{second}");
+}

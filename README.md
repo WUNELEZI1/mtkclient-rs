@@ -53,6 +53,10 @@ flowchart LR
 
 Dependency direction: `core ← transport ← da ← exec/ops ← cmd`. Every operation can be exercised offline through the same executor with `--sim`.
 
+### Offline device emulation (`mtkvdev-rs`)
+
+The device side of the protocol (BROM / Preloader / XFlash / DA state machine, device profiles, storage model, chaos/fault injection) lives in the separate companion project **[mtkvdev-rs](https://github.com/WUNELEZI1/mtkvdev-rs)**. Nothing in this repository emulates a device anymore: `--sim` is only a host-side adapter that drives the production `DaEngine` against an `mtkvdev::VirtualDevice`, and `mtkvdev` can also run as its own process (`mtkvdev serve --profile v5-clean --listen 127.0.0.1:5555`) for out-of-process experiments. The companion also carries CPU kernels (multi-threaded block CRC) and an optional GPU compute path (`--features gpu`, wgpu) with CPU fallback, plus golden byte-stream fixtures that pin the device protocol.
+
 
 The filesystem and container layer — ext4 / f2fs / erofs readers and writers, Android sparse, GPT, vendor_boot, OTA payload, super/LP metadata, boot ramdisk/CPIO,
 compression codecs, ext4 empty-image formatting, the offline fscrypt stack, AES/HKDF/SHA/X25519,
@@ -137,6 +141,7 @@ External tools (GUI wrappers, batch runners, MCP servers) can drive the CLI with
 - **Machine output**: `--json` (a global shorthand for `--format json`, accepted before or after the command, or `MTK_JSON=1`) makes stdout carry exactly one strict-JSON result; progress, warnings and diagnostics go to stderr. Commands without native structured output are wrapped as `{"command":"…","status":"ok","data":{"output":"<captured text>"}}` (`json_shape: "wrapped"` in the manifest), so the contract holds for every command, including device and simulation runs.
 - **Errors**: failed envelopes include `error_info: {code, exit_code, retryable, hint}`. Process exit codes: `0` ok, `1` generic/io, `2` usage, `3` not found, `4` permission, `5` timeout, `6` conflict, `7` unsupported, `8` cancelled, `9` device, `10` security.
 - **Non-interactive runs**: pass `--non-interactive` together with `--yes` for writes; `--non-interactive` alone never reads stdin.
+- **Serve authorization**: without `--yes` at server start, any command whose registry risk is `careful` or `danger` is refused with `{"authorization_required":true,"nonce":"…","expires_in":60}`. The client re-sends the identical request with `"grant":"<nonce>"`; the nonce is one-time and bound to the exact command plus arguments. Starting `serve` with `--yes` grants blanket consent for pre-approved automation.
 - **Defaults / profiles**: `--config <file>` (or `MTK_CONFIG`) loads a TOML-subset profile (`format`, `quiet`, `threads`, `language`, `yes`, `non_interactive`, `no_color`, ...); explicit CLI flags win over the profile. `--print-config` dumps the effective configuration.
 - **Clean logs**: `--no-color` / `MTK_NO_COLOR=1` / `NO_COLOR=1` disable ANSI even on a TTY.
 

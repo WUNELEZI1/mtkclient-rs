@@ -1,9 +1,11 @@
-//! MTK wire protocol constants (BROM + XFlash), shared by `da::engine` (host side) and `transport::vdev` (device side).
+//! MTK wire protocol constants (BROM + XFlash), shared by `da::engine` (host side) and the `mtkvdev` companion crate (device side).
 //!
 //! Only **values** live here, no logic, so the dependency direction `core ← transport ← da` is not violated.
 //! The values themselves must match the existing implementation in `da::xflash::protocol`,
 //! which the conformance test at the end of this module enforces:
 //! if the two sides drift, the test fails immediately.
+
+#![allow(dead_code)]
 
 // =============================================================================
 // BROM layer
@@ -29,7 +31,7 @@ pub const BROM_JUMP_ACK: u8 = 0xC0;
 /// Reply byte of BROM sync FE (observed as 0x03)
 pub const BROM_SYNC_FE_ACK: u8 = 0x03;
 
-/// Simulation-only: exploit handshake command (does not exist on real devices; recognized only by `transport::vdev`).
+/// Simulation-only: exploit handshake command (does not exist on real devices; recognized only by the `mtkvdev` device emulator).
 ///
 /// On real hardware kamakiri2 / carbonara are timing-sensitive USB control-transfer sequences
 /// that cannot be reproduced in a pure byte-stream simulation; the simulated device uses one
@@ -114,6 +116,37 @@ mod tests {
         assert_eq!(XFLASH_CMD_BOOT_TO, p::CMD_BOOT_TO);
         assert_eq!(XFLASH_CMD_GET_DA_VER, p::GET_DA_VER_CMD);
         assert_eq!(XFLASH_SYNC_SIGNAL, p::CMD_SYNC_SIGNAL);
+    }
+
+    /// The companion `mtkvdev` crate keeps its own copy of the device-side
+    /// constants; they must stay byte-identical to the host copy here.
+    #[test]
+    fn constants_match_companion_mtkvdev() {
+        use mtkvdev::wire as d;
+        assert_eq!(BROM_HANDSHAKE, d::BROM_HANDSHAKE);
+        assert_eq!(BROM_GET_HW_CODE, d::BROM_GET_HW_CODE);
+        assert_eq!(BROM_GET_TARGET_CONFIG, d::BROM_GET_TARGET_CONFIG);
+        assert_eq!(BROM_SEND_DA, d::BROM_SEND_DA);
+        assert_eq!(BROM_JUMP_DA, d::BROM_JUMP_DA);
+        assert_eq!(BROM_JUMP_ACK, d::BROM_JUMP_ACK);
+        assert_eq!(BROM_SYNC_FE_ACK, d::BROM_SYNC_FE_ACK);
+        assert_eq!(SIM_EXPLOIT_CMD, d::SIM_EXPLOIT_CMD);
+        assert_eq!(XFLASH_MAGIC, d::XFLASH_MAGIC);
+        assert_eq!(XFLASH_CMD_READ_DATA, d::XFLASH_CMD_READ_DATA);
+        assert_eq!(XFLASH_CMD_WRITE_DATA, d::XFLASH_CMD_WRITE_DATA);
+        assert_eq!(XFLASH_CMD_FORMAT, d::XFLASH_CMD_FORMAT);
+        assert_eq!(XFLASH_CMD_BOOT_TO, d::XFLASH_CMD_BOOT_TO);
+        assert_eq!(XFLASH_CMD_DEVICE_CTRL, d::XFLASH_CMD_DEVICE_CTRL);
+        assert_eq!(XFLASH_CMD_GET_DA_VER, d::XFLASH_CMD_GET_DA_VER);
+        assert_eq!(XFLASH_CMD_EMMC_INFO, d::XFLASH_CMD_EMMC_INFO);
+        assert_eq!(XFLASH_DEVCTRL_ACK, d::XFLASH_DEVCTRL_ACK);
+        assert_eq!(XFLASH_DEVCTRL_SET_STORAGE, d::XFLASH_DEVCTRL_SET_STORAGE);
+        assert_eq!(
+            XFLASH_DEVCTRL_CC_OPTIONAL_DOWNLOAD_ACT,
+            d::XFLASH_DEVCTRL_CC_OPTIONAL_DOWNLOAD_ACT
+        );
+        assert_eq!(XFLASH_SYNC_SIGNAL, d::XFLASH_SYNC_SIGNAL);
+        assert_eq!(XFLASH_STATUS_CHECKSUM, d::XFLASH_STATUS_CHECKSUM);
     }
 
     /// Protocol constants cross-checked against mtkclient upstream

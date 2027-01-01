@@ -251,7 +251,7 @@ impl DaEngine {
 #[cfg(test)]
 mod boot_to_tests {
     use super::*;
-    use crate::transport::vdev::VirtualDevice;
+    use mtkvdev::VirtualDevice;
 
     fn da_bytes() -> Vec<u8> {
         let mut v = vec![0xAAu8; 256];

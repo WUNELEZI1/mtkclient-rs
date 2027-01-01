@@ -1,110 +1,11 @@
-//! Chaos-injection tests moved out of the main vdev test module.
+//! Host+device chaos tests moved from the in-repo VM to the companion crate era.
+//!
+//! They drive the production `DaEngine` against `mtkvdev::VirtualDevice` with
+//! deterministic fault injection, so the retry/disconnect semantics stay covered
+//! even though the device emulator now lives in `mtkvdev-rs`.
 
-use super::chaos::{ChaosConfig, ChaosRng, ChaosState};
-use super::*;
-
-fn chaos_state(cfg: ChaosConfig) -> ChaosState {
-    ChaosState {
-        cfg,
-        rng: ChaosRng::new(cfg.seed),
-        bitflips: 0,
-        drops: 0,
-        silences: 0,
-        glitches: 0,
-    }
-}
-
-#[test]
-fn chaos_rng_is_deterministic() {
-    let mut a = ChaosRng::new(12345);
-    let mut b = ChaosRng::new(12345);
-    for _ in 0..16 {
-        assert_eq!(
-            a.next_u64(),
-            b.next_u64(),
-            "the same seed must produce the same sequence"
-        );
-    }
-    let mut c = ChaosRng::new(54321);
-    assert_ne!(a.next_u64(), c.next_u64(), "different seeds should differ");
-}
-
-#[test]
-fn chaos_default_is_noop() {
-    assert!(ChaosConfig::default().is_noop());
-    let dev = VirtualDevice::from_preset("v5-clean")
-        .unwrap()
-        .with_chaos(ChaosConfig::default());
-    assert!(dev.chaos.is_none(), "noop config should not enable chaos");
-}
-
-#[test]
-fn chaos_bitflip_primitive() {
-    // 0‰ never flips
-    let mut nil = chaos_state(ChaosConfig::default());
-    assert_eq!(nil.dirty(64), None);
-
-    // 1000‰ always flips, with index/bit within range
-    let cfg = ChaosConfig {
-        seed: 42,
-        bitflip_permille: 1000,
-        ..ChaosConfig::default()
-    };
-    let mut c = chaos_state(cfg);
-    let (idx, bit) = c.dirty(64).expect("1000 per-mille must hit");
-    assert!(
-        idx < 64 && bit < 8,
-        "flip position out of bounds: ({}, {})",
-        idx,
-        bit
-    );
-    assert_eq!(c.bitflips, 1);
-}
-
-#[test]
-fn chaos_silence_latches_read() {
-    let cfg = ChaosConfig {
-        seed: 1,
-        silence_permille: 1000,
-        ..ChaosConfig::default()
-    };
-    let mut dev = VirtualDevice::from_preset("v5-clean")
-        .unwrap()
-        .with_chaos(cfg);
-    dev.out.push_back(0x5A);
-    let mut b = [0u8; 1];
-    // Latched silence = replug required, reported as Disconnected (not retryable, fail immediately)
-    assert_eq!(dev.read(&mut b), Err(PortError::Disconnected));
-    assert!(dev.silent, "silence must be latched (until replug)");
-    assert_eq!(dev.read(&mut b), Err(PortError::Disconnected));
-    // Recover after replug (and calm the environment to verify replug clears the latch flag, not the chaos config itself)
-    dev.replug();
-    dev.chaos.as_mut().unwrap().cfg.silence_permille = 0;
-    dev.out.push_back(0x5A);
-    let n = dev.read(&mut b).unwrap();
-    assert_eq!(
-        (n, b[0]),
-        (1, 0x5A),
-        "bytes should be recovered after replug"
-    );
-}
-
-#[test]
-fn chaos_glitch_is_transient_not_latched() {
-    let cfg = ChaosConfig {
-        seed: 1,
-        glitch_permille: 1000,
-        ..ChaosConfig::default()
-    };
-    let mut dev = VirtualDevice::from_preset("v5-clean")
-        .unwrap()
-        .with_chaos(cfg);
-    dev.out.push_back(0x5A);
-    let mut b = [0u8; 1];
-    assert_eq!(dev.read(&mut b), Err(PortError::Timeout));
-    assert!(!dev.silent, "a transient timeout must not be latched");
-    assert_eq!(dev.chaos_counts().3, 1);
-}
+use crate::transport::{PortError, StreamPort, wire};
+use mtkvdev::{ChaosConfig, VirtualDevice};
 
 /// Acceptance: real silence (link down) must fail **immediately**, never retry and wait in vain on a dead device.
 #[test]
@@ -181,49 +82,6 @@ fn chaos_glitch_is_absorbed_by_bounded_retry() {
     );
 }
 
-#[test]
-fn chaos_drop_truncates_read_and_loses_tail() {
-    let cfg = ChaosConfig {
-        seed: 3,
-        drop_permille: 1000,
-        ..ChaosConfig::default()
-    };
-    let mut dev = VirtualDevice::from_preset("v5-clean")
-        .unwrap()
-        .with_chaos(cfg);
-    for i in 0..16u8 {
-        dev.out.push_back(i);
-    }
-    let mut buf = [0u8; 16];
-    let n = dev.read(&mut buf).unwrap();
-    assert!(
-        (1..16).contains(&n),
-        "a dropped packet should truncate the return, got {}",
-        n
-    );
-    assert_eq!(
-        dev.out.len(),
-        0,
-        "trailing dropped bytes should really be discarded (true packet loss)"
-    );
-    assert!(buf[..n].iter().enumerate().all(|(i, b)| *b == i as u8));
-}
-
-#[test]
-fn chaos_off_keeps_read_intact() {
-    let mut dev = VirtualDevice::from_preset("v5-clean")
-        .unwrap()
-        .with_chaos(ChaosConfig::default());
-    for i in 0..8u8 {
-        dev.out.push_back(i);
-    }
-    let mut buf = [0u8; 8];
-    let n = dev.read(&mut buf).unwrap();
-    assert_eq!(n, 8);
-    assert_eq!(buf, [0, 1, 2, 3, 4, 5, 6, 7]);
-    assert_eq!(dev.chaos_counts(), (0, 0, 0, 0));
-}
-
 /// End-to-end: the bit flip happens after the checksum passes, corrupting data on disk,
 /// detectable only through host-side read-back verification — proving "silent corruption never passes as success".
 #[test]
@@ -276,27 +134,6 @@ fn chaos_bitflip_corrupts_after_checksum_accepted() {
         "a bit flip must make the stored data differ from what was written"
     );
     assert_eq!(dev.chaos_counts().0, 1, "should flip exactly once");
-}
-
-#[test]
-fn all_presets_are_loadable_and_unique() {
-    // T2: the exported preset list is the single source of truth for CLI hints.
-    // Every name must actually resolve, and there must be no duplicates.
-    let mut seen = std::collections::HashSet::new();
-    assert!(
-        DeviceProfile::ALL_PRESETS.len() >= 15,
-        "preset list looks truncated"
-    );
-    for name in DeviceProfile::ALL_PRESETS {
-        assert!(seen.insert(*name), "duplicate preset name: {name}");
-        let p = DeviceProfile::preset(name)
-            .unwrap_or_else(|| panic!("listed preset '{name}' failed to load"));
-        assert!(!p.name.is_empty(), "preset '{name}' has no display name");
-    }
-    // The boot_to fault presets must be advertised (they reproduce the user's
-    // real "boot to error -> extension not enabled" chain).
-    assert!(DeviceProfile::ALL_PRESETS.contains(&"v5-daext-reject"));
-    assert!(DeviceProfile::ALL_PRESETS.contains(&"v5-daext-noack"));
 }
 
 /// M8 acceptance matrix: every fault class × fixed seeds must replay with an

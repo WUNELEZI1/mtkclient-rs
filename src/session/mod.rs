@@ -2,7 +2,7 @@
 //!
 //! Two implementations:
 //! - [`RealSession`] — real device, reusing the existing `DAXFlash` pipeline (USB / serial);
-//! - [`SimSession`]  — offline simulation, `da::engine` state machine + `transport::vdev` virtual device.
+//! - [`SimSession`]  — offline simulation, `da::engine` state machine + the `mtkvdev` virtual device (companion crate).
 //!
 //! Both implement the same [`crate::session::Session`] trait, so the `ops` and `exec` layers are written **once**.
 //! The capability-driven path is therefore identical on real hardware and in simulation: a step

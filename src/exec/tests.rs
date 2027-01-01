@@ -1,7 +1,7 @@
 use super::*;
 use crate::ops::printgpt::PrintGptOp;
 use crate::session::SimSession;
-use crate::transport::vdev::VirtualDevice;
+use mtkvdev::VirtualDevice;
 
 fn sim(preset: &str) -> SimSession {
     let dev = VirtualDevice::from_preset(preset).expect("Preset exists");

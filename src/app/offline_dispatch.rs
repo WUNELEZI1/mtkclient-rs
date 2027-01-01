@@ -327,6 +327,7 @@ pub(crate) fn try_offline(
             started.elapsed().as_millis() as u64,
             ok,
             err.as_deref(),
+            &crate::telemetry::SessionFacts::default(),
         );
     }
     result

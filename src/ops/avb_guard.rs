@@ -209,8 +209,8 @@ mod tests {
         }
     }
 
-    fn ready_session(profile: crate::transport::vdev::DeviceProfile) -> crate::session::SimSession {
-        let dev = crate::transport::vdev::VirtualDevice::new(profile);
+    fn ready_session(profile: mtkvdev::DeviceProfile) -> crate::session::SimSession {
+        let dev = mtkvdev::VirtualDevice::new(profile);
         let mut s = crate::session::SimSession::new(dev).with_da(vec![0xABu8; 4096]);
         s.load_da().unwrap();
         s.open_storage().unwrap();
@@ -220,7 +220,7 @@ mod tests {
 
     #[test]
     fn boot_write_detects_enabled_verification_via_vbmeta() {
-        let profile = crate::transport::vdev::DeviceProfile::preset("v5-clean").unwrap();
+        let profile = mtkvdev::DeviceProfile::preset("v5-clean").unwrap();
         let mut s = ready_session(profile);
         match check(&mut s, "boot_a") {
             VerificationState::Enabled { source, .. } => {
@@ -236,7 +236,7 @@ mod tests {
 
     #[test]
     fn falls_back_to_seccfg_when_no_vbmeta() {
-        let mut profile = crate::transport::vdev::DeviceProfile::preset("v5-clean").unwrap();
+        let mut profile = mtkvdev::DeviceProfile::preset("v5-clean").unwrap();
         profile
             .partitions
             .retain(|(n, _, _)| !n.starts_with("vbmeta"));
@@ -256,7 +256,7 @@ mod tests {
 
     #[test]
     fn locked_seccfg_reports_enabled() {
-        let mut profile = crate::transport::vdev::DeviceProfile::preset("v5-clean").unwrap();
+        let mut profile = mtkvdev::DeviceProfile::preset("v5-clean").unwrap();
         profile
             .partitions
             .retain(|(n, _, _)| !n.starts_with("vbmeta"));

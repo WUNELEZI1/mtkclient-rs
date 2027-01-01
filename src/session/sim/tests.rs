@@ -1,6 +1,6 @@
 use super::*;
 use crate::session::Session;
-use crate::transport::vdev::VirtualDevice;
+use mtkvdev::VirtualDevice;
 
 fn da_bytes() -> Vec<u8> {
     let mut v = vec![0xAAu8; 256];

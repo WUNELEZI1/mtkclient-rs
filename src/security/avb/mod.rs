@@ -247,6 +247,7 @@ impl VbmetaImage {
     }
 }
 
+#[allow(dead_code)]
 pub fn synthetic_vbmeta(flags: u32, partition_names: &[&str]) -> Vec<u8> {
     fs_toolkit::image::avb::synthetic_vbmeta(flags, partition_names).unwrap_or_default()
 }

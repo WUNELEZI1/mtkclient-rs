@@ -28,7 +28,7 @@ use crate::ops::write::WriteOp;
 use crate::session::SimSession;
 use crate::system::config::AppConfig;
 use crate::transport::RetryPolicy;
-use crate::transport::vdev::{ChaosConfig, DeviceProfile, VirtualDevice};
+use mtkvdev::{ChaosConfig, DeviceProfile, VirtualDevice};
 
 /// Simulation entry point.
 pub fn run_sim(

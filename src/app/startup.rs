@@ -484,6 +484,7 @@ fn run_inner(
         )
     });
     let handle_err = handle_result.as_ref().err().map(|e| e.to_string());
+    let facts = crate::telemetry::facts::from_da(&da);
     crate::telemetry::record_command_event(
         cmd,
         "device",
@@ -491,6 +492,7 @@ fn run_inner(
         handle_started.elapsed().as_millis() as u64,
         handle_result.is_ok(),
         handle_err.as_deref(),
+        &facts,
     );
     handle_result?;
 

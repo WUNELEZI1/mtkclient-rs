@@ -354,4 +354,54 @@ mod tests {
         assert_eq!(quote("a\"b"), "\"a\\\"b\"");
         assert_eq!(quote("line\n"), "\"line\\n\"");
     }
+    #[test]
+    fn deterministic_mutations_never_panic_and_keep_invariants() {
+        let seeds = [
+            "{\"id\":1,\"command\":\"w\",\"args\":[\"boot_a\",\"img.bin\"]}",
+            "[1,2,{\"k\":[true,false,null,-3.5e2]}]",
+            "\"escaped \\\" quote\"",
+            "{\"unicode\":\"\\u4e2d\\u6587\"}",
+        ];
+        let mut state = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for seed in seeds {
+            let base = seed.as_bytes().to_vec();
+            for _ in 0..2000 {
+                let mut bytes = base.clone();
+                let mutations = 1 + (next() % 4) as usize;
+                for _ in 0..mutations {
+                    if bytes.is_empty() {
+                        break;
+                    }
+                    let idx = (next() as usize) % bytes.len();
+                    match next() % 4 {
+                        0 => bytes[idx] = (next() & 0xFF) as u8,
+                        1 => {
+                            bytes.remove(idx);
+                        }
+                        2 => bytes.insert(idx, (next() & 0xFF) as u8),
+                        _ => {
+                            let end = ((next() as usize) % bytes.len()).min(idx);
+                            bytes.truncate(end);
+                        }
+                    }
+                }
+                if let Ok(text) = std::str::from_utf8(&bytes) {
+                    // Must never panic; success or a descriptive error are both fine.
+                    match parse(text) {
+                        Ok(v) => {
+                            // Accepted input must at least expose a well-defined value.
+                            let _ = v.get("id");
+                        }
+                        Err(err) => assert!(!err.is_empty()),
+                    }
+                }
+            }
+        }
+    }
 }
