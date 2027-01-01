@@ -40,12 +40,35 @@ pub fn error(command: &str, message: &str, format: OutputFormat) {
 /// Emit a fatal startup/argument error in the active output format and exit
 /// with the mapped process exit code (JSON envelope on stdout in JSON mode).
 pub fn fatal(command: &str, message: &str, argv: &[String]) -> ! {
+    fatal_with(
+        command,
+        message,
+        crate::output::exit::classify(message),
+        argv,
+    )
+}
+
+/// Emit a fatal error whose failure class is already known (typed `ToolError`).
+pub fn fatal_err(command: &str, error: &(dyn std::error::Error + 'static), argv: &[String]) -> ! {
+    let info = crate::output::exit::classify_dyn(error);
+    fatal_with(command, &error.to_string(), info, argv)
+}
+
+fn fatal_with(
+    command: &str,
+    message: &str,
+    info: &'static crate::output::exit::FailureInfo,
+    argv: &[String],
+) -> ! {
     let json = crate::output::OutputFormat::requested_json(argv);
     if json {
-        print!("{}", Envelope::err(command, message).render_json());
+        print!(
+            "{}",
+            Envelope::err_with_info(command, message, info).render_json()
+        );
     }
     eprintln!("{}", Label::Error.plain(message));
-    std::process::exit(crate::output::exit::classify(message).exit);
+    std::process::exit(info.exit);
 }
 
 /// Progress / informational line. Never corrupts the JSON stdout stream.

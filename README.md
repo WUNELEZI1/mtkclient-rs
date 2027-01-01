@@ -141,6 +141,25 @@ More chips are covered by the dynamic table in `sdata.json` (currently 6 MediaTe
 
 Common options: `--mode brom|preloader|auto` selects the connection mode; `--da_x_speed <n>` sets the DA speed level; `--data-dir <path>` overrides the data directory.
 
+## Library embedding
+
+`mtkclient-rs` is a Rust library crate (`mtkclient_rs`) as well as a CLI binary.
+External toolboxes can link it directly instead of spawning processes:
+
+```rust
+let manifest = mtkclient_rs::capabilities_manifest();
+let envelope = mtkclient_rs::Envelope::ok("toolbox")
+    .data("manifest_bytes", mtkclient_rs::Json::n(manifest.len()))
+    .render_json();
+let exit_code = mtkclient_rs::output::exit::classify_error("Unknown command: foo").exit;
+```
+
+Stable entry points: `capabilities_manifest`, `output::{Envelope, Json, OutputFormat, emit}`,
+`output::exit::{FailureInfo, ToolError, classify, classify_dyn}` and (with the
+default `vdev` feature) `emulator` (`mtkvdev`). The CLI `main.rs` is a thin
+wrapper over `startup::run`, and the startup pipeline is split into
+`bootstrap → config → dispatch → device` stages.
+
 ## Toolbox / scripting integration
 
 External tools (GUI wrappers, batch runners, MCP servers) can drive the CLI without screen-scraping:

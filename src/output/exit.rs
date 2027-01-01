@@ -188,9 +188,87 @@ pub fn classify(message: &str) -> &'static FailureInfo {
     &CATALOG[10]
 }
 
-/// Render the `error_info` object for a failed JSON envelope.
-pub fn error_info_json(message: &str) -> String {
-    let info = classify(message);
+/// A typed error carrying its stable failure class.
+///
+/// Known errors (usage, authorization, unsupported build feature, ...) should
+/// be constructed as `ToolError` rather than relying on keyword heuristics over
+/// human-readable strings. `classify_dyn` walks the error source chain and
+/// prefers the first `ToolError` before falling back to [`classify`].
+#[derive(Debug)]
+pub struct ToolError {
+    pub code: &'static str,
+    pub message: String,
+    source: Option<Box<dyn std::error::Error + Send + Sync>>,
+}
+
+impl ToolError {
+    pub fn new(code: &'static str, message: impl Into<String>) -> Self {
+        debug_assert!(by_code(code).is_some(), "unknown failure code: {code}");
+        Self {
+            code,
+            message: message.into(),
+            source: None,
+        }
+    }
+
+    pub fn with_source(
+        code: &'static str,
+        message: impl Into<String>,
+        source: impl std::error::Error + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            source: Some(Box::new(source)),
+        }
+    }
+
+    pub fn usage(message: impl Into<String>) -> Self {
+        Self::new("usage", message)
+    }
+
+    pub fn security(message: impl Into<String>) -> Self {
+        Self::new("security", message)
+    }
+
+    pub fn unsupported(message: impl Into<String>) -> Self {
+        Self::new("unsupported", message)
+    }
+
+    pub fn info(&self) -> &'static FailureInfo {
+        by_code(self.code).unwrap_or(&CATALOG[10])
+    }
+}
+
+impl std::fmt::Display for ToolError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for ToolError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.source
+            .as_deref()
+            .map(|e| e as &(dyn std::error::Error + 'static))
+    }
+}
+
+/// Classify an error object: a typed `ToolError` anywhere in the source chain
+/// wins; otherwise fall back to keyword classification of its message.
+pub fn classify_dyn(error: &(dyn std::error::Error + 'static)) -> &'static FailureInfo {
+    let mut cur: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(e) = cur {
+        if let Some(t) = e.downcast_ref::<ToolError>() {
+            return t.info();
+        }
+        cur = e.source();
+    }
+    classify(&error.to_string())
+}
+
+/// Render `error_info` for a known failure class.
+pub fn error_info_for(info: &FailureInfo) -> String {
     let mut out = String::from("{");
     let _ = write!(
         out,
@@ -202,6 +280,11 @@ pub fn error_info_json(message: &str) -> String {
     );
     out.push('}');
     out
+}
+
+/// Render the `error_info` object for a failed JSON envelope.
+pub fn error_info_json(message: &str) -> String {
+    error_info_for(classify(message))
 }
 
 /// Render the catalogue as a JSON array (for the capability manifest).
@@ -266,5 +349,21 @@ mod tests {
         assert!(s.contains("\"exit_code\":2"));
         assert!(s.contains("\"retryable\":false"));
         assert!(s.ends_with('}'));
+    }
+
+    #[test]
+    fn typed_error_overrides_keyword_heuristics() {
+        let e = ToolError::security("Unknown command: boot (authorization required)");
+        assert_eq!(classify_dyn(&e), by_code("security").unwrap());
+        assert_eq!(classify(&e.to_string()), by_code("usage").unwrap());
+        let wrapped = ToolError::with_source("timeout", "outer failure", e);
+        assert_eq!(classify_dyn(&wrapped), by_code("timeout").unwrap());
+        assert!(error_info_for(wrapped.info()).contains("\"exit_code\":5"));
+    }
+
+    #[test]
+    fn plain_error_falls_back_to_message_classification() {
+        let e = std::io::Error::new(std::io::ErrorKind::NotFound, "no such file");
+        assert_eq!(classify_dyn(&e), by_code("not_found").unwrap());
     }
 }

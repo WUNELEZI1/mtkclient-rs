@@ -218,6 +218,8 @@ pub struct Envelope {
     data: Vec<(String, Json)>,
     warnings: Vec<Warning>,
     error: Option<String>,
+    /// Explicit classification (from a typed `ToolError`) when available.
+    error_info: Option<String>,
 }
 
 impl Envelope {
@@ -228,6 +230,7 @@ impl Envelope {
             data: Vec::new(),
             warnings: Vec::new(),
             error: None,
+            error_info: None,
         }
     }
 
@@ -238,6 +241,18 @@ impl Envelope {
     pub fn err(command: impl Into<String>, message: impl Into<String>) -> Self {
         let mut e = Self::new(command, Status::Error);
         e.error = Some(message.into());
+        e
+    }
+
+    /// Build an error envelope whose `error_info` comes from a typed failure
+    /// class rather than keyword heuristics on the message.
+    pub fn err_with_info(
+        command: impl Into<String>,
+        message: impl Into<String>,
+        info: &exit::FailureInfo,
+    ) -> Self {
+        let mut e = Self::err(command, message);
+        e.error_info = Some(exit::error_info_for(info));
         e
     }
 
@@ -294,7 +309,11 @@ impl Envelope {
 
         if let Some(err) = &self.error {
             let _ = write!(out, ",\"error\":{}", jstr(err));
-            let _ = write!(out, ",\"error_info\":{}", exit::error_info_json(err));
+            let info = self
+                .error_info
+                .clone()
+                .unwrap_or_else(|| exit::error_info_json(err));
+            let _ = write!(out, ",\"error_info\":{}", info);
         }
         out.push_str("}\n");
         out

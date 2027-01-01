@@ -205,22 +205,11 @@ fn save(path: &Path, records: &[Record]) -> Result<(), String> {
 }
 
 fn opt(args: &[String], key: &str) -> Option<String> {
-    let eq = format!("{key}=");
-    let mut i = 0;
-    while i < args.len() {
-        if args[i] == key {
-            return args.get(i + 1).cloned();
-        }
-        if let Some(v) = args[i].strip_prefix(&eq) {
-            return Some(v.to_string());
-        }
-        i += 1;
-    }
-    None
+    crate::cli_opts::OptArgs::new(args).opt(key)
 }
 
 fn positionals(args: &[String]) -> Vec<String> {
-    let value_keys = [
+    crate::cli_opts::OptArgs::new(args).positionals(&[
         "--chip",
         "--hw-code",
         "--hw-sub",
@@ -229,29 +218,7 @@ fn positionals(args: &[String]) -> Vec<String> {
         "--note",
         "--db",
         "--format",
-    ];
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < args.len() {
-        let a = &args[i];
-        if let Some((k, _)) = a.split_once('=')
-            && value_keys.contains(&k)
-        {
-            i += 1;
-            continue;
-        }
-        if value_keys.contains(&a.as_str()) {
-            i += 2;
-            continue;
-        }
-        if a.starts_with('-') {
-            i += 1;
-            continue;
-        }
-        out.push(a.clone());
-        i += 1;
-    }
-    out
+    ])
 }
 
 fn records_json(records: &[Record]) -> String {

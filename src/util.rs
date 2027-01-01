@@ -218,6 +218,31 @@ pub fn crc32(data: &[u8]) -> u32 {
     crc.finalize()
 }
 
+/// Hex + ASCII dump for short binary traces.
+pub fn hexdump(data: &[u8]) -> String {
+    let mut out = String::new();
+    for (i, chunk) in data.chunks(16).enumerate() {
+        out.push_str(&format!("  {:08X}  ", i * 16));
+        for j in 0..16 {
+            match chunk.get(j) {
+                Some(b) => out.push_str(&format!("{:02X} ", b)),
+                None => out.push_str("   "),
+            }
+        }
+        out.push(' ');
+        out.push('|');
+        for b in chunk {
+            out.push(if (0x20..0x7F).contains(b) {
+                *b as char
+            } else {
+                '.'
+            });
+        }
+        out.push_str("|\n");
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -3,6 +3,10 @@ members = [".", "mtkvdev"]
 # `cargo test` at the repo root builds and tests the emulator crate too.
 default-members = [".", "mtkvdev"]
 
+[workspace.dependencies]
+# Single source of truth for both the host crate and the in-repo emulator.
+fs-toolkit = { git = "https://github.com/WUNELEZI1/fs_toolkit-rs", rev = "676d092b75a894a6d21e87d6c39092e7d8191122" }
+
 [package]
 name = "mtkclient-rs"
 version = "0.1.6"
@@ -34,7 +38,7 @@ vdev-gpu = ["vdev", "mtkvdev/gpu"]
 # Upstream: https://github.com/WUNELEZI1/fs_toolkit-rs (zero-dependency, MIT).
 # Pinned to a commit so builds are reproducible; Cargo caches the checkout after
 # the first fetch, so only a cold build needs network access.
-fs-toolkit = { git = "https://github.com/WUNELEZI1/fs_toolkit-rs", rev = "676d092b75a894a6d21e87d6c39092e7d8191122" }
+fs-toolkit.workspace = true
 # Logging facade is in-house (src/logging.rs) — zero dependency.
 # CLI parsing is in-house (src/cmd/argparse.rs) — zero dependency.
 # Serial transport. Default features are off to avoid the Linux-only libudev dependency.

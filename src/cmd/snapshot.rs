@@ -33,44 +33,16 @@ use stream::verify_data_chunks;
 use stream::{reconstruct_to_file, sha_bytes, sha_file};
 
 fn opt(args: &[String], key: &str) -> Option<String> {
-    let eq = format!("{key}=");
-    let mut i = 0;
-    while i < args.len() {
-        if args[i] == key {
-            return args.get(i + 1).cloned();
-        }
-        if let Some(v) = args[i].strip_prefix(&eq) {
-            return Some(v.to_string());
-        }
-        i += 1;
-    }
-    None
+    crate::cli_opts::OptArgs::new(args).opt(key)
 }
 
 fn positionals(args: &[String]) -> Vec<String> {
-    let value_keys = ["--out", "--base", "--block-size", "--format"];
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < args.len() {
-        let a = &args[i];
-        if let Some((k, _)) = a.split_once('=')
-            && value_keys.contains(&k)
-        {
-            i += 1;
-            continue;
-        }
-        if value_keys.contains(&a.as_str()) {
-            i += 2;
-            continue;
-        }
-        if a.starts_with('-') {
-            i += 1;
-            continue;
-        }
-        out.push(a.clone());
-        i += 1;
-    }
-    out
+    crate::cli_opts::OptArgs::new(args).positionals(&[
+        "--out",
+        "--base",
+        "--block-size",
+        "--format",
+    ])
 }
 
 fn usage() -> &'static str {

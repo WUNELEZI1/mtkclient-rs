@@ -28,18 +28,7 @@ fn sha_hex(data: &[u8]) -> String {
 }
 
 fn opt(args: &[String], key: &str) -> Option<String> {
-    let eq = format!("{key}=");
-    let mut i = 0;
-    while i < args.len() {
-        if args[i] == key {
-            return args.get(i + 1).cloned();
-        }
-        if let Some(v) = args[i].strip_prefix(&eq) {
-            return Some(v.to_string());
-        }
-        i += 1;
-    }
-    None
+    crate::cli_opts::OptArgs::new(args).opt(key)
 }
 
 /// Build the minimal ustar archive from `(name, bytes)` entries.

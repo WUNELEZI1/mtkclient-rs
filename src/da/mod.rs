@@ -9,6 +9,7 @@
 //!
 //! DAXFlash is the core struct of the whole DA subsystem and is re-exported here.
 
+#[cfg(feature = "vdev")]
 pub mod engine;
 pub mod ext;
 #[cfg(test)]

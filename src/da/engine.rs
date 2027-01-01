@@ -19,16 +19,15 @@ mod protocol;
 #[cfg(feature = "vdev")]
 mod sim;
 mod types;
-mod util;
 
 pub use protocol::BootToResult;
 pub use types::{BromInfo, EngineError, Phase, StorageInfo};
-pub use util::hexdump;
 
 use log::{debug, trace};
 
 use crate::transport::wire;
 use crate::transport::{RetryPolicy, RetryingPort, StreamPort};
+use crate::util::hexdump;
 
 /// DA1 load address in SRAM (MTK convention).
 pub const DA1_SRAM_ADDR: u32 = 0x0020_1000;

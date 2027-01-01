@@ -17,18 +17,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 fn opt(args: &[String], key: &str) -> Option<String> {
-    let eq = format!("{key}=");
-    let mut i = 0;
-    while i < args.len() {
-        if args[i] == key {
-            return args.get(i + 1).cloned();
-        }
-        if let Some(v) = args[i].strip_prefix(&eq) {
-            return Some(v.to_string());
-        }
-        i += 1;
-    }
-    None
+    crate::cli_opts::OptArgs::new(args).opt(key)
 }
 
 fn usage() -> String {
@@ -147,12 +136,9 @@ pub fn cmd_twin(args: &[String], root_format: OutputFormat) -> Result<(), String
 fn run_plan(args: &[String], fmt: OutputFormat) -> Result<(), String> {
     let new_dir = PathBuf::from(opt(args, "--new").ok_or("twin plan: missing --new <dir>")?);
     let base_dir = opt(args, "--base").map(PathBuf::from);
-    let block_size = match opt(args, "--block-size") {
-        Some(v) => v
-            .parse::<u64>()
-            .map_err(|_| "twin plan: invalid --block-size")?,
-        None => 64 * 1024,
-    };
+    let block_size = crate::cli_opts::OptArgs::new(args)
+        .parse_u64("--block-size", 64 * 1024)
+        .map_err(|_| "twin plan: invalid --block-size")?;
     let throughput = match opt(args, "--throughput") {
         Some(v) => v
             .parse::<f64>()
@@ -176,13 +162,11 @@ fn run_plan(args: &[String], fmt: OutputFormat) -> Result<(), String> {
 fn run_apply(args: &[String], fmt: OutputFormat) -> Result<(), String> {
     let new_path = opt(args, "--new").ok_or("twin apply: missing --new <file>")?;
     let out_path = opt(args, "--out").ok_or("twin apply: missing --out <file>")?;
-    let block_size = match opt(args, "--block-size") {
-        Some(v) => validate_block_size(
-            v.parse::<u64>()
-                .map_err(|_| "twin apply: invalid --block-size")?,
-        )?,
-        None => 64 * 1024,
-    };
+    let block_size = validate_block_size(
+        crate::cli_opts::OptArgs::new(args)
+            .parse_u64("--block-size", 64 * 1024)
+            .map_err(|_| "twin apply: invalid --block-size")?,
+    )?;
     let base_path = opt(args, "--base");
     let base = base_path.as_deref().map(std::path::Path::new);
     let tmp_path = format!("{out_path}.part");

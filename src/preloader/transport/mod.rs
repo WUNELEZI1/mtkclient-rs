@@ -42,7 +42,7 @@ pub fn trace_io(dir: &str, data: &[u8]) {
             ts,
             dir,
             data.len(),
-            crate::da::engine::hexdump(data)
+            crate::util::hexdump(data)
         );
     } else {
         log::trace!(

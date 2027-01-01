@@ -62,6 +62,7 @@ pub fn finish_result(cmd: &str, result: &Result<(), Box<dyn std::error::Error>>,
 
 /// Run `f` with JSON wrapping when required (used by simulation and device
 /// command paths). Native JSON commands run unwrapped.
+#[cfg_attr(not(feature = "vdev"), allow(dead_code))]
 pub fn with_wrap(
     cmd: &str,
     json_mode: bool,
