@@ -145,7 +145,7 @@ fn main() -> Result<()> {
             hold,
         } => {
             let dev = load_profile(&profile)?;
-            #[cfg(all(feature = "serial", unix))]
+            #[cfg(all(feature = "serial", any(target_os = "linux", target_os = "android")))]
             {
                 let (serial, link_path) = match &link {
                     Some(l) => {
@@ -176,7 +176,7 @@ fn main() -> Result<()> {
                 }
                 drop(serial);
             }
-            #[cfg(not(all(feature = "serial", unix)))]
+            #[cfg(not(all(feature = "serial", any(target_os = "linux", target_os = "android"))))]
             {
                 let _ = (dev, link, hold);
                 anyhow::bail!("mtkvdev virtual serial is only available on unix-like hosts");

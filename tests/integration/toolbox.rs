@@ -6,6 +6,24 @@ use crate::mock_device::{fresh_dir, run_clean_in, stderr, stdout, text};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
+/// Escape a filesystem path for embedding inside a JSON string literal.
+/// Windows paths contain backslashes, which must be doubled (e.g. `C:\\tmp`).
+fn json_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 fn run_serve(cwd: &std::path::PathBuf, args: &[&str], input: &str) -> std::process::Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_mtkclient-rs"))
         .args(args)
@@ -467,8 +485,8 @@ fn serve_sim_keeps_flash_state_across_requests() {
     std::fs::write(&img, &payload).unwrap();
     let input = format!(
         "{{\"id\":1,\"command\":\"w\",\"args\":[\"boot_a\",\"{}\"]}}\n{{\"id\":2,\"command\":\"r\",\"args\":[\"boot_a\",\"{}\"]}}\n",
-        img.to_string_lossy(),
-        out.to_string_lossy()
+        json_string(&img.to_string_lossy()),
+        json_string(&out.to_string_lossy())
     );
     let res = run_serve(
         &dir,
@@ -493,7 +511,7 @@ fn serve_tools_call_never_consumes_the_request_stream_for_confirmation() {
     std::fs::write(&img, vec![0xCCu8; 4096]).unwrap();
     let input = format!(
         "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{{\"name\":\"w\",\"arguments\":{{\"args\":[\"boot_a\",\"{}\"]}}}}}}\n{{\"id\":2,\"command\":\"ping\"}}\n",
-        img.to_string_lossy()
+        json_string(&img.to_string_lossy())
     );
     let out = run_serve(
         &dir,
