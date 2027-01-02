@@ -12,6 +12,7 @@ target/
 *.7z
 *.so
 .workbuddy/
+.venv/
 data/
 archive/
 .vscode/
