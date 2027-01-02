@@ -20,8 +20,10 @@ anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 # SHA-256 / CRC32 / seccfg / AVB image builders used to synthesize a realistic device.
 fs-toolkit.workspace = true
-nix = { version = "0.26", default-features = false, features = ["term", "fs", "poll"], optional = true }
 usbip = { version = "0.9", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "time"], optional = true }
 wgpu = { version = "29", default-features = false, features = ["std", "wgsl", "vulkan", "dx12", "metal"], optional = true }
 pollster = { version = "0.4", optional = true }
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.26", default-features = false, features = ["term", "fs", "poll"], optional = true }

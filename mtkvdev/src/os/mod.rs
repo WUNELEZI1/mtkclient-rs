@@ -7,7 +7,7 @@
 //!   as a real USB device (VID 0x0E8D) that the kernel `vhci-hcd` driver can
 //!   attach (`usbip attach -r <host> -b <busid>`).
 
-#[cfg(feature = "serial")]
+#[cfg(all(feature = "serial", unix))]
 pub mod serial;
 #[cfg(feature = "usbip")]
 pub mod usbip;

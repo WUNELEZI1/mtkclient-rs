@@ -1,7 +1,7 @@
 //! OS-level integration: the emulated MTK device is reachable through a real
 //! serial port opened with the same `serialport` crate the Preloader transport
 //! uses (termios baud/raw configuration on the pty slave).
-#![cfg(feature = "vdev")]
+#![cfg(all(feature = "vdev", unix))]
 
 use std::io::{Read, Write};
 use std::time::Duration;

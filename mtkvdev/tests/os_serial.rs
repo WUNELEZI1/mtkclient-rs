@@ -1,5 +1,5 @@
 //! OS-level check: the emulated device is reachable through a real POSIX tty.
-#![cfg(feature = "serial")]
+#![cfg(all(feature = "serial", unix))]
 
 use std::io::{Read, Write};
 use std::time::Duration;

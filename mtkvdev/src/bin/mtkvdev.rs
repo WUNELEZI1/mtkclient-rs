@@ -145,7 +145,7 @@ fn main() -> Result<()> {
             hold,
         } => {
             let dev = load_profile(&profile)?;
-            #[cfg(feature = "serial")]
+            #[cfg(all(feature = "serial", unix))]
             {
                 let (serial, link_path) = match &link {
                     Some(l) => {
@@ -176,10 +176,10 @@ fn main() -> Result<()> {
                 }
                 drop(serial);
             }
-            #[cfg(not(feature = "serial"))]
+            #[cfg(not(all(feature = "serial", unix)))]
             {
                 let _ = (dev, link, hold);
-                anyhow::bail!("mtkvdev was built without the `serial` feature");
+                anyhow::bail!("mtkvdev virtual serial is only available on unix-like hosts");
             }
         }
         Cmd::Usbip { profile, listen } => {
