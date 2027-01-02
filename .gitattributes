@@ -1,0 +1,7 @@
+# Line-ending policy: shell scripts must stay LF and batch files must stay
+# CRLF on every platform, regardless of each client's core.autocrlf setting.
+# A CRLF build.sh would fail on Linux with a "\r: bad interpreter" error.
+*.sh  text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
