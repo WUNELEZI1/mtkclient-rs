@@ -145,7 +145,9 @@ mod tests {
         assert!(inf.contains("CatalogFile=mtk_brom_winusb.cat"));
         assert!(inf.contains("Needs=WINUSB.NT"));
         assert!(inf.contains("Needs=WINUSB.NT.Services"));
-        assert!(inf.contains(&format!("DeviceInterfaceGUIDs,0x10000,\"{WINUSB_INTERFACE_GUID}\"")));
+        assert!(inf.contains(&format!(
+            "DeviceInterfaceGUIDs,0x10000,\"{WINUSB_INTERFACE_GUID}\""
+        )));
         assert!(inf.contains("USB\\VID_0E8D&PID_0003"));
         assert!(!inf.contains("winusbcoinstaller"));
     }
