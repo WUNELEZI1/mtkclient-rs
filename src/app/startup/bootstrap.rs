@@ -2,6 +2,9 @@
 
 use super::banner;
 
+#[cfg(target_os = "windows")]
+use crate::app::{SetConsoleCP, SetConsoleOutputCP, check_windows_version};
+
 /// Prepare the argv and run environment. Returns `None` when an early-exit
 /// command (`--capabilities`, help, `--version`) has already produced output.
 pub fn prepare(argv: Vec<String>, json_mode: bool) -> Option<Vec<String>> {

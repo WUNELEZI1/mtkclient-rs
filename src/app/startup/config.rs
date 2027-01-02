@@ -1,9 +1,5 @@
 //! Stage 2: CLI parsing, global configuration, logging and worker pool setup.
 
-#[cfg(target_os = "windows")]
-use crate::app::check_windows_version;
-#[cfg(target_os = "windows")]
-use crate::app::{SetConsoleCP, SetConsoleOutputCP};
 use crate::app::{TeeLogger, TerminalLogger};
 use log::{debug, warn};
 use std::sync::Mutex;
