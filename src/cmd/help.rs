@@ -199,7 +199,7 @@ pub fn print_help() {
     println!("{}", "Author's note:".dimmed().bold());
     println!("  {}  wunelezi (github.com/WUNELEZI1)", "Author:".dimmed());
     println!(
-        "  {}  https://github.com/WUNELEZI1/mtkclient-rs/releases",
+        "  {}  https://github.com/OpenZybTeam/zybclient/releases",
         "Updates:".dimmed()
     );
     println!(

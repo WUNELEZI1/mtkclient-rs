@@ -7,7 +7,7 @@ fn help_uses_github_and_drops_qq() {
     let out = run(&["help"]);
     assert!(out.status.success(), "help failed: {}", text(&out));
     let s = text(&out);
-    assert!(s.contains("github.com/WUNELEZI1/mtkclient-rs"), "{s}");
+    assert!(s.contains("github.com/OpenZybTeam/zybclient"), "{s}");
     assert!(s.contains("GPL-3.0-or-later"), "{s}");
     assert!(!s.contains("3535571067"), "QQ number still present: {s}");
     assert!(!s.contains("QQ:"), "QQ label still present: {s}");

@@ -1,7 +1,7 @@
 # MTKClient-RS
 
-[![CI](https://github.com/WUNELEZI1/mtkclient-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/WUNELEZI1/mtkclient-rs/actions/workflows/ci.yml)
-[![Release](https://github.com/WUNELEZI1/mtkclient-rs/actions/workflows/release.yml/badge.svg)](https://github.com/WUNELEZI1/mtkclient-rs/actions/workflows/release.yml)
+[![CI](https://github.com/OpenZybTeam/zybclient/actions/workflows/ci.yml/badge.svg)](https://github.com/OpenZybTeam/zybclient/actions/workflows/ci.yml)
+[![Release](https://github.com/OpenZybTeam/zybclient/actions/workflows/release.yml/badge.svg)](https://github.com/OpenZybTeam/zybclient/actions/workflows/release.yml)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-nightly-orange.svg)](rust-toolchain.toml)
 
@@ -234,7 +234,7 @@ data/
 
 ```bash
 # Requires the Rust nightly toolchain (see rust-toolchain.toml)
-git clone https://github.com/WUNELEZI1/mtkclient-rs.git
+git clone https://github.com/OpenZybTeam/zybclient.git
 cd mtkclient-rs
 cargo build --release
 

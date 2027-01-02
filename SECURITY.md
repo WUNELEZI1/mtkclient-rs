@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Please open a private security advisory on GitHub:
-<https://github.com/WUNELEZI1/mtkclient-rs/security/advisories/new>
+<https://github.com/OpenZybTeam/zybclient/security/advisories/new>
 
 Do not disclose exploitable details in public issues before a fix is released.
 

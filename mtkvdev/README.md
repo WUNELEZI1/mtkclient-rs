@@ -2,7 +2,7 @@
 
 Offline MediaTek virtual device: a software emulation of the device side of the
 BROM / Preloader / XFlash protocol, used to exercise
-[mtkclient-rs](https://github.com/WUNELEZI1/mtkclient-rs) without hardware.
+[mtkclient-rs](https://github.com/OpenZybTeam/zybclient) without hardware.
 
 This crate lives inside the mtkclient-rs repository as a workspace member and
 is an optional dependency of the host binary (`vdev` feature). It can be built

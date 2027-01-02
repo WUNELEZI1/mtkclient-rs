@@ -12,7 +12,7 @@ name = "mtkclient-rs"
 version = "0.1.6"
 authors = ["wunelezi <https://github.com/WUNELEZI1>"]
 license = "GPL-3.0-or-later"
-repository = "https://github.com/WUNELEZI1/mtkclient-rs"
+repository = "https://github.com/OpenZybTeam/zybclient"
 edition = "2024"
 
 [lints.rust]

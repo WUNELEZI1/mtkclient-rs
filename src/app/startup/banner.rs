@@ -30,7 +30,7 @@ pub(crate) fn print_banner(to_stderr: bool) {
     line!(
         "{} {}",
         crate::i18n::t("get_updates").dimmed(),
-        "https://github.com/WUNELEZI1/mtkclient-rs/releases"
+        "https://github.com/OpenZybTeam/zybclient/releases"
             .blue()
             .underline()
     );
